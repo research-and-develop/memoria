@@ -35,7 +35,7 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
 | `apps/web/open-next.config.ts` | OpenNext adapter config (caching overrides) |
 | `apps/web/.dev.vars.example` | every local secret, documented — copy to `.dev.vars` |
 | `packages/logger` | structured logger + secret redaction (zero deps) — `@repo/logger` |
-| `packages/core` | `AppError`, `isUuid`, `objectToUrlSearchParams`; `testing/` = the guards' source index |
+| `packages/core` | `AppError`, `isUuid`, `objectToUrlSearchParams`; `dates.ts` = every date as text, in the studio's locale and time zone; `testing/` = the guards' source index |
 | `packages/api` | the HTTP envelope: `responses`, `withErrorHandling`, `publicErrorMessage`, `responseHeaders` |
 | `packages/platform` | the ports (`Db`, `BlobStore`, `Config`, `defer`: `ports.ts`), config parsing, media rules, blob tokens/URLs; `current.ts` = the composition root (`getPlatform()`); `mail/` = the mailers (`smtp.ts`, `brevo.ts`, `ses.ts`, `microsoft365.ts`, `mime.ts`, `mask.ts`, `transport.ts`); `testing/` = the test platform and scripted SMTP server / fetch, `contract/` = the adapter contract suites |
 | `packages/platform-cloudflare` | the Cloudflare adapters: `d1.ts`, `r2.ts`, `platform.ts` (`cloudflarePlatform(env, waitUntil)`), `next.ts` (OpenNext), `relay.ts` (the relay's composition root: `withPlatform`), `smtp.ts` (`cloudflare:sockets` for the SMTP client; vitest aliases the module to a stub), `testing/proxy.ts` |
@@ -211,8 +211,8 @@ first when the change can redirect links, then the write and its audit row in on
 - **Types:** ids TEXT (`crypto.randomUUID()` in the app); timestamps TEXT ISO-8601 UTC with ms
   (`strftime('%Y-%m-%dT%H:%M:%fZ','now')`); booleans INTEGER 0/1 + CHECK; JSON TEXT + `json_valid()`.
   The query module converts rows (parse JSON, 0/1 → boolean; converters in `@repo/db/rows`, which stays
-  import-free; `allRows`/`firstRow` in `@repo/db/client`); callers never see raw columns. Render dates on the client with `@repo/ui/date`, on the server with
-  `apps/web/src/lib/dates.ts` — never the host locale: guard `no-host-locale-date.test.ts`.
+  import-free; `allRows`/`firstRow` in `@repo/db/client`); callers never see raw columns. Render dates on the client with `@repo/ui/date` (the studio's zone through `DateZoneProvider`), on the server with
+  `apps/web/src/lib/dates.ts`; only `@repo/core/dates` builds a formatter (guard `no-host-locale-date`).
 - **Mind the free-tier row budget** (5M rows read, 100k rows written per day): every public-page query
   is indexed and bounded (`LIMIT`); no `count(*)`/full scans on request paths; counters are upserts.
 - **Migrations:** `migrations/NNNN_<change>.sql` (`npm run db:migrations:new`), one per logical
@@ -319,6 +319,8 @@ first when the change can redirect links, then the write and its audit row in on
   (`jsonRequest`, `adminCookie`, `params`, `atFixedTime` for fixed-window rate limits).
 - Blobs in tests: the test platform's `blobs()` is a fresh in-memory store per `useTestPlatform`; the
   `BlobStore` contract suite (`@repo/platform/contract/blobStore`) runs it and R2 (workerd) alike.
+- Code that depends on the runtime's data runs in workerd too: `packages/platform-cloudflare/workerdIntl.test.ts`
+  checks the Workers' ICU (month names, time zones) by running `@repo/core/dates` in Miniflare.
 - Pure business logic → a colocated pure helper with a **table-driven** test (`it.each`).
 - Assert the persisted effect (re-read via the query module), not only the JSON.
 

@@ -46,7 +46,9 @@ export function renderLayout(ctx: EmailContext, body: EmailBody): { text: string
     `<body style="margin:0;padding:0;background:${c.ground};font-family:${FONT};">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${c.ground};"><tr><td align="center" style="padding:24px 12px;">`,
     `<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;">`,
-    `<tr><td style="padding:0 4px 16px;font-size:14px;font-weight:600;letter-spacing:0.02em;color:${c.ink};">${escapeHtml(ctx.studioName)}</td></tr>`,
+    ctx.logo
+      ? `<tr><td style="padding:0 4px 16px;"><img src="${escapeHtml(ctx.logo.src)}" width="${ctx.logo.width}" height="${ctx.logo.height}" alt="${escapeHtml(ctx.studioName)}" style="display:block;border:0;outline:none;"></td></tr>`
+      : `<tr><td style="padding:0 4px 16px;font-size:14px;font-weight:600;letter-spacing:0.02em;color:${c.ink};">${escapeHtml(ctx.studioName)}</td></tr>`,
     `<tr><td style="background:${c.surface};border:1px solid ${c.line};border-radius:12px;padding:32px 28px;">`,
     `<h1 style="margin:0 0 16px;font-size:22px;line-height:28px;font-weight:600;color:${c.ink};">${escapeHtml(body.heading)}</h1>`,
     paragraphs,

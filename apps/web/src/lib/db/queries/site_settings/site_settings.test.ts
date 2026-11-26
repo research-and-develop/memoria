@@ -4,7 +4,7 @@ import { batch } from '@repo/db/client';
 import { createTestDb, type TestDb } from '@repo/db/test-utils';
 
 import { getSiteSetting, listSiteSettings, upsertSiteSetting, upsertSiteSettingStatement } from './index';
-import { studioSettingStatement, toSiteSettingRow, type SiteSettingDbRow } from './public';
+import { gallerySettingsStatement, toSiteSettingRow, type SiteSettingDbRow } from './public';
 
 let testDb: TestDb;
 const opts = () => ({ db: testDb.db });
@@ -42,11 +42,13 @@ describe('site_settings queries', () => {
 });
 
 describe('the public read (edge-safe, plan p06 D6.6)', () => {
-  it('reads the studio row on the Db port, or nothing', async () => {
-    expect(await testDb.db.first<SiteSettingDbRow>(studioSettingStatement())).toBeNull();
+  it('reads the studio and branding rows on the Db port (two at most), or nothing', async () => {
+    expect(await testDb.db.all<SiteSettingDbRow>(gallerySettingsStatement())).toEqual([]);
     await upsertSiteSetting('studio', { name: 'North Light', siteUrl: null }, opts());
     await upsertSiteSetting('branding', { x: 1 }, opts());
-    const row = await testDb.db.first<SiteSettingDbRow>(studioSettingStatement());
-    expect(row && toSiteSettingRow(row)).toMatchObject({ key: 'studio', value: { name: 'North Light', siteUrl: null } });
+    await upsertSiteSetting('watermark', { kind: 'none' }, opts());
+    const rows = (await testDb.db.all<SiteSettingDbRow>(gallerySettingsStatement())).map(toSiteSettingRow);
+    expect(rows.map((r) => r.key).sort()).toEqual(['branding', 'studio']);
+    expect(rows.find((r) => r.key === 'studio')).toMatchObject({ value: { name: 'North Light', siteUrl: null } });
   });
 });

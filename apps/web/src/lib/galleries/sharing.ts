@@ -7,13 +7,13 @@ import { getPlatform } from '@repo/platform/current';
 
 import { auditStatement } from '@/lib/db/queries/audit_log';
 import { getGalleryPasswordSealed, type GalleryRow } from '@/lib/db/queries/galleries';
-import { emailContext } from '@/lib/email/context';
+import { readEmailContext } from '@/lib/email/studioContext';
 import { emailJobStatement } from '@/lib/email/job';
 import { loadAndRenderEmail } from '@/lib/email/templates/registry';
 import type { RenderedEmail } from '@/lib/email/types';
 import { nudgeRelay } from '@/lib/jobs/enqueue';
-import { readStudio } from '@/lib/settings/studio';
 import { settingsCipher } from '@/lib/settings/secrets';
+import { readStudio } from '@/lib/settings/studio';
 
 import { openGalleryPassword } from './password';
 
@@ -61,11 +61,10 @@ export async function previewGalleryEmail(
   opts?: Options,
 ): Promise<RenderedEmail> {
   await assertEmailable(input.gallery, opts);
-  const studio = await readStudio(opts);
   return loadAndRenderEmail(
     'gallery.ready',
     { galleryId: input.gallery.id, includePassword: input.includePassword },
-    emailContext(studio),
+    await readEmailContext(opts),
     { ...(opts ? { opts } : {}), to: { email: input.gallery.client_email ?? 'client@example.com', ...(input.name ? { name: input.name } : {}) } },
   );
 }

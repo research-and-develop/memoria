@@ -62,7 +62,7 @@ describe('GalleryApp', () => {
   });
 
   it('dates read in the studio locale from the view (plan p04 T4.11); a calendar date never moves', () => {
-    mount(pageView({}, { studio: { name: 'Lumen Studio', website: null, locale: 'bg-BG', timeZone: 'Pacific/Kiritimati' } }));
+    mount(pageView({}, { studio: { name: 'Lumen Studio', website: null, locale: 'bg-BG', timeZone: 'Pacific/Kiritimati', logo: { light: null, dark: null } } }));
     render(<GalleryApp />);
     expect(screen.getByText(/^14 септември 2026/)).toBeInTheDocument();
   });
@@ -83,6 +83,18 @@ describe('GalleryApp', () => {
     expect(screen.queryByRole('img')).toBeNull();
     // The prop-only widget renders without a provider and loads the Turnstile script.
     expect(document.head.querySelector('script[src*="challenges.cloudflare.com/turnstile"]')).not.toBeNull();
+  });
+
+  it.each([
+    ['light: the light logo', 'light', { light: 'https://m.example/l.png', dark: 'https://m.example/d.png' }, 'https://m.example/l.png', false],
+    ['dark: the dark logo', 'dark', { light: 'https://m.example/l.png', dark: 'https://m.example/d.png' }, 'https://m.example/d.png', false],
+    ['auto: the browser picks by its colour scheme', 'auto', { light: 'https://m.example/l.png', dark: 'https://m.example/d.png' }, 'https://m.example/l.png', true],
+  ] as const)('the header logo (plan p04 T4.8), %s', (_label, theme, logo, src, picture) => {
+    mount(pageView({ theme }, { studio: { name: 'Lumen Studio', website: 'https://lumen.example', locale: 'en-GB', timeZone: 'UTC', logo } }));
+    const { container } = render(<GalleryApp />);
+    const img = within(screen.getByRole('link', { name: 'Lumen Studio' })).getByRole('img', { name: 'Lumen Studio' });
+    expect(img).toHaveAttribute('src', src);
+    expect(container.querySelector('source[media="(prefers-color-scheme: dark)"]')?.getAttribute('srcset') ?? null).toBe(picture ? 'https://m.example/d.png' : null);
   });
 
   it('the studio links to its website in a new tab without the referrer', () => {

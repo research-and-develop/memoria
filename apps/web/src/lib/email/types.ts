@@ -15,7 +15,12 @@ export type EmailContext = {
   link(path: string): string;
   /** The studio's locale and time zone (Settings → Studio): every date in an email is shown in it. */
   zone: DateZone;
+  /** The studio's logo for the header (plan p04 T4.8), or null: the studio name is shown. */
+  logo: EmailLogo | null;
 };
+
+/** A logo image in an email: its public URL and the size it is drawn at. */
+export type EmailLogo = { src: string; width: number; height: number };
 
 export type RenderedEmail = { subject: string; text: string; html: string };
 

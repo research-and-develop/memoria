@@ -88,7 +88,7 @@ D1 error / missing shell / missing key                     → the 503 page (/da
 - **Cache**: the photo JSON, never the HTML, in `caches.default` for a day, keyed
   `https://cache.internal/g/<id>/<content_version>/first/start` (the first view: sets + first page) and
   `…/<setId>/<cursor|start>` (`/data`); a cached entry is a separate internal `public` response without
-  `Set-Cookie`. Access and the studio name are read fresh on every request (2 D1 rows on a hit);
+  `Set-Cookie`. Access, the studio settings and the logo are read fresh on every request (3 D1 rows on a hit: the gallery, `studio` and `branding`);
   `content_version` (Phase 5) changes the key when the photos change. `X-Gallery-Cache: hit|miss`
   says which. Inert on `workers.dev`: every view reads D1 there.
 - **The client app** (`components/gallery/`, a client component in the static shell): the server and

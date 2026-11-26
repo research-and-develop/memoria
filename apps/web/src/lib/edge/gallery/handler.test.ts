@@ -278,7 +278,7 @@ describe('a password gallery', () => {
       v: 1,
       kind: 'gate',
       gallery: { slug: g.slug, title: g.title, theme: 'dark', accent: 'pine', font: 'modern' },
-      studio: { name: 'Memoria', website: null, locale: 'en-GB', timeZone: 'UTC' },
+      studio: { name: 'Memoria', website: null, locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
       turnstileSiteKey: 'site-key',
     });
     expect(html).not.toContain(photoId);
@@ -335,6 +335,20 @@ describe('the studio', () => {
     const html = await res.text();
     expect(viewOf(html).studio.name).toBe('North Light');
     expect(html).toContain('<meta property="og:description" content="North Light"/>');
+  });
+
+  it('a new logo shows at once on a cache hit (plan p04 T4.8: live, never in the photo cache)', async () => {
+    const g = await newGallery();
+    const s = setup();
+    const first = await handle(s, `/g/${g.slug}`);
+    expect(viewOf(await first.text()).studio.logo).toEqual({ light: null, dark: null });
+    const key = 'branding/logos/0b6f4a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.png';
+    await run(upsertSiteSettingStatement('branding', { logo: { light: { key, width: 600, height: 200, contentType: 'image/png' } } }), opts());
+    const res = await handle(s, `/g/${g.slug}`);
+    expect(res.headers.get('x-gallery-cache')).toBe('hit');
+    // One logo is used on both backgrounds; the cached entry never holds it.
+    expect(viewOf(await res.text()).studio.logo).toEqual({ light: `${MEDIA}/${key}`, dark: `${MEDIA}/${key}` });
+    expect([...s.cache.entries.values()].some((entry) => JSON.stringify(entry).includes('branding/logos'))).toBe(false);
   });
 });
 

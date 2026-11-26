@@ -50,9 +50,13 @@
   ],
   // The vars both Workers read: equal to the app's (guard). APP_NAME and
   // SITE_URL are only defaults (Settings → Studio wins, plan p02b).
+  // MEDIA_PUBLIC_BASE_URL builds the logo's URL in emails; the relay has no
+  // S3 settings and needs none.
   "vars": {
     "APP_NAME": "Memoria",
     "SITE_URL": "",
+    // The public media domain (= the app's): the logo in emails (plan p04 T4.8). Empty = no logo.
+    "MEDIA_PUBLIC_BASE_URL": "",
     "LOG_LEVEL": "info",
     "LOG_FORMAT": "json",
   },

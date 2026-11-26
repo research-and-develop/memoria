@@ -71,7 +71,7 @@ describe('galleryPageView', () => {
         sort: 'taken',
         protect: true,
       },
-      studio: { name: 'North Light', website: 'https://north.example', locale: 'en-GB', timeZone: 'UTC' },
+      studio: { name: 'North Light', website: 'https://north.example', locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
       media: 'https://media.example.test',
       sets: [{ id: SET, name: 'Ceremony', count: 2 }],
       page: { setId: SET, photos: [['p1', 1600, 1067, COLOR, 'abcd2345', 'webp'], ['p2', 1600, 1067, COLOR, 'abcd2345', 'webp']], next: null },
@@ -120,7 +120,7 @@ describe('galleryGateView', () => {
       v: 1,
       kind: 'gate',
       gallery: { slug: 'maria-jonas-k7x2qpm4rt', title: 'Maria & Jonas', theme: 'dark', accent: 'pine', font: 'modern' },
-      studio: { name: 'Memoria', website: null, locale: 'en-GB', timeZone: 'UTC' },
+      studio: { name: 'Memoria', website: null, locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
       turnstileSiteKey: 'site',
     });
     expect(deepKeys(view)).not.toEqual(expect.arrayContaining(['cover']));
@@ -157,5 +157,15 @@ describe('viewStudio', () => {
     ['a locale or zone no longer known reads as the default, the rest stays', { name: 'N', siteUrl: null, locale: 'xx-XX', timeZone: 'Mars/Olympus' }, { name: 'N', locale: 'en-GB', timeZone: 'UTC' }],
   ])('%s', (_label, value, expected) => {
     expect(viewStudio(value, 'Memoria')).toMatchObject(expected);
+  });
+  const KEY = 'branding/logos/0b6f4a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.png';
+  const LOGO = { key: KEY, width: 600, height: 200, contentType: 'image/png' };
+  it.each([
+    ['no branding row', null, 'https://m.example', { light: null, dark: null }],
+    ['a light logo alone is used on both', { logo: { light: LOGO } }, 'https://m.example', { light: `https://m.example/${KEY}`, dark: `https://m.example/${KEY}` }],
+    ['no media domain: no logo (never a broken image)', { logo: { light: LOGO } }, null, { light: null, dark: null }],
+    ['a stored logo of another shape reads as none', { logo: { light: { ...LOGO, key: '../x.png' } } }, 'https://m.example', { light: null, dark: null }],
+  ])('the logo: %s', (_label, branding, mediaBaseUrl, logo) => {
+    expect(viewStudio({ name: 'N', siteUrl: null }, 'Memoria', { branding, mediaBaseUrl }).logo).toEqual(logo);
   });
 });

@@ -33,7 +33,7 @@ export function pageView(overrides: Partial<GalleryPageView['gallery']> = {}, re
       protect: false,
       ...overrides,
     },
-    studio: { name: 'Lumen Studio', website: 'https://lumen.example', locale: 'en-GB', timeZone: 'UTC' },
+    studio: { name: 'Lumen Studio', website: 'https://lumen.example', locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
     media: MEDIA,
     sets: [
       { id: SET_A, name: 'Ceremony', count: 5 },
@@ -49,7 +49,7 @@ export function gateView(): GalleryGateView {
     v: 1,
     kind: 'gate',
     gallery: { slug: 'maria-jonas-k2m4', title: 'Maria & Jonas', theme: 'dark', accent: 'pine', font: 'classic' },
-    studio: { name: 'Lumen Studio', website: null, locale: 'en-GB', timeZone: 'UTC' },
+    studio: { name: 'Lumen Studio', website: null, locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
     turnstileSiteKey: '1x00000000000000000000AA',
   };
 }

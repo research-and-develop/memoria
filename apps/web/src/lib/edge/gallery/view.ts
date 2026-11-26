@@ -9,6 +9,7 @@ import type { PublicCover, PublicGalleryRow } from '../../db/queries/galleries/p
 import { parseGallerySettings, type GalleryGrid, type GallerySort, type GalleryTheme } from '../../galleries/gallerySettings';
 import { REV_RE } from '../../galleries/keys';
 import { encodeCursor } from '../../galleries/sortKey';
+import { logoFor, logoUrl, parseBrandingLogo } from '../../settings/parseLogo';
 import { parseStudioInput } from '../../settings/parseStudioInput';
 
 /**
@@ -26,7 +27,14 @@ type Ext = 'webp' | 'jpg';
 export type ViewPhoto = [id: string, w: number, h: number, color: string, rev: string, ext: Ext];
 export type ViewPage = { setId: string; photos: ViewPhoto[]; next: string | null };
 export type ViewSet = { id: string; name: string; count: number };
-export type ViewStudio = { name: string; website: string | null; locale: string; timeZone: string };
+export type ViewStudio = {
+  name: string;
+  website: string | null;
+  locale: string;
+  timeZone: string;
+  /** The logo's public URL per background (one alone on both; null without a media domain), T4.8. */
+  logo: { light: string | null; dark: string | null };
+};
 export type ViewCover = { id: string; w: number; h: number; color: string; rev: string; ext: Ext };
 export type ViewLook = { theme: GalleryTheme; accent: string; font: string };
 
@@ -73,13 +81,18 @@ const validMedia = (rev: string, ext: unknown): ext is Ext => REV_RE.test(rev) &
  * The studio row's name, website, locale and time zone (Phase 2b's parser; T4.11), else the env's
  * `APP_NAME`, no website, en-GB and UTC. Read fresh on every view, never from the photo cache.
  */
-export function viewStudio(value: unknown, appName: string): ViewStudio {
+export function viewStudio(value: unknown, appName: string, extra: { branding?: unknown; mediaBaseUrl?: string | null } = {}): ViewStudio {
   const parsed = value === null || value === undefined ? null : parseStudioInput(value, { isDevelopment: false, stored: true });
+  const branding = extra.branding && typeof extra.branding === 'object' ? (extra.branding as Record<string, unknown>) : {};
+  const stored = parseBrandingLogo(branding.logo, { stored: true });
+  const logo = stored.ok ? stored.value : null;
+  const base = extra.mediaBaseUrl ?? null;
   return {
     name: parsed?.ok ? parsed.value.name : appName,
     website: parsed?.ok && parsed.value.siteUrl?.startsWith('https://') ? parsed.value.siteUrl : null,
     locale: parsed?.ok ? parsed.value.locale : DEFAULT_LOCALE,
     timeZone: parsed?.ok ? parsed.value.timeZone : DEFAULT_TIME_ZONE,
+    logo: { light: logo ? logoUrl(base, logoFor(logo, 'light')) : null, dark: logo ? logoUrl(base, logoFor(logo, 'dark')) : null },
   };
 }
 

@@ -173,6 +173,21 @@ const relayDevVars = devVarsKeys(read('apps/relay/.dev.vars.example'));
 const relayGenerated = generatedEnv(read('apps/relay/relay-env.d.ts'), 'RelayEnv');
 const relayTsconfig = parseJsonc('apps/relay/tsconfig.json', read('apps/relay/tsconfig.json')) as { compilerOptions?: { paths?: Record<string, string[]> } };
 
+
+/** The vars both Workers read, each equal in both configs (plan p03; the media base: plan p04 T4.8). */
+const RELAY_SHARED_VARS = ['APP_NAME', 'LOG_FORMAT', 'LOG_LEVEL', 'MEDIA_PUBLIC_BASE_URL', 'SITE_URL'];
+
+/** What is wrong with the relay's vars against the app's (pure: tested with samples below). */
+function relayVarProblems(app: Record<string, unknown>, relayVars: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  for (const key of RELAY_SHARED_VARS) {
+    if (!(key in relayVars)) problems.push(`${key} is missing`);
+    else if (relayVars[key] !== app[key]) problems.push(`${key} differs from the app`);
+  }
+  for (const key of Object.keys(relayVars)) if (!RELAY_SHARED_VARS.includes(key)) problems.push(`${key} is not a shared var`);
+  return problems;
+}
+
 describe('wrangler.jsonc', () => {
   it('parses, names the Worker and enables nodejs_compat', () => {
     expect(config.name).toBeTruthy();
@@ -294,10 +309,22 @@ describe('the app and the relay agree', () => {
     expect(relayDevVars).toContain('SETTINGS_ENCRYPTION_KEY');
   });
 
-  it("the relay's vars equal the app's", () => {
-    const shared = Object.entries(relay.vars ?? {});
-    expect(shared.map(([k]) => k).sort()).toEqual(['APP_NAME', 'LOG_FORMAT', 'LOG_LEVEL', 'SITE_URL']);
-    for (const [key, value] of shared) expect(value, key).toBe(config.vars?.[key]);
+  it("the relay's vars are the shared ones, each equal to the app's", () => {
+    expect(relayVarProblems(config.vars ?? {}, relay.vars ?? {})).toEqual([]);
+  });
+});
+
+describe("the relay's shared vars (the helper)", () => {
+  const APP = { APP_NAME: 'Memoria', SITE_URL: '', LOG_LEVEL: 'info', LOG_FORMAT: 'json', MEDIA_PUBLIC_BASE_URL: 'https://media.example.com', TURNSTILE_SITE_KEY: 'k' };
+  const RELAY = { APP_NAME: 'Memoria', SITE_URL: '', LOG_LEVEL: 'info', LOG_FORMAT: 'json', MEDIA_PUBLIC_BASE_URL: 'https://media.example.com' };
+  it.each([
+    ['equal', RELAY, []],
+    ['the media base differs (the email logo would point elsewhere)', { ...RELAY, MEDIA_PUBLIC_BASE_URL: '' }, ['MEDIA_PUBLIC_BASE_URL differs from the app']],
+    ['a shared var missing', { ...RELAY, SITE_URL: undefined }, ['SITE_URL is missing']],
+    ['a var the relay must not have', { ...RELAY, TURNSTILE_SITE_KEY: 'k' }, ['TURNSTILE_SITE_KEY is not a shared var']],
+  ])('%s', (_label, relayVars, problems) => {
+    const vars = Object.fromEntries(Object.entries(relayVars).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    expect(relayVarProblems(APP, vars)).toEqual(problems);
   });
 });
 

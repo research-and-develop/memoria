@@ -16,7 +16,7 @@ const SHELL = [
 const LS = String.fromCharCode(0x2028);
 const NASTY = `"Quotes" & 'apostrophes' --> </script><b>Сватба</b>${LS}`;
 
-const studio = { name: NASTY, website: null, locale: 'en-GB', timeZone: 'UTC' };
+const studio = { name: NASTY, website: null, locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } };
 
 function pageView(over: Partial<GalleryPageView['gallery']> = {}): GalleryPageView {
   return {

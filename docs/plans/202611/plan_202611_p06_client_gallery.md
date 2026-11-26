@@ -468,7 +468,7 @@ scripts/guards/edge-graph.test.ts       D6.6
    `/data` (link and password galleries) and a cold gallery request; record the numbers here; check
    WhatsApp and Facebook previews for a link gallery (image) and a password gallery (no image);
    `X-Robots-Tag` present.
-5. With the custom domain: a second view of the same set shows a cache hit (a log field) and reads two
+5. With the custom domain: a second view of the same set shows a cache hit (a log field) and reads three
    D1 rows.
 
 **Results (M1, 2026-11-26):**

@@ -9,9 +9,8 @@ import { jobStatement, type JobCondition } from '@/lib/jobs/enqueue';
 import { JobError, type JobKind } from '@/lib/jobs/types';
 import { envMailProblem, readMailSetup, unsealMailSettings } from '@/lib/settings/mail';
 import { parseMailSettings, type MailSettings } from '@/lib/settings/parseMailSettings';
-import { readStudio } from '@/lib/settings/studio';
 
-import { emailContext } from './context';
+import { readEmailContext } from './studioContext';
 import { emailTemplate } from './templates/registry';
 
 /**
@@ -58,19 +57,19 @@ export const emailJob: JobKind<EmailPayload> = {
   async run(payload, ctx) {
     const setup = payload.via ? await unsealMailSettings(payload.via) : await readMailSetup();
     if (!setup) throw new MailError('MAIL_NOT_CONFIGURED', { configuration: true, detail: envMailProblem() ?? undefined });
-    const studio = await readStudio();
     const to = await resolveRecipient(payload.to);
     const template = emailTemplate(payload.template);
     if (!template) throw new JobError('UNKNOWN_TEMPLATE');
     const value = template.load ? await template.load(payload.params, { to }) : payload.params;
-    const rendered = template.render(value, emailContext(studio));
+    const emailCtx = await readEmailContext();
+    const rendered = template.render(value, emailCtx);
     if (setup.transport.provider === 'smtp' && setup.transport.smtp.security === 'none') {
       logger.warn({ event: 'mail_insecure_dev', jobId: ctx.jobId });
     }
     const result = await ctx.mailerFor(setup.transport).send(
       {
         id: ctx.jobId,
-        from: { email: setup.from.email, name: setup.from.name ?? studio.name },
+        from: { email: setup.from.email, name: setup.from.name ?? emailCtx.studioName },
         to,
         ...(setup.replyTo ? { replyTo: setup.replyTo } : {}),
         ...rendered,

@@ -6,7 +6,7 @@ describe('parseBrandingInput', () => {
   it.each([
     [{}, BRANDING_DEFAULTS],
     [null, BRANDING_DEFAULTS],
-    [{ accent: 'navy', theme: 'dark', font: 'editorial', grid: 'square' }, { accent: 'navy', theme: 'dark', font: 'editorial', grid: 'square' }],
+    [{ accent: 'navy', theme: 'dark', font: 'editorial', grid: 'square' }, { ...BRANDING_DEFAULTS, accent: 'navy', theme: 'dark', font: 'editorial', grid: 'square' }],
     [{ theme: 'light' }, { ...BRANDING_DEFAULTS, theme: 'light' }],
   ])('%j → %j', (input, expected) => {
     expect(parseBrandingInput(input)).toEqual({ ok: true, value: expected });

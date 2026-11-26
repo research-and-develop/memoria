@@ -133,7 +133,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
 
   return (
     <main id="gallery" className="min-h-dvh bg-ground text-ink">
-      <GalleryHeader studio={view.studio} title={gallery.title}>
+      <GalleryHeader studio={view.studio} theme={gallery.theme} title={gallery.title}>
         {setId ? <SetNav sets={sets} value={setId} onChange={setSetId} /> : null}
       </GalleryHeader>
       <Cover gallery={gallery} media={media} onView={scrollToPhotos} />

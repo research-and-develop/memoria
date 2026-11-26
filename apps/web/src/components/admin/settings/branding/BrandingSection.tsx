@@ -18,9 +18,11 @@ import { GALLERY_FONT_CLASSES } from '@/app/galleryFonts';
 import { GRIDS, THEMES } from '@/components/admin/galleries/choices';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import type { Branding, GridStyle } from '@/lib/settings/parseBrandingInput';
+import { LOGO_MAX_PX, LOGO_SLOTS, logoFor, type LogoSlot } from '@/lib/settings/parseLogo';
 
 import { SettingsCard } from '../SettingsCard';
 import { GridDiagram } from './GridDiagram';
+import { LogoField } from './LogoField';
 
 const SAMPLE_TITLE = 'Maria & Jonas';
 
@@ -33,7 +35,19 @@ const lightenedOnDark = (accent: string) =>
  * and grid, saved together. A gallery that exists keeps its own look (D4.3). The preview paints a
  * miniature gallery in light and dark with the real attributes (D4.6), so it shows what a client sees.
  */
-export function BrandingSection({ initial, studioName }: { initial: Branding; studioName: string }) {
+export function BrandingSection({
+  initial,
+  studioName,
+  logoUrls,
+  canUseLogo,
+}: {
+  initial: Branding;
+  studioName: string;
+  /** Where each saved logo loads from (the public media domain; the dev route locally). */
+  logoUrls: Record<LogoSlot, string | null>;
+  /** Without the public media domain (production), a logo cannot be uploaded (D4.14's rule). */
+  canUseLogo: boolean;
+}) {
   const router = useRouter();
   const [branding, setBranding] = useState<Branding>(initial);
   const [sample, setSample] = useState(SAMPLE_TITLE);
@@ -64,6 +78,8 @@ export function BrandingSection({ initial, studioName }: { initial: Branding; st
   };
 
   const errorFor = (field: keyof Branding) => (error?.field === field ? error.message : null);
+  // The preview shows a saved logo (its URL is known); a new upload shows in its own field until saved.
+  const savedLogoSrc = (key: string | undefined) => LOGO_SLOTS.map((slot) => (key && initial.logo[slot]?.key === key ? logoUrls[slot] : null)).find(Boolean) ?? null;
   const pairingOptions = PAIRINGS.map((p) => ({
     value: p.id,
     label: p.label,
@@ -86,6 +102,24 @@ export function BrandingSection({ initial, studioName }: { initial: Branding; st
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="flex min-w-0 flex-col gap-6">
+        <SettingsCard id="logo" title="Logo" description={`Shown in every gallery’s header and in your emails, in place of the studio name. A PNG or WebP, at most 1 MB and ${LOGO_MAX_PX} px; one version is used on both backgrounds.`}>
+          {canUseLogo ? null : <FormNote tone="info" message="A logo needs the public media domain (see the deployment guide). The studio name is shown meanwhile." />}
+          <div className="grid gap-5 sm:grid-cols-2">
+            {LOGO_SLOTS.map((slot) => (
+              <LogoField
+                key={slot}
+                slot={slot}
+                value={branding.logo[slot]}
+                savedUrl={branding.logo[slot]?.key === initial.logo[slot]?.key ? logoUrls[slot] : null}
+                canUse={canUseLogo}
+                studioName={studioName}
+                onChange={(ref) => set('logo', { ...branding.logo, [slot]: ref })}
+              />
+            ))}
+          </div>
+          <FormNote message={errorFor('logo')} />
+        </SettingsCard>
+
         <SettingsCard id="accent" title="Accent colour" description="Buttons, links and the favourite heart in client galleries.">
           <SwatchPicker
             name="accent"
@@ -128,7 +162,7 @@ export function BrandingSection({ initial, studioName }: { initial: Branding; st
 
       <aside aria-label="Preview" className="flex flex-col gap-3 lg:sticky lg:top-6">
         {(['light', 'dark'] as const).map((theme) => (
-          <BrandingPreview key={theme} theme={theme} branding={branding} studioName={studioName} title={sample || SAMPLE_TITLE} />
+          <BrandingPreview key={theme} theme={theme} branding={branding} studioName={studioName} title={sample || SAMPLE_TITLE} logoSrc={savedLogoSrc(logoFor(branding.logo, theme)?.key)} />
         ))}
         <Caption>
           {branding.theme === 'auto'
@@ -141,7 +175,19 @@ export function BrandingSection({ initial, studioName }: { initial: Branding; st
 }
 
 /** A miniature gallery: the header, the title and the first photos, in the real gallery scope. */
-function BrandingPreview({ theme, branding, studioName, title }: { theme: 'light' | 'dark'; branding: Branding; studioName: string; title: string }) {
+function BrandingPreview({
+  theme,
+  branding,
+  studioName,
+  title,
+  logoSrc,
+}: {
+  theme: 'light' | 'dark';
+  branding: Branding;
+  studioName: string;
+  title: string;
+  logoSrc: string | null;
+}) {
   return (
     <figure className="flex flex-col gap-1.5">
       <div
@@ -152,9 +198,13 @@ function BrandingPreview({ theme, branding, studioName, title }: { theme: 'light
         className={`${GALLERY_FONT_CLASSES} flex flex-col gap-3 overflow-hidden rounded-card border border-line bg-ground p-4 text-ink`}
       >
         <div className="flex items-center justify-between gap-2 border-b border-line pb-2">
-          <Text size="caption" weight="semibold" className="truncate">
-            {studioName}
-          </Text>
+          {logoSrc ? (
+            <img src={logoSrc} alt={studioName} className="h-5 max-w-24 object-contain" />
+          ) : (
+            <Text size="caption" weight="semibold" className="truncate">
+              {studioName}
+            </Text>
+          )}
           <Text size="caption" tone="muted">
             Share
           </Text>

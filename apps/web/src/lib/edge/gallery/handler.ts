@@ -4,7 +4,7 @@ import { isUuid } from '@repo/core/validation';
 import { galleryBySlugStatement, toPublicGalleryRow, type PublicGalleryDbRow, type PublicGalleryRow } from '../../db/queries/galleries/public';
 import { publicSetsStatement, type PublicSetRow } from '../../db/queries/photo_sets/public';
 import { publicPhotosStatement, type PublicPhotoRow } from '../../db/queries/photos/public';
-import { studioSettingStatement, toSiteSettingRow, type SiteSettingDbRow } from '../../db/queries/site_settings/public';
+import { gallerySettingsStatement, toSiteSettingRow, type SiteSettingDbRow } from '../../db/queries/site_settings/public';
 import { displayKey } from '../../galleries/keys';
 import { decodeCursor } from '../../galleries/sortKey';
 import { isSecureRequest, readCookie } from '../../security/request';
@@ -147,12 +147,13 @@ function failure(route: GalleryRoute, kind: 'not-found' | 'unavailable', deps: E
 
 async function readGallery(route: GalleryRoute, deps: EdgeGalleryDeps): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio }> {
   try {
-    const [galleryResult, studioResult] = await deps.db.batch<Record<string, unknown>>([galleryBySlugStatement(route.slug), studioSettingStatement()]);
+    const [galleryResult, settingsResult] = await deps.db.batch<Record<string, unknown>>([galleryBySlugStatement(route.slug), gallerySettingsStatement()]);
     const galleryRow = galleryResult?.rows[0] as PublicGalleryDbRow | undefined;
-    const studioRow = studioResult?.rows[0] as SiteSettingDbRow | undefined;
+    const settings = new Map(((settingsResult?.rows ?? []) as SiteSettingDbRow[]).map((row) => toSiteSettingRow(row)).map((row) => [row.key, row.value] as const));
     return {
       gallery: galleryRow ? toPublicGalleryRow(galleryRow) : null,
-      studio: viewStudio(studioRow ? toSiteSettingRow(studioRow).value : null, deps.config.appName),
+      // Read fresh on every request, never from the photo cache: a new name or logo shows at once.
+      studio: viewStudio(settings.get('studio') ?? null, deps.config.appName, { branding: settings.get('branding') ?? null, mediaBaseUrl: deps.config.mediaBaseUrl }),
     };
   } catch {
     throw new Unavailable();

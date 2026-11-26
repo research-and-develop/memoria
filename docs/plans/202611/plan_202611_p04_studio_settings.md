@@ -143,6 +143,7 @@ studio time zone and locale replacing the constants in `lib/dates.ts`.
 | D4.14 | **Reading the watermark image back**: `watermarkImageUrl(key, config)` (`lib/settings/watermark.ts`, server-only) = `publicUrl(key)` in production, the dev read route URL (`readUrl` in `dev` mode) in development, else null. **No presigned GET** (AGENTS.md → Media). `GET /api/admin/settings/watermark` returns the settings and `imageUrl`; Phase 5's `GET /api/admin/galleries/[id]` calls the same helper for the gallery's **snapshot** key, so a gallery keeps its own watermark after the studio's changes. Without `MEDIA_PUBLIC_BASE_URL` in production an image watermark cannot be chosen (the card says "needs the public media domain"; a text watermark works), consistent with Phase 5 D5.15. | Minting is the gate (AGENTS.md); without it neither the preview nor the pipeline can load the image. |
 | D4.15 | **The CSP learns the media origins here.** `next.config.mjs` reads `MEDIA_PUBLIC_BASE_URL` and `MEDIA_S3_ENDPOINT` from `apps/web/wrangler.jsonc` `vars` at build time (JSONC parsed with `typescript`'s `parseConfigFileTextToJson`, as guard `wrangler-config` does). `headers.mjs` takes a profile: **`securityHeaders({ dev, profile: 'studio' \| 'gallery', media })`** and `contentSecurityPolicy({ dev, profile, media })`, `media = { publicBaseUrl, s3Endpoint }`. **studio** (applied by `next.config.mjs`): today's policy plus the media domain in `img-src` and `connect-src` and the S3 endpoint in `connect-src`. **gallery** (Phase 6's `worker.ts` responses; D6.13 cites it by this name): the studio policy **minus** the Cloudflare beacon and the S3 endpoint, **keeping** Turnstile in `script-src` and `frame-src` (the password gate) and `'unsafe-inline'` scripts (Next's inlined RSC payload; a static shell cannot carry a nonce); `img-src` gains the media domain. `headers.test.ts` gains rows for both; guard `wrangler-config` checks both vars are origins (scheme + host, no path) or empty. Phase 5 adds no origin (both buckets share the S3 endpoint). **The values are baked at `next build`**: changing either var needs a rebuild and deploy (deployment.md → Media, Phase 5's owner checklist). | The watermark is the first presigned PUT and the first public-domain image the browser loads: without this, production blocks both (development works only because the dev routes are same-origin). Client pages never need the upload endpoint or the beacon. |
 | D4.16 | **Dates in the studio's locale and time zone** (T4.11; Open question 8, answered by lane A 2026-11-26). The `studio` row gains `locale` (a curated `DATE_LOCALES` list: month and day names and their order only; the UI's words stay English) and `timeZone` (IANA, default `UTC`), edited in Settings → Studio without a code. **`@repo/core/dates` is the only module that builds a date formatter** (`Intl.DateTimeFormat` / `RelativeTimeFormat`, cached per locale, zone and style on `globalThis`; guard `no-host-locale-date`): named styles (`date`, `dateLong`, `dateTime`, `dayTime`, `time`) instead of date-fns patterns; a calendar date (`YYYY-MM-DD`) never shifts. The server (`lib/dates.ts`, emails through `EmailContext.zone`), the admin (`AppProvider` → `DateZoneProvider`) and the gallery (`view.studio` → `DateZoneProvider`) all read the studio's zone. A workerd test proves the Workers' ICU data has the month names and zones. | One date reads the same for the photographer, a client and an email, wherever each is; the Workers' 10 ms budget is not spent rebuilding formatters. |
+| D4.17 | **The logo** (T4.8; Open question 7, answered by lane A 2026-11-26). `branding.logo = { light, dark }`, each a PNG or WebP ≤ 1 MB and ≤ 2000 px under `branding/logos/<uuid>.<ext>` (mint → PUT → `head()`, the watermark's flow; never SVG); one alone is used on both backgrounds (`logoFor`). **Live, never snapshotted**: the edge reads the `branding` row with the `studio` row in one statement (`key IN (…)`, one more row per view) and puts the URLs in the view's `studio.logo`, never in the cached photo JSON. Gallery header: 32 px high (40 from `sm`), ≤ 160 px wide, the studio name as `alt`; `auto` uses a `<picture>` with a dark-scheme source. Emails: the light logo (else the dark), fitted into 160 × 48 with `width`/`height`, built with `blobUrls(config).publicUrl` in the relay, which gains `MEDIA_PUBLIC_BASE_URL` (= the app's; guard `wrangler-config`); no media domain → the studio name. | The logo is the studio's identity, like its name; a client sees the current one. |
 
 ## Design
 
@@ -454,7 +455,7 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
 - [ ] M2 (after the first usable version):
   - [x] T4.4 Branding and Galleries screens, their write routes and nav entries
   - [x] T4.11 Time zone and locale (D4.16)
-  - [ ] T4.8 Logo
+  - [x] T4.8 Logo (D4.17)
   - [ ] T4.9 Presets (a migration: ask lane A first; `0008`, assigned by lane A)
   - [ ] T4.10 Client email text and `senderName` (touches `gallery.ready`: ask lane A first)
 
@@ -543,6 +544,31 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   - Tests: the core module (38: zones, styles, calendar dates, invalid dates, relative time, the cache),
     the workerd run, `lib/dates`, the studio parser, reader and route rows, the view's zone rows, the
     Studio form, `DateText` with and without a provider, the gallery's Bulgarian date.
+- **Built (M2, T4.8, 2026-11-26, lane B):** as decided (D4.17), with these choices:
+  - **`lib/settings/parseLogo.ts`** (pure, import-free: the parser, routes, form, edge and relay share
+    it): the key shape, type and size checks; a stored slot that is not a valid logo reads as none.
+    `parseBrandingInput` gains `logo` (default none).
+  - **Routes**: `POST /api/admin/settings/branding/logo/upload` (PNG/WebP ≤ 1 MB, 20 an hour, 409
+    `MEDIA_DOMAIN_REQUIRED` in production without the domain); `PATCH …/branding` checks each **new**
+    slot with `head()` (400 `UPLOAD_MISSING` / `UPLOAD_INVALID` on `logo`); a removed or unchanged one
+    needs no check.
+  - **Branding**: a *Logo* card first, one field per slot (`LogoField`: its own `useApi`, the image on the
+    background it is for, upload on choice, Remove), and the saved logo in the light and dark miniatures.
+  - **The gallery**: `gallerySettingsStatement()` (was `studioSettingStatement`) reads `studio` and
+    `branding` in one statement; `viewStudio` builds `logo.{light,dark}` from the media base and the
+    checked key (none without a base); `GalleryHeader` shows it per theme. A handler test proves a new
+    logo shows on a cache hit and that no cache entry holds it.
+  - **Emails**: `readEmailContext()` (studio + branding + config) is what the relay's job and the sharing
+    panel's preview both render with; `emailLogo` fits the light logo (else the dark) into 160 × 48 from
+    `publicUrl` (which checks the key's prefix); the layout draws it with `width`, `height` and the escaped
+    studio name as `alt`, else the name in text. The relay parses a config with only the media base (no S3).
+  - **Config**: `MEDIA_PUBLIC_BASE_URL` in `apps/relay/wrangler.jsonc` (cf-typegen); guard
+    `wrangler-config` checks the shared vars through a helper with sample rows (a differing media base
+    fails). Runbook step 9 names it; the docs' "two rows on a hit" became three.
+  - Not done here: the gate page still shows the studio name, not the logo (a small follow-up if wanted).
+  - Tests: `parseLogo` (key shapes, types, sizes, the fallback, the URL), the branding route (upload
+    checks, removal, the 409, the mint), the Branding screen (upload, refusal, Remove, the disabled state),
+    the view and handler rows, the gallery header per theme, `emailLogo` and the layout header, the guard.
 
 ## Open questions
 
@@ -564,7 +590,7 @@ recommendation):
    (Phase 5 V5 records them in production). **Recommendation: leave the line out of T4.4** and add it
    once real sizes exist (from `photos.bytes` of the studio's own galleries, or V5's numbers), rather than
    invent bytes-per-pixel figures that a photographer would trust.
-7. **T4.8, the logo**, which the plan leaves open:
+7. **Answered (lane A, 2026-11-26): as recommended, now D4.17**; the email logo through a relay var (option A). **T4.8, the logo**, which the plan leaves open:
    a. *Files*: PNG or WebP (never SVG: AGENTS.md → Media), ≤ 1 MB, ≤ 2000 px, transparency kept;
       `branding/logos/<uuid>.<ext>` through the watermark's mint → PUT → `head()` flow; without the public
       media domain the card says so (D4.14). **Recommended.**

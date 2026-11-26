@@ -108,10 +108,12 @@ Each step ends with **Check**: how to tell it worked.
    `npm run wrangler -- r2 bucket cors list memoria-media` (and `memoria-originals`) shows `https://<app>`.
 9. **The vars, committed.** In `apps/web/wrangler.jsonc` `vars`: `TURNSTILE_SITE_KEY` (step 4),
    `MEDIA_PUBLIC_BASE_URL` = `https://<media>` (no trailing slash), `MEDIA_S3_ENDPOINT` =
-   `https://<account id>.r2.cloudflarestorage.com`. Leave `SITE_URL` and `ADMIN_EMAIL` empty (the website
+   `https://<account id>.r2.cloudflarestorage.com`; **the same `MEDIA_PUBLIC_BASE_URL` in
+   `apps/relay/wrangler.jsonc`** (the logo in emails). Leave `SITE_URL` and `ADMIN_EMAIL` empty (the website
    address is set in Settings, step 14). Then `npm run cf-typegen` and `npm run verify`, and commit (with
    the CORS files). The media vars are baked into the pages' CSP **at build**: a later change needs a new
-   deploy. **Check**: guard `wrangler-config` is green.
+   deploy (of the relay too, for its copy). **Check**: guard `wrangler-config` is green (it fails while the
+   two Workers' values differ).
 10. **Migrations.** `npm run wrangler -- d1 migrations list DB --remote` shows what is pending (up to
     `0006_galleries.sql`). If production already holds data you care about, rehearse first (*Migrations
     run before the code*). Then `npm run db:migrate:remote`. **Check**: the list says nothing is pending.
@@ -172,7 +174,8 @@ in the index's *To verify*).
   a password gallery's shows none; `curl -sI https://<app>/g/<slug>` has `X-Robots-Tag: noindex,
   nofollow`.
 - **Phase 6, Verification 5.** Open the same set twice: the second `/data` answers `X-Gallery-Cache:
-  hit` (`curl -sI`), and the D1 dashboard shows about two rows read for it.
+  hit` (`curl -sI`), and the D1 dashboard shows about three rows read for it (the gallery, the studio and
+  the branding settings).
 - **S6.4, ongoing.** `npm run wrangler -- tail memoria --format json`, filtered on `outcome`: no
   `exceededCpu`; any → bring it to the owner (plan p06, decision D).
 
