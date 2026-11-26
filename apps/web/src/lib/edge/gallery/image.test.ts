@@ -186,11 +186,13 @@ describe('handleImageRequest', () => {
     expect((await get(w.deps, pathOf(w))).status).toBe(404);
   });
 
-  it('a hidden photo → 404 at once (the photo is checked on every request, even with the gallery cached)', async () => {
-    const { deps, p, path } = await world();
+  it('a hidden photo → 404 at once (checked on every request, even with the gallery cached); a preview token (the manager) still sees it', async () => {
+    const { deps, g, p, path } = await world();
     expect((await get(deps, path())).status).toBe(200);
     await run(statement('UPDATE photos SET hidden = 1 WHERE id = ?', [p.id]), opts());
     expect((await get(deps, path())).status).toBe(404);
+    const token = await signPreviewToken(keys.preview, { galleryId: g.id, now: NOW });
+    expect((await get(deps, `${path()}?preview=${token}`)).status).toBe(200);
   });
 
   it('a password gallery opens with a valid cookie for its current password version, not an older one', async () => {

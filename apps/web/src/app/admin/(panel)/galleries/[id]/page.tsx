@@ -72,6 +72,7 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
           id,
           coverPhotoId: gallery.cover_photo_id,
           sort: view.settings.sort,
+          delivery: view.delivery,
           sets: sets.map((s) => ({ id: s.id, name: s.name, photoCount: s.photo_count })),
           upload: { processing: view.processing, watermark: view.watermark, imageUrl: view.imageUrl },
           unfinishedUploads: view.unfinishedUploads,

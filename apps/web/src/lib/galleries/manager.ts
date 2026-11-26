@@ -2,8 +2,6 @@ import 'server-only';
 
 import { AppError } from '@repo/core/error';
 import { batch, type Options, type Statement } from '@repo/db/client';
-import { blobUrls } from '@repo/platform/blobUrls';
-import { getPlatform } from '@repo/platform/current';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement, switchToCustomSortStatement } from '@/lib/db/queries/galleries';
@@ -23,8 +21,8 @@ import {
 } from '@/lib/db/queries/photos';
 import { nudgeRelay } from '@/lib/jobs/enqueue';
 
+import { adminThumbs } from './adminImages';
 import { requireGallery } from './galleries';
-import { thumbKey } from './keys';
 import { photoChangeGuard, type PhotoChange } from './photoDependents';
 import { mediaPurgeJobStatement } from './purge';
 import { endBound, keysBetween } from './orderKeys';
@@ -105,12 +103,8 @@ export async function listManagerPhotos(
   const gallery = await requireGallery(galleryId, opts);
   if (!gallery.sets.some((s) => s.id === input.setId)) throw refused('NOT_FOUND', 404, 'This set does not exist.');
   const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after, hiddenOnly: input.hiddenOnly }, opts);
-  const urls = blobUrls(getPlatform().config());
-  const thumbUrl = async (p: PhotoRow) => {
-    if (p.status !== 'ready') return null;
-    const key = thumbKey(galleryId, p.id, p.rev, p.derivative_ext);
-    return urls.mode === 'dev' ? urls.readUrl(key, { expiresInSeconds: 3600 }) : urls.publicUrl(key);
-  };
+  const thumbs = adminThumbs();
+  const thumbUrl = async (p: PhotoRow) => (p.status === 'ready' ? thumbs(gallery, { id: p.id, rev: p.rev, ext: p.derivative_ext }) : null);
   const photos = await Promise.all(
     rows.map(async (p) => ({ id: p.id, filename: p.filename, width: p.width, height: p.height, color: p.color, hidden: p.hidden, status: p.status, thumbUrl: await thumbUrl(p) })),
   );

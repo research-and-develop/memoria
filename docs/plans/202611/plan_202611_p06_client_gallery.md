@@ -518,7 +518,7 @@ T6.9.
 - [x] T6.7 Lightbox map, photo text shadow, `scrim` button
 - [ ] Verification 1–3 (4–5 once deployed with the custom domain): V1 passes; V2 in part and V3 in Chrome (see *Verification → Results*); **the rest of V2, V3 on other browsers and phones, and V4–V5 are the owner's**
 - [x] **M1 done** (2026-11-26, master 79fe998): Phase 6's part of the first usable version
-- [ ] M2: T6.8 protected delivery · T6.9 compare, virtualised grid
+- [ ] M2: T6.8 protected delivery ✓ (2026-11-26, lane B; Built M2-1 to M2-3; the Worker check of the image route is still to do) · T6.9 compare, virtualised grid
 
 ## Built
 
@@ -811,6 +811,26 @@ Different from the design above:
   404, a hidden photo at once, the password cookie's version, preview tokens, the 60 s cache with one
   batch then one read and unpublishing effective after it, a missing object, D1 errors warm and
   cold); `media.test.ts` (4); the handler's protected `og:image` and view.
+
+**Commit M2-3 (T6.8, the screens), 2026-11-26, lane B.** As decided (D6.22, D6.23, Open question 7g, h):
+
+- **The wording** (`components/admin/galleries/choices.ts` `DELIVERY`): *Public links* (fast, free; a kept
+  address still opens after unpublishing) and *Protected* (every photo checked against the access;
+  unpublishing, a new link or a new password stops shared photos **within a minute**; **about 2 Worker
+  requests per photo viewed**, 100,000 a day on the free plan, about 600 for a 300-photo gallery).
+- **Settings → Galleries**: the *Soon* line is gone; the default is a `RadioCards` choice, saved with the
+  others (Phase 4 D4.13 lifted).
+- **New gallery**: an *Image delivery* card from the studio default ("fixed once the gallery has
+  photos"); sent as `delivery`. Not in presets, not in lane C's draft (its field list is fixed).
+- **The manager's Settings tab**: `DeliveryCard`, disabled once the gallery has photos or unfinished
+  uploads, with a caption saying why; the server's 409 `DELIVERY_LOCKED` is shown.
+- **The studio's own thumbnails** (`lib/galleries/adminImages.ts` `adminThumbs`): a protected gallery's
+  manager grid and list cover use the image route with one preview token per gallery per list request;
+  public galleries are unchanged; no `SETTINGS_ENCRYPTION_KEY` → no URL. The image route serves a
+  **hidden** photo only to a preview token (the manager lists hidden photos; a client's view never does).
+- Tests: Settings → Galleries (offered, its cost and its minute, saved), New gallery (the default, sent as
+  chosen), the manager's card (locked with photos, a 409 shown), `adminThumbs` (3), the image route's
+  hidden photo for a preview token.
 
 ## Review log
 

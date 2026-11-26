@@ -12,7 +12,7 @@ import { Segmented } from '@repo/ui/segmented';
 import { Toggle } from '@repo/ui/toggle';
 import { Caption, Text } from '@repo/ui/typography';
 
-import { ACCESS, PURPOSES } from '@/components/admin/galleries/choices';
+import { ACCESS, DELIVERY, PURPOSES } from '@/components/admin/galleries/choices';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import {
   LONG_EDGE_MAX,
@@ -155,11 +155,9 @@ export function GalleriesSection({ initial, hasWatermark, presets }: { initial: 
           <FormNote message={errorFor('access')} />
         </SettingsCard>
 
-        <SettingsCard id="delivery" title="Image delivery">
-          <Text as="p" size="body-sm">
-            <strong className="font-semibold">Public</strong>: photos load from your media domain by their unguessable address.
-          </Text>
-          <Caption>Protected delivery, with every photo checked before it is sent, is coming later.</Caption>
+        <SettingsCard id="delivery" title="Image delivery" description="How a new gallery’s photos reach your client. A gallery keeps its choice once it has photos.">
+          <RadioCards name="delivery" value={defaults.delivery} options={DELIVERY} onChange={(v) => update({ ...defaults, delivery: v })} aria-label="Image delivery" />
+          <FormNote message={errorFor('delivery')} />
         </SettingsCard>
 
         <FormNote message={error && !error.field ? error.message : null} />

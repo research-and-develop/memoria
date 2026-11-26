@@ -3,7 +3,6 @@ import 'server-only';
 import { AppError } from '@repo/core/error';
 import { batch, type Options, type Statement } from '@repo/db/client';
 import { logger } from '@repo/logger';
-import { blobUrls } from '@repo/platform/blobUrls';
 import { getPlatform } from '@repo/platform/current';
 
 import { auditStatement, conditionalAuditStatement } from '@/lib/db/queries/audit_log';
@@ -29,8 +28,8 @@ import { countUnfinishedUploads, getCoverPhotos, resortStatement } from '@/lib/d
 import { readWatermark, watermarkImageUrl } from '@/lib/settings/watermark';
 import { settingsCipher } from '@/lib/settings/secrets';
 
+import { adminThumbs } from './adminImages';
 import { parseGallerySettings, type GallerySettings } from './gallerySettings';
-import { thumbKey } from './keys';
 import type { GalleryCreateInput, GalleryPatchInput } from './parseGalleryInput';
 import { sealGalleryPassword } from './password';
 import { GALLERY_PURGE_AFTER_MS, galleryPurgeJobStatement, galleryPurgeRef } from './purge';
@@ -342,13 +341,10 @@ export type GalleryCard = {
 export async function listGalleryCards(input: { deleted?: boolean; cursor?: GalleryCursor | null }, opts?: Options): Promise<{ cards: GalleryCard[]; next: GalleryCursor | null }> {
   const rows = await listGalleries({ deleted: input.deleted, cursor: input.cursor }, opts);
   const covers = await getCoverPhotos(rows.map((r) => r.cover_photo_id).filter((v): v is string => v !== null), opts);
-  const urls = blobUrls(getPlatform().config());
+  const thumbs = adminThumbs();
   const coverUrl = async (row: GalleryRow): Promise<string | null> => {
     const cover = covers.find((c) => c.id === row.cover_photo_id && c.gallery_id === row.id);
-    if (!cover) return null;
-    const key = thumbKey(row.id, cover.id, cover.rev, cover.derivative_ext);
-    if (urls.mode === 'dev') return urls.readUrl(key, { expiresInSeconds: 3600 });
-    return urls.publicUrl(key);
+    return cover ? thumbs(row, { id: cover.id, rev: cover.rev, ext: cover.derivative_ext }) : null;
   };
   const cards = await Promise.all(
     rows.map(async (row) => ({

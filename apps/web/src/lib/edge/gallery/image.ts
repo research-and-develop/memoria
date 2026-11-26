@@ -13,7 +13,7 @@ import { decideAccess, imagePreviewOpens } from './handler';
  *
  * Per request: the gallery row from the isolate cache (60 s, `globalThis`) or D1; access as the page
  * decides it, or a valid `preview` token at any status (drafts, and the studio's own lists); then ONE
- * bounded read (this photo of this gallery at this `rev`, ready and visible), batched with the gallery
+ * bounded read (this photo of this gallery at this `rev`, ready; visible unless a preview token came), batched with the gallery
  * read on a cache miss; then the object, its body STREAMED (no buffering, no CPU per byte).
  * Every refusal is the same 404; a D1 error is 503. Logs never carry a slug, an id or a query string.
  */
@@ -88,8 +88,8 @@ export async function handleImageRequest(request: Request, route: ImageRoute, de
   try {
     const { gallery, photo: batched } = await readRows(route, deps);
     if (!gallery || gallery.delivery !== 'protected') return notFound(head);
-    const open = (await imagePreviewOpens(request, gallery.id, deps)) || (await decideAccess(request, gallery, deps)) === 'open';
-    if (!open) return notFound(head);
+    const preview = await imagePreviewOpens(request, gallery.id, deps);
+    if (!preview && (await decideAccess(request, gallery, deps)) !== 'open') return notFound(head);
 
     let photo = batched;
     if (photo === undefined) {
@@ -99,7 +99,8 @@ export async function handleImageRequest(request: Request, route: ImageRoute, de
         throw new Unavailable();
       }
     }
-    if (!photo || photo.ext !== route.ext) return notFound(head);
+    // A hidden photo: only for a preview token (the studio's manager lists it; a client's view never does).
+    if (!photo || photo.ext !== route.ext || (photo.hidden !== 0 && !preview)) return notFound(head);
 
     const key = (route.variant === 'thumb' ? thumbKey : displayKey)(gallery.id, route.photoId, route.rev, route.ext);
     const object = await deps.media.get(key);

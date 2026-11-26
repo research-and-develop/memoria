@@ -15,6 +15,7 @@ import type { GallerySort } from '@/lib/galleries/gallerySettings';
 import { adminFetch } from './adminFetch';
 import { BulkBar } from './BulkBar';
 import { DeleteGalleryCard } from './DeleteGalleryCard';
+import { DeliveryCard } from './DeliveryCard';
 import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
 import { SaveAsPresetCard } from './SaveAsPresetCard';
@@ -25,6 +26,8 @@ export type ManagerGallery = {
   id: string;
   coverPhotoId: string | null;
   sort: GallerySort;
+  /** Public links, or protected (D6.21–D6.23): changeable until the first photo is uploaded. */
+  delivery: 'public' | 'protected';
   sets: ManagerSet[];
   /** The processing snapshot and watermark URL the uploader draws with. */
   upload: UploadProfile;
@@ -52,6 +55,7 @@ const FILTERS = [
 type GalleryResponse = UploadProfile & {
   cover_photo_id: string | null;
   settings: { sort: GallerySort };
+  delivery: 'public' | 'protected';
   sets: ManagerSet[];
   unfinishedUploads?: number;
 };
@@ -91,6 +95,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
       id: initial.id,
       coverPhotoId: result.data.cover_photo_id,
       sort: result.data.settings.sort,
+      delivery: result.data.delivery,
       sets,
       // The dev read route's watermark URL expires: take the fresh one.
       upload: { processing, watermark, imageUrl },
@@ -214,6 +219,12 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
               }}
             />
           </SettingsCard>
+          <DeliveryCard
+            galleryId={gallery.id}
+            delivery={gallery.delivery}
+            locked={gallery.unfinishedUploads > 0 || gallery.sets.some((s) => s.photoCount > 0)}
+            onChanged={() => void reload()}
+          />
           <SaveAsPresetCard galleryId={gallery.id} />
           <DeleteGalleryCard galleryId={gallery.id} title={title} />
         </div>

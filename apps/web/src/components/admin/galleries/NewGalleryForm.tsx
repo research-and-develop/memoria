@@ -22,10 +22,10 @@ import type { GalleryGrid, GallerySort, GalleryTheme } from '@/lib/galleries/gal
 import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galleries/password';
 import { slugBase as slugFromTitle, SUFFIX_LENGTH } from '@/lib/galleries/slug';
 import { applyPreset, defaultChoices, type GalleryChoices } from '@/lib/galleries/presetChoices';
-import type { GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsInput';
+import type { DeliveryMode, GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsInput';
 import { presetSummary, type PresetSettings } from '@/lib/settings/presets';
 
-import { ACCESS, GRIDS, PURPOSES, THEMES } from './choices';
+import { ACCESS, DELIVERY, GRIDS, PURPOSES, THEMES } from './choices';
 import { browserStorage, clearDraft, DRAFT_SAVE_DELAY_MS, readDraft, writeDraft, type DraftFields, type NewGalleryDraft } from './newGalleryDraft';
 
 type Branding = { theme: GalleryTheme; accent: string; font: string; grid: GalleryGrid };
@@ -66,6 +66,8 @@ export function NewGalleryForm({
   const [slugBase, setSlugBase] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<Purpose>(defaults.purpose);
   const [access, setAccess] = useState<Access>(defaults.access);
+  // Not in presets (D6.22) nor in the draft (its field list is fixed): the studio default until changed here.
+  const [delivery, setDelivery] = useState<DeliveryMode>(defaults.delivery);
   const [password, setPassword] = useState('');
   const [theme, setTheme] = useState<GalleryTheme>(branding.theme);
   const [accent, setAccent] = useState(branding.accent);
@@ -167,6 +169,7 @@ export function NewGalleryForm({
       purpose,
       access,
       password: access === 'password' ? password : null,
+      delivery,
       display: display[purpose],
       thumb,
       watermark: watermarkOn,
@@ -309,6 +312,11 @@ export function NewGalleryForm({
           ) : (
             <Caption>The link contains a random part; anyone you send it to can open the gallery.</Caption>
           )}
+        </SettingsCard>
+
+        <SettingsCard id="delivery" title="Image delivery" description="Fixed once the gallery has photos: they are stored for this choice.">
+          <RadioCards name="delivery" value={delivery} options={DELIVERY} onChange={setDelivery} aria-label="Image delivery" />
+          <FormNote message={errorFor('delivery')} />
         </SettingsCard>
 
         <SettingsCard id="look" title="Look">

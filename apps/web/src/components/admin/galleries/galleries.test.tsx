@@ -63,7 +63,18 @@ describe('NewGalleryForm', () => {
     replies.push({ status: 201, body: { data: { id: 'g1', slug: 'maria-jonas-abcdefghij' } } });
     await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/admin/galleries/g1'));
-    expect(lastBody()).toMatchObject({ title: 'Maria & Jonas', purpose: 'selection', access: 'password', watermark: true, display: GALLERY_DEFAULTS.display.selection });
+    expect(lastBody()).toMatchObject({ title: 'Maria & Jonas', purpose: 'selection', access: 'password', watermark: true, display: GALLERY_DEFAULTS.display.selection, delivery: 'public' });
+  });
+
+  it('image delivery starts from the studio default and is sent as chosen; the protected option states its cost (D6.22)', async () => {
+    render(<NewGalleryForm defaults={{ ...GALLERY_DEFAULTS, delivery: 'protected' }} branding={BRANDING_DEFAULTS} watermark={{ kind: 'text', label: 'Your text watermark' }} presets={[]} />);
+    expect(screen.getByRole('radio', { name: /^Protected/ })).toBeChecked();
+    expect(screen.getByText(/about 2 Worker requests/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Party');
+    await userEvent.click(screen.getByRole('radio', { name: /^Public links/ }));
+    replies.push({ status: 201, body: { data: { id: 'g1', slug: 'party-abcdefghij' } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    await waitFor(() => expect(lastBody()).toMatchObject({ title: 'Party', delivery: 'public' }));
   });
 
   it('shows a field error from the server next to its field', async () => {

@@ -34,21 +34,22 @@ export function publicPhotosStatement(galleryId: string, setId: string, afterSor
 }
 
 /**
- * The protected image route's check (plan p06 D6.23): is this photo, at this `rev`, a ready and visible
- * photo of this gallery? One row by primary key; its extension is the stored one. By gallery id when the
+ * The protected image route's check (plan p06 D6.23): is this photo, at this `rev`, a ready photo of
+ * this gallery? One row by primary key: its stored extension and whether it is hidden (a hidden photo is
+ * served only with a preview token: the studio's manager shows it, a client never). By gallery id when the
  * gallery row came from the isolate cache; by slug (joined, `deleted_at IS NULL`) when it is read in the
  * same batch as the gallery.
  */
-export type PublicImageRow = { ext: DerivativeExt };
+export type PublicImageRow = { ext: DerivativeExt; hidden: number };
 
 export function publicImageStatement(galleryId: string, photoId: string, rev: string): Statement {
-  return statement(`SELECT derivative_ext AS ext FROM photos WHERE id = ? AND gallery_id = ? AND rev = ? AND status = 'ready' AND hidden = 0`, [photoId, galleryId, rev]);
+  return statement(`SELECT derivative_ext AS ext, hidden FROM photos WHERE id = ? AND gallery_id = ? AND rev = ? AND status = 'ready'`, [photoId, galleryId, rev]);
 }
 
 export function publicImageBySlugStatement(slug: string, photoId: string, rev: string): Statement {
   return statement(
-    `SELECT p.derivative_ext AS ext FROM photos p JOIN galleries g ON g.id = p.gallery_id
-     WHERE p.id = ? AND g.slug = ? AND g.deleted_at IS NULL AND p.rev = ? AND p.status = 'ready' AND p.hidden = 0`,
+    `SELECT p.derivative_ext AS ext, p.hidden FROM photos p JOIN galleries g ON g.id = p.gallery_id
+     WHERE p.id = ? AND g.slug = ? AND g.deleted_at IS NULL AND p.rev = ? AND p.status = 'ready'`,
     [photoId, slug, rev],
   );
 }

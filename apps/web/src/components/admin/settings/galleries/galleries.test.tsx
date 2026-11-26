@@ -69,11 +69,16 @@ describe('Settings → Galleries', () => {
     expect(lastBody().watermarkSelection).toBe(true);
   });
 
-  it('protected delivery is described as coming later, not offered', () => {
+  it('protected delivery is offered with its cost and its one-minute revocation, and saved (D6.22)', async () => {
+    const user = userEvent.setup();
     mount();
     const delivery = card('Image delivery');
-    expect(within(delivery).queryByRole('radio')).toBeNull();
-    expect(within(delivery).getByText(/coming later/)).toBeInTheDocument();
+    expect(within(delivery).getByRole('radio', { name: /Public links/ })).toBeChecked();
+    expect(within(delivery).getByText(/about 2 Worker requests/)).toBeInTheDocument();
+    expect(within(delivery).getByText(/within a minute/)).toBeInTheDocument();
+    await user.click(within(delivery).getByRole('radio', { name: /Protected/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(lastBody().delivery).toBe('protected');
   });
 
   describe('Presets (T4.9)', () => {

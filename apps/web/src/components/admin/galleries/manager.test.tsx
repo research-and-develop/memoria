@@ -27,7 +27,7 @@ const PHOTOS = [
   { id: 'p2', filename: 'IMG_2.jpg', width: 3, height: 2, color: '#777777', hidden: true, status: 'ready', thumbUrl: '/t/2' },
 ];
 const UPLOAD = { processing: { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 600, quality: 78 } }, watermark: null, imageUrl: null };
-const GALLERY = { cover_photo_id: 'p1', settings: { sort: 'filename' }, sets: SETS, ...UPLOAD, unfinishedUploads: 0 };
+const GALLERY = { cover_photo_id: 'p1', settings: { sort: 'filename' }, delivery: 'public', sets: SETS, ...UPLOAD, unfinishedUploads: 0 };
 
 beforeEach(() => {
   routes = {};
@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const renderManager = (unfinishedUploads = 0) =>
-  render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: 'p1', sort: 'filename', sets: SETS, upload: UPLOAD, unfinishedUploads }} />);
+  render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: 'p1', sort: 'filename', delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads }} />);
 
 describe('DeleteGalleryCard', () => {
   it('asks for the title before deleting, then goes back to the galleries', async () => {
@@ -148,5 +148,23 @@ describe('GalleryManager', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('A gallery can have up to 50 sets.')).toBeInTheDocument();
     expect(bodyOf('POST', `/api/admin/galleries/${G}/sets`)).toEqual({ name: 'Party' });
+  });
+
+  it('image delivery (D6.22): fixed once the gallery has photos; changeable while empty; the server’s refusal is shown', async () => {
+    const { unmount } = renderManager();
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByRole('radio', { name: /^Protected/ })).toBeDisabled();
+    expect(screen.getByText('Fixed: this gallery has photos, and they are stored for this choice.')).toBeInTheDocument();
+    unmount();
+
+    const empty = SETS.map((s) => ({ ...s, photoCount: 0 }));
+    routes[`PATCH /api/admin/galleries/${G}`] = [
+      { status: 409, body: { error: 'x', errorCode: 'DELIVERY_LOCKED', details: { field: 'delivery', message: 'The image delivery can change only while the gallery has no photos.' } } },
+    ];
+    render(<GalleryManager title="Empty" initial={{ id: G, coverPhotoId: null, sort: 'filename', delivery: 'public', sets: empty, upload: UPLOAD, unfinishedUploads: 0 }} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await userEvent.click(screen.getByRole('radio', { name: /^Protected/ }));
+    expect(await screen.findByText('The image delivery can change only while the gallery has no photos.')).toBeInTheDocument();
+    expect(bodyOf('PATCH', `/api/admin/galleries/${G}`)).toEqual({ delivery: 'protected' });
   });
 });
