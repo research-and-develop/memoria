@@ -145,6 +145,7 @@ studio time zone and locale replacing the constants in `lib/dates.ts`.
 | D4.16 | **Dates in the studio's locale and time zone** (T4.11; Open question 8, answered by lane A 2026-11-26). The `studio` row gains `locale` (a curated `DATE_LOCALES` list: month and day names and their order only; the UI's words stay English) and `timeZone` (IANA, default `UTC`), edited in Settings → Studio without a code. **`@repo/core/dates` is the only module that builds a date formatter** (`Intl.DateTimeFormat` / `RelativeTimeFormat`, cached per locale, zone and style on `globalThis`; guard `no-host-locale-date`): named styles (`date`, `dateLong`, `dateTime`, `dayTime`, `time`) instead of date-fns patterns; a calendar date (`YYYY-MM-DD`) never shifts. The server (`lib/dates.ts`, emails through `EmailContext.zone`), the admin (`AppProvider` → `DateZoneProvider`) and the gallery (`view.studio` → `DateZoneProvider`) all read the studio's zone. A workerd test proves the Workers' ICU data has the month names and zones. | One date reads the same for the photographer, a client and an email, wherever each is; the Workers' 10 ms budget is not spent rebuilding formatters. |
 | D4.17 | **The logo** (T4.8; Open question 7, answered by lane A 2026-11-26). `branding.logo = { light, dark }`, each a PNG or WebP ≤ 1 MB and ≤ 2000 px under `branding/logos/<uuid>.<ext>` (mint → PUT → `head()`, the watermark's flow; never SVG); one alone is used on both backgrounds (`logoFor`). **Live, never snapshotted**: the edge reads the `branding` row with the `studio` row in one statement (`key IN (…)`, one more row per view) and puts the URLs in the view's `studio.logo`, never in the cached photo JSON. Gallery header: 32 px high (40 from `sm`), ≤ 160 px wide, the studio name as `alt`; `auto` uses a `<picture>` with a dark-scheme source. Emails: the light logo (else the dark), fitted into 160 × 48 with `width`/`height`, built with `blobUrls(config).publicUrl` in the relay, which gains `MEDIA_PUBLIC_BASE_URL` (= the app's; guard `wrangler-config`); no media domain → the studio name. | The logo is the studio's identity, like its name; a client sees the current one. |
 | D4.18 | **Client email text** (T4.10; lane A, 2026-11-26). `site_settings` row `email_texts`: per client template (`gallery.ready` today) an optional subject (one line, ≤ 150), message (≤ 2000; a blank line starts a paragraph) and sign-off (≤ 300); empty = the built-in words. Placeholders `{client}`, `{gallery}`, `{studio}`, filled as plain text and escaped by the layout like every value; an unknown one is refused, and `{client}` is refused in a subject (D3.15). The password line and the button stay the template's (links only through `ctx.link`). `EmailContext` gains `senderName` (the mail From name, else the studio name: the default sign-off) and `texts`; `readEmailContext()` gives the relay's job and the sharing preview the same ones. Settings → Emails gains *Client emails*: the fields with the built-in words as placeholders and a server-rendered preview of the draft. | The photographer's own voice to the client, without a way to inject markup or a link. |
+| D4.19 | **Presets** (T4.9; Open question 9, answered by lane A 2026-11-26). A preset is a named set of New gallery choices: purpose, access mode, sizes, watermark yes/no, theme, accent, font, grid, order and welcome note; **each null = the studio's default at creation**; never a password, a watermark image or a gallery's identity, and **unknown fields are ignored** (a later phase adds its own, Phase 7: `proofing`). **The built-ins live in code** (`lib/settings/presets.ts`: Wedding, Portrait, Event, Newborn, Commercial, Blank; ids `builtin:<slug>`), not as rows: they improve without a migration and cannot be renamed or deleted by construction. Migration `0007_presets.sql` holds only the studio's own (UUIDs; names unique whatever the case; at most 100). Editing a built-in creates the studio's copy, "<name> (custom)" unless renamed. Settings → Galleries lists them (built-ins first) with rename and delete for the studio's own and "Save as preset" from the screen's defaults; the New gallery picker and "Save as preset" from a gallery are Phase 5 T5.10. | A photographer's recurring kinds of shoot in one choice, without a migration each time a built-in improves. |
 
 ## Design
 
@@ -312,11 +313,10 @@ function loadWatermarkAssets(watermark: Watermark, url: string | null): Promise<
 - **T4.8 Logo**: `branding.logo.{light,dark}` through the same mint/`head()` flow under
   `branding/logos/`; shown in the gallery header (Phase 6) and the email layout (an `<img>` from the
   public domain, the studio name as `alt`).
-- **T4.9 Presets**: `migrations/NNNN_presets.sql` (`presets`: id, name ≤ 60, `settings` JSON = the
-  gallery settings shape of Phase 5, `builtin` 0/1, `position`, timestamps; `uq_presets_name`);
-  built-ins seeded by the migration (Wedding, Portrait, Event, Newborn, Commercial, Blank) without any
-  sales field; a built-in is **copy-on-edit** (editing it creates a studio copy; built-ins stay as
-  shipped); "Save as preset" from a gallery's settings (Phase 5 T5.10 calls it).
+- **T4.9 Presets** (built as D4.19): `migrations/0007_presets.sql` holds the studio's own presets only;
+  the built-ins (Wedding, Portrait, Event, Newborn, Commercial, Blank) live in code, without any sales
+  field; a built-in is **copy-on-edit** (editing it creates a studio copy; built-ins stay as shipped);
+  "Save as preset" from a gallery's settings (Phase 5 T5.10 calls it).
 - **T4.10 Client email text**: `site_settings` row `email_texts`: per client template (Phase 5's
   `gallery.ready` onwards) an optional subject, intro and sign-off with placeholders (`{client}`,
   `{gallery}`, `{studio}`), parsed and escaped like any parameter; `EmailContext` gains `senderName`
@@ -457,7 +457,7 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   - [x] T4.4 Branding and Galleries screens, their write routes and nav entries
   - [x] T4.11 Time zone and locale (D4.16)
   - [x] T4.8 Logo (D4.17)
-  - [ ] T4.9 Presets (a migration: ask lane A first; `0008`, assigned by lane A)
+  - [x] T4.9 Presets (D4.19; migration `0007`, assigned by lane A)
   - [x] T4.10 Client email text and `senderName` (D4.18)
 
 ## Review log
@@ -587,6 +587,25 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
     placeholders), Save, and the preview in a sandboxed frame, 400 ms after typing.
   - Tests: the parser (14), the template's words (escaping, placeholders, no client in the subject, the
     password line, no name), both routes, the sharing panel's preview showing saved words, the card.
+- **Built (M2, T4.9, 2026-11-26, lane B):** as decided (D4.19), with these choices:
+  - **`lib/settings/presets.ts`** (pure): `BUILTIN_PRESETS`, `parsePresetSettings` (typed: an invalid known
+    field is refused on `settings.<field>`; stored: it reads as null; unknown fields dropped either way),
+    `parsePresetName` (1–60 visible characters, not a built-in's name in any case), `customCopyName`,
+    `presetSummary` ("Selection · Link · Watermarked · Justified · Filename order").
+  - **Migration `0007_presets.sql`**: `pk_presets`, `ck_presets_name` (1–60), `ck_presets_settings` (a JSON
+    object), `uq_presets_name` on `name COLLATE NOCASE`. The query module `lib/db/queries/presets` (insert
+    capped at 100 in its WHERE, update, delete, list, get) and `lib/presets/presets.ts` (the merged list,
+    create, update with copy-on-edit, delete; each write with its conditional audit row: the id and the
+    changed field names, never a name or a choice; a taken name → 409 `PRESET_NAME_TAKEN`).
+  - **Routes**: `GET`/`POST /api/admin/presets`, `PATCH`/`DELETE /api/admin/presets/[id]` (a built-in's id
+    or a UUID, else 404 before SQL; a built-in PATCH answers 201 with the copy; DELETE of a built-in → 409
+    `PRESET_BUILTIN`).
+  - **Settings → Galleries → Presets**: the list (built-ins marked "Built-in", no actions), rename and a
+    two-step delete for the studio's own (each row its own `useApi`s), and "Save as preset" from the
+    screen's purpose, access, sizes and watermarking (the look stays null: the studio's).
+  - Tests: the registry and parser (27, including the pin: a password, a sealed password, a watermark
+    image, a title, a slug and an email sent in are not stored), the query module on D1 (the case-blind
+    unique name, the checks, the cap), the routes (11), the card.
 
 ## Open questions
 
@@ -639,7 +658,7 @@ recommendation):
       the browser's zone as a suggestion, never silently. Both fields live in **Settings → Studio**, next to
       the name and the website address. **Recommended.**
 
-9. **T4.9, presets** (lane B, 2026-11-26), which the plan leaves open; each with a recommendation:
+9. **Answered (lane A, 2026-11-26): a, b, d as recommended; c changed: the built-ins live in code, not as rows. Now D4.19.** **T4.9, presets** (lane B, 2026-11-26), which the plan leaves open; each with a recommendation:
    a. *What a preset holds*: the choices New gallery makes that are not the gallery's identity:
       purpose, access mode (never a password), the display and thumbnail sizes, whether to watermark
       (not the watermark itself: a new gallery snapshots the studio's current one, D4.3), theme, accent,

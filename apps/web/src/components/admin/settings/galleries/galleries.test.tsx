@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GALLERY_DEFAULTS, type GalleryDefaults } from '@/lib/settings/parseGalleryDefaultsInput';
+import { BUILTIN_PRESETS, EMPTY_PRESET } from '@/lib/settings/presets';
 
 import { GalleriesSection } from './GalleriesSection';
 
@@ -19,7 +20,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const mount = (initial: GalleryDefaults = GALLERY_DEFAULTS, hasWatermark = true) => render(<GalleriesSection initial={initial} hasWatermark={hasWatermark} />);
+const OWN = { id: '00000000-0000-4000-8000-000000000001', name: 'Sofia weddings', builtin: false, settings: { ...EMPTY_PRESET, grid: 'square' as const } };
+const PRESETS = [...BUILTIN_PRESETS, OWN];
+const mount = (initial: GalleryDefaults = GALLERY_DEFAULTS, hasWatermark = true) => render(<GalleriesSection initial={initial} hasWatermark={hasWatermark} presets={PRESETS} />);
 const card = (name: string) => screen.getByRole('region', { name });
 
 describe('Settings → Galleries', () => {
@@ -71,5 +74,55 @@ describe('Settings → Galleries', () => {
     const delivery = card('Image delivery');
     expect(within(delivery).queryByRole('radio')).toBeNull();
     expect(within(delivery).getByText(/coming later/)).toBeInTheDocument();
+  });
+
+  describe('Presets (T4.9)', () => {
+    const presets = () => within(card('Presets'));
+
+    it('lists the built-ins (marked, no actions) and the studio’s own with a summary, rename and delete', () => {
+      mount();
+      expect(presets().getAllByText('Built-in')).toHaveLength(BUILTIN_PRESETS.length);
+      expect(presets().getByText('Selection · Link · Watermarked · Justified · Filename order')).toBeInTheDocument();
+      expect(presets().queryByRole('button', { name: 'Delete Wedding' })).toBeNull();
+      expect(presets().getByRole('button', { name: 'Rename Sofia weddings' })).toBeInTheDocument();
+      expect(presets().getByText('Square')).toBeInTheDocument();
+    });
+
+    it('"Save as preset" posts the screen’s choices, never a password or a watermark image', async () => {
+      const user = userEvent.setup();
+      mount();
+      await user.click(screen.getByRole('radio', { name: /^Sharing/ }));
+      await user.type(presets().getByLabelText('Save these defaults as a preset'), 'Events');
+      await user.click(presets().getByRole('button', { name: 'Save as preset' }));
+      expect(await presets().findByText('Saved “Events”.')).toBeInTheDocument();
+      const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      expect(url).toBe('/api/admin/presets');
+      expect(JSON.parse(String(init.body))).toEqual({
+        name: 'Events',
+        settings: { ...EMPTY_PRESET, purpose: 'sharing', access: 'link', display: GALLERY_DEFAULTS.display.sharing, thumb: GALLERY_DEFAULTS.thumb, watermark: true },
+      });
+    });
+
+    it('delete asks once more before it deletes', async () => {
+      const user = userEvent.setup();
+      mount();
+      await user.click(presets().getByRole('button', { name: 'Delete Sofia weddings' }));
+      expect(fetchMock).not.toHaveBeenCalled();
+      await user.click(presets().getByRole('button', { name: 'Confirm: delete Sofia weddings' }));
+      const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      expect([url, init.method]).toEqual([`/api/admin/presets/${OWN.id}`, 'DELETE']);
+    });
+
+    it('rename sends the new name', async () => {
+      const user = userEvent.setup();
+      mount();
+      await user.click(presets().getByRole('button', { name: 'Rename Sofia weddings' }));
+      const field = presets().getByLabelText('Name');
+      await user.clear(field);
+      await user.type(field, 'Plovdiv weddings');
+      await user.click(presets().getByRole('button', { name: 'Save' }));
+      const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      expect([url, init.method, JSON.parse(String(init.body))]).toEqual([`/api/admin/presets/${OWN.id}`, 'PATCH', { name: 'Plovdiv weddings' }]);
+    });
   });
 });

@@ -23,8 +23,10 @@ import {
   type GalleryDefaultsField,
   type Size,
 } from '@/lib/settings/parseGalleryDefaultsInput';
+import { EMPTY_PRESET } from '@/lib/settings/presets';
 
 import { SettingsCard } from '../SettingsCard';
+import { PresetsCard, type PresetView } from './PresetsCard';
 
 type SizeKey = 'display.selection' | 'display.sharing' | 'thumb';
 const SIZES: { key: SizeKey; label: string; hint: string }[] = [
@@ -43,7 +45,7 @@ const withSize = (d: GalleryDefaults, key: SizeKey, size: Size): GalleryDefaults
  * `initial` is the row as saved: the watermark choice stays the photographer's while no watermark is
  * set (the toggle is then off and disabled, D4.2).
  */
-export function GalleriesSection({ initial, hasWatermark }: { initial: GalleryDefaults; hasWatermark: boolean }) {
+export function GalleriesSection({ initial, hasWatermark, presets }: { initial: GalleryDefaults; hasWatermark: boolean; presets: PresetView[] }) {
   const router = useRouter();
   const [defaults, setDefaults] = useState<GalleryDefaults>(initial);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
@@ -91,71 +93,84 @@ export function GalleriesSection({ initial, hasWatermark }: { initial: GalleryDe
     );
   };
 
+  // "Save as preset" takes this screen's choices; the look stays the studio's (null).
+  const current = {
+    ...EMPTY_PRESET,
+    purpose: defaults.purpose,
+    access: defaults.access,
+    display: defaults.display[defaults.purpose],
+    thumb: defaults.thumb,
+    watermark: hasWatermark && defaults.watermarkSelection,
+  };
+
   return (
-    <form onSubmit={onSubmit} noValidate className="flex max-w-3xl flex-col gap-6">
-      <SettingsCard id="purpose" title="Purpose" description="Which kind of gallery New gallery starts with.">
-        <RadioCards name="purpose" value={defaults.purpose} options={PURPOSES} onChange={(v) => update({ ...defaults, purpose: v })} aria-label="Purpose" />
-        <FormNote message={errorFor('purpose')} />
-      </SettingsCard>
+    <div className="flex max-w-3xl flex-col gap-6">
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
+        <SettingsCard id="purpose" title="Purpose" description="Which kind of gallery New gallery starts with.">
+          <RadioCards name="purpose" value={defaults.purpose} options={PURPOSES} onChange={(v) => update({ ...defaults, purpose: v })} aria-label="Purpose" />
+          <FormNote message={errorFor('purpose')} />
+        </SettingsCard>
 
-      <SettingsCard id="sizes" title="Generated sizes" description="Made in your browser at upload. Originals are kept as they are and never shown.">
-        <div className="flex flex-col gap-5">
-          {SIZES.map(({ key, label, hint }) => (
-            <fieldset key={key} className="flex flex-col gap-2">
-              <legend className="mb-1">
-                <Text size="body" weight="semibold">
-                  {label}
-                </Text>
-                <Caption className="block">{hint}</Caption>
-              </legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label={`Long edge (px, ${LONG_EDGE_MIN}–${LONG_EDGE_MAX})`}>{sizeInput(key, 'longEdge')}</FormField>
-                <FormField label={`Quality (${QUALITY_MIN}–${QUALITY_MAX})`}>{sizeInput(key, 'quality')}</FormField>
-              </div>
-              <FormNote message={errorFor(key)} />
-            </fieldset>
-          ))}
+        <SettingsCard id="sizes" title="Generated sizes" description="Made in your browser at upload. Originals are kept as they are and never shown.">
+          <div className="flex flex-col gap-5">
+            {SIZES.map(({ key, label, hint }) => (
+              <fieldset key={key} className="flex flex-col gap-2">
+                <legend className="mb-1">
+                  <Text size="body" weight="semibold">
+                    {label}
+                  </Text>
+                  <Caption className="block">{hint}</Caption>
+                </legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormField label={`Long edge (px, ${LONG_EDGE_MIN}–${LONG_EDGE_MAX})`}>{sizeInput(key, 'longEdge')}</FormField>
+                  <FormField label={`Quality (${QUALITY_MIN}–${QUALITY_MAX})`}>{sizeInput(key, 'quality')}</FormField>
+                </div>
+                <FormNote message={errorFor(key)} />
+              </fieldset>
+            ))}
+          </div>
+        </SettingsCard>
+
+        <SettingsCard id="watermark" title="Watermark">
+          <Toggle
+            checked={hasWatermark && defaults.watermarkSelection}
+            onCheckedChange={(v) => update({ ...defaults, watermarkSelection: v })}
+            disabled={!hasWatermark}
+            label="Watermark selection galleries"
+            description={hasWatermark ? 'Baked into the previews when you upload. Sharing galleries are never watermarked.' : 'No watermark is set up yet.'}
+          />
+          {hasWatermark ? null : (
+            <Caption>
+              <Link href="/admin/settings/watermarks" className="font-medium text-accent-ink underline underline-offset-2">
+                Set up a watermark
+              </Link>{' '}
+              first.
+            </Caption>
+          )}
+          <FormNote message={errorFor('watermarkSelection')} />
+        </SettingsCard>
+
+        <SettingsCard id="access" title="Access" description="Who can open a new gallery. A password gallery gets its own password when you create it.">
+          <Segmented options={ACCESS} value={defaults.access} onValueChange={(v) => update({ ...defaults, access: v })} aria-label="Access" />
+          <FormNote message={errorFor('access')} />
+        </SettingsCard>
+
+        <SettingsCard id="delivery" title="Image delivery">
+          <Text as="p" size="body-sm">
+            <strong className="font-semibold">Public</strong>: photos load from your media domain by their unguessable address.
+          </Text>
+          <Caption>Protected delivery, with every photo checked before it is sent, is coming later.</Caption>
+        </SettingsCard>
+
+        <FormNote message={error && !error.field ? error.message : null} />
+        <FormNote tone="info" message={done} />
+        <div className="flex justify-end">
+          <Button type="submit" loading={save.loading}>
+            Save
+          </Button>
         </div>
-      </SettingsCard>
-
-      <SettingsCard id="watermark" title="Watermark">
-        <Toggle
-          checked={hasWatermark && defaults.watermarkSelection}
-          onCheckedChange={(v) => update({ ...defaults, watermarkSelection: v })}
-          disabled={!hasWatermark}
-          label="Watermark selection galleries"
-          description={hasWatermark ? 'Baked into the previews when you upload. Sharing galleries are never watermarked.' : 'No watermark is set up yet.'}
-        />
-        {hasWatermark ? null : (
-          <Caption>
-            <Link href="/admin/settings/watermarks" className="font-medium text-accent-ink underline underline-offset-2">
-              Set up a watermark
-            </Link>{' '}
-            first.
-          </Caption>
-        )}
-        <FormNote message={errorFor('watermarkSelection')} />
-      </SettingsCard>
-
-      <SettingsCard id="access" title="Access" description="Who can open a new gallery. A password gallery gets its own password when you create it.">
-        <Segmented options={ACCESS} value={defaults.access} onValueChange={(v) => update({ ...defaults, access: v })} aria-label="Access" />
-        <FormNote message={errorFor('access')} />
-      </SettingsCard>
-
-      <SettingsCard id="delivery" title="Image delivery">
-        <Text as="p" size="body-sm">
-          <strong className="font-semibold">Public</strong>: photos load from your media domain by their unguessable address.
-        </Text>
-        <Caption>Protected delivery, with every photo checked before it is sent, is coming later.</Caption>
-      </SettingsCard>
-
-      <FormNote message={error && !error.field ? error.message : null} />
-      <FormNote tone="info" message={done} />
-      <div className="flex justify-end">
-        <Button type="submit" loading={save.loading}>
-          Save
-        </Button>
-      </div>
-    </form>
+      </form>
+      <PresetsCard presets={presets} current={current} />
+    </div>
   );
 }
