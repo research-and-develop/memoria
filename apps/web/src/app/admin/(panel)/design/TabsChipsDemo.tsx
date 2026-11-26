@@ -72,9 +72,9 @@ export function TabsChipsDemo() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {(['bg-wash', 'bg-ink-2'] as const).map((photo) => (
             <div key={photo} className={`relative h-32 rounded-card ${photo}`}>
-              <span className="absolute right-2 top-2 rounded-full bg-scrim/80 px-2 py-0.5 text-micro font-semibold text-inverse">Cover</span>
-              <span className="absolute left-2 top-2 rounded-full bg-scrim/80 px-2 py-0.5 text-micro font-semibold tabular-nums text-inverse">12</span>
-              <span aria-hidden className="absolute bottom-2 right-2 grid h-10 w-10 place-items-center rounded-full bg-scrim/55 text-inverse">
+              <span className="absolute right-2 top-2 rounded-full bg-scrim/80 px-2 py-0.5 text-micro font-semibold text-scrim-ink">Cover</span>
+              <span className="absolute left-2 top-2 rounded-full bg-scrim/80 px-2 py-0.5 text-micro font-semibold tabular-nums text-scrim-ink">12</span>
+              <span aria-hidden className="absolute bottom-2 right-2 grid h-10 w-10 place-items-center rounded-full bg-scrim/55 text-scrim-ink">
                 ↓
               </span>
             </div>

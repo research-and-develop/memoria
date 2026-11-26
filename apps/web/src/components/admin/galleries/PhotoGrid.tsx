@@ -132,5 +132,5 @@ export function PhotoGrid({
 }
 
 function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-inverse">{children}</span>;
+  return <span className="rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink">{children}</span>;
 }

@@ -15,12 +15,14 @@ export const FONT_SIZE_TOKENS: readonly string[] = Object.keys(studio.fontSize);
 export const FONT_WEIGHT_TOKENS: readonly string[] = Object.keys(studio.fontWeight);
 export const RADIUS_TOKENS: readonly string[] = Object.keys(studio.borderRadius);
 export const SHADOW_TOKENS: readonly string[] = Object.keys(studio.boxShadow);
+/** `text-shadow-<name>` (a preset utility): its own group, never read as a text colour. */
+export const TEXT_SHADOW_TOKENS: readonly string[] = Object.keys(studio.textShadow);
 export const BORDER_WIDTH_TOKENS: readonly string[] = Object.keys(studio.borderWidth);
 export const WIDTH_TOKENS: readonly string[] = Object.keys(studio.width);
 /** The preset's custom spacing keys (`theme.extend.spacing`): none today. */
 export const SPACING_TOKENS: readonly string[] = [];
 
-export const twMerge = extendTailwindMerge({
+export const twMerge = extendTailwindMerge<'text-shadow'>({
   extend: {
     theme: {
       spacing: [...SPACING_TOKENS],
@@ -31,6 +33,7 @@ export const twMerge = extendTailwindMerge({
       'font-size': [{ text: [...FONT_SIZE_TOKENS] }],
       'font-weight': [{ font: [...FONT_WEIGHT_TOKENS] }],
       shadow: [{ shadow: [...SHADOW_TOKENS] }],
+      'text-shadow': [{ 'text-shadow': [...TEXT_SHADOW_TOKENS] }],
       w: [{ w: [...WIDTH_TOKENS] }],
     },
   },

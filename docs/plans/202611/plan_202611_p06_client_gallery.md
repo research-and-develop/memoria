@@ -319,7 +319,7 @@ scripts/guards/edge-graph.test.ts       D6.6
   `LIGHTBOX_EXTRAS = { fav: '#E08A5C', favFg: '#F4B190' }` (outside the role maps) are constants for Phase 7.
 - A photo text shadow (`textShadow.photo` in `studio.mjs`, a `text-shadow-photo` utility) for text over the
   cover; the `scrim` Button variant (fill `scrim/55` — the token from Phase 5 T5.9 —, `inverse` text) for
-  controls over photos.
+  controls over photos (text: `scrim-ink`, not `inverse`; see Built, commit 5).
 - **No `Button variant="dark"` in a gallery** (Phase 4 M1 finding): `bg-ink text-inverse` is about 1.1:1 on a
   dark gallery, where `ink` is light and `inverse` stays white. Gallery components use `primary`, `secondary`,
   `ghost` and `scrim` (primary's hover is `accent-hover`, pinned in `galleryAccent.test.ts`). Guard
@@ -493,9 +493,9 @@ T6.9.
 - [x] T6.2 `@repo/db/statement`, public builders, `importGraph.ts`, guard `edge-graph` (S6.2)
 - [x] T6.3 Gallery handler, injection, access, visitor cookie, headers, cache, `worker.ts`, dev routes
 - [x] T6.4 Gate route (IPv6 /64 keys, HMAC compare, daily notice), preview links, `Turnstile` `siteKey`
-- [ ] T6.5 Client app: header, cover, sets, grids, gate, share, deterrent, mobile
+- [x] T6.5 Client app: header, cover, sets, grids, gate, share, deterrent, mobile
 - [ ] T6.6 Lightbox
-- [ ] T6.7 Lightbox map, photo text shadow, `scrim` button
+- [x] T6.7 Lightbox map, photo text shadow, `scrim` button
 - [ ] Verification 1–3 (4–5 once deployed with the custom domain)
 - [ ] M2: T6.8 protected delivery · T6.9 compare, virtualised grid
 
@@ -656,6 +656,51 @@ Different from the design above:
   cookie verifies, a password change ends it), the preview-link route (its link opens the draft
   through the handler), `ipPrefix` rows, `parseGateInput`, `passwordsMatch`, `Turnstile`/`AdminTurnstile`,
   `ViewAsClientButton`.
+
+**Commit 5 (T6.5, T6.7), 2026-11-26, lane B.** As designed, with these choices and deviations:
+
+- **`scrim-ink` (deviation, agreed with lane A).** The lightbox's mint accent is light, so its derived
+  `inverse` is near-black: `scrim` buttons with `inverse` text would be dark on a dark veil. `scrim` is now a
+  group in `studio.mjs` (`DEFAULT` `#16171A`, `ink` `#FFFFFF`); text on a scrim is `text-scrim-ink` (the
+  `scrim` variant, the cover, the manager's photo badges, the design page's chips), and `inverse` keeps one
+  meaning: text on an accent fill. Contrast rows: `scrim-ink` on the scrim at 55 %, 70 % (hover) and 80 %
+  over white, in the studio and every gallery theme including `lightbox`.
+- **The `lightbox` map** as specified; the derived values (`ink-faint` `#6B6D70`, `ink-hover` `#DADAD6`,
+  `line-control` `#3E4044`, `line-input` `#4C4E52`, `accent-tint` `#1E2726`, `accent-hover` `#9CD8C7`,
+  `inverse` `#16171A`) come from `accentRoles(hex, { ground, wash })`, split out of `galleryAccent` (which
+  now calls it; the inverse target follows the ground's luminance). `galleryAccent.test.ts` recomputes
+  them; `galleryThemeRules` gives every non-light map `color-scheme: dark`. AA rows for its text pairs.
+- **`text-shadow-photo`**: `textShadow` in `studio.mjs`, a `matchUtilities` in the preset, and its own
+  `cn.ts` class group (`TEXT_SHADOW_TOKENS`, rows in `cn.test.ts`). The `scrim` Button variant:
+  `bg-scrim/55 text-scrim-ink hover:bg-scrim/70`. Design page: the `scrim` row and a *Lightbox and text on
+  photos* section.
+- **Hydration**: `useGalleryView` (`useSyncExternalStore`, server snapshot `null`) renders the shell's
+  placeholder on the server and at hydration, then the gate or the gallery; an unreadable view shows
+  *This gallery is not available*.
+- **Grids**: `lib/gallery/layout.ts` (pure, table-tested): justified (greedy rows closed at the target
+  height, the last row at the target), masonry (shortest column, leftmost on a tie), square;
+  `gridMetrics(width)` gives 2 / 3 / 4 / 5 columns at < 640 / 1024 / 1600 px. The grid is absolutely
+  positioned from the measured width (`ResizeObserver`); each photo is a button on its placeholder colour.
+- **Paging**: `useSetPages` keeps the pages per set; a sentinel 1,600 px ahead (or *Show more photos*)
+  loads the next cursor; a page is appended only if it continues the last one; `GALLERY_LOCKED` reloads
+  into the gate; other failures offer *Try again*. `?preview=` is read once, stripped with
+  `history.replaceState` (hash kept) and forwarded to `/data`.
+- **Opening a photo sets `#p=<id>`** only: the lightbox that reads it is commit 6.
+- **Dates (deviation)**: the gallery date is a calendar date (`YYYY-MM-DD`, no time-zone shift) shown as
+  `d MMMM yyyy` with English month names; the studio locale waits for T4.11.
+- **Gate**: errors mapped by `errorCode` (`WRONG_PASSWORD`, `RATE_LIMITED`, `TURNSTILE_FAILED`, else a
+  generic line); the field is cleared and Turnstile reset after each failure; success reloads. Turnstile
+  follows the gallery's theme.
+- **Share**: the Web Share API where present, else the clipboard (the link without its query), with a
+  status line. **Deterrent** on selection galleries: no drag, no context menu, no touch callout.
+- Guard **`no-dark-button-in-gallery`**; AGENTS.md: the guard, `components/gallery/`, `lib/gallery/` and
+  the `scrim-ink` rule (approved by lane A). The test views live in `lib/testing/galleryViews.ts` (colours
+  through `tokenHex`, so no raw literals).
+- The gate route's fixed-window tests now run under `atFixedTime` (a slow run could cross a window edge).
+- **Not yet checked in a browser** (Verification 2, look): the Worker build was stopped for low memory.
+  Lane A moved the check to commit 6, one build for both.
+- Tests: `layout.test.ts` (29), `GalleryApp.test.tsx`, `Gate.test.tsx`, the guard, the contrast,
+  accent and `cn` rows.
 
 ## Review log
 

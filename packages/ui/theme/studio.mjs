@@ -61,11 +61,13 @@ export const colors = {
   /** Count badges and warnings: on `surface` only. */
   alert: '#B4530A',
   /**
-   * A dark veil over a PHOTO, always with an opacity: badges `bg-scrim/80 text-inverse` (text AA over
-   * any photo), icon buttons `bg-scrim/55 text-inverse` (3:1). The same in every theme: it sits on
-   * the picture, not on the page (colorContrast.test.ts pins both over white).
+   * A dark veil over a PHOTO, always with an opacity: badges `bg-scrim/80 text-scrim-ink` (text AA
+   * over any photo), icon buttons `bg-scrim/55 text-scrim-ink` (3:1; the `scrim` Button variant).
+   * The same in every theme, the gallery's and the lightbox's too: it sits on the picture, not on
+   * the page (colorContrast.test.ts pins both over a white photo). `scrim-ink` is the text on it, not
+   * `inverse`: that one is the text on an ACCENT fill, dark under a light accent (the lightbox's).
    */
-  scrim: '#16171A',
+  scrim: { DEFAULT: '#16171A', ink: '#FFFFFF' },
   danger: {
     /** Destructive actions, error text. */
     DEFAULT: '#9B2C22',
@@ -155,6 +157,14 @@ export const boxShadow = {
   tab: 'inset 0 -2px 0 currentColor',
 };
 
+/**
+ * Text shadows (`text-shadow-<name>`, a utility the preset adds; Tailwind v3 has none).
+ * `photo`: text set straight on a photo (the gallery cover's title), legible on a light patch.
+ */
+export const textShadow = {
+  photo: '0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 18px rgba(0, 0, 0, 0.35)',
+};
+
 /** Border widths beyond Tailwind's (`border` 1 px, `border-2`). */
 export const borderWidth = {
   /** A selectable pill (`Chip`). */
@@ -182,5 +192,5 @@ export const meta = {
   themeColor: colors.ground,
 };
 
-export const studioTheme = { colors, fontSize, fontWeight, fontFamily, borderRadius, boxShadow, borderWidth, maxWidth, width, meta };
+export const studioTheme = { colors, fontSize, fontWeight, fontFamily, borderRadius, boxShadow, textShadow, borderWidth, maxWidth, width, meta };
 export default studioTheme;

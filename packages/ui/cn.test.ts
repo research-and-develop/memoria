@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { BORDER_WIDTH_TOKENS, FONT_SIZE_TOKENS, FONT_WEIGHT_TOKENS, RADIUS_TOKENS, SHADOW_TOKENS, SPACING_TOKENS, twMerge, WIDTH_TOKENS } from './cn';
+import { BORDER_WIDTH_TOKENS, FONT_SIZE_TOKENS, FONT_WEIGHT_TOKENS, RADIUS_TOKENS, SHADOW_TOKENS, SPACING_TOKENS, TEXT_SHADOW_TOKENS, twMerge, WIDTH_TOKENS } from './cn';
+import studio from './theme/studio.mjs';
 import preset from './tailwind-preset.mjs';
 
 /**
@@ -25,6 +26,11 @@ describe('cn knows every custom token of the preset', () => {
     expect([...tokens].sort()).toEqual(keys(extend[key]));
   });
 
+  it('text shadows: the utility the preset adds (matchUtilities) reads the same theme keys', () => {
+    expect([...TEXT_SHADOW_TOKENS].sort()).toEqual(Object.keys(studio.textShadow).sort());
+    expect(TEXT_SHADOW_TOKENS).toContain('photo');
+  });
+
   it.each(FONT_SIZE_TOKENS.filter((t) => t !== 'body'))('text-%s replaces text-body and keeps the colour', (token) => {
     expect(twMerge('text-body text-ink', `text-${token}`)).toBe(`text-ink text-${token}`);
   });
@@ -38,6 +44,8 @@ describe('cn knows every custom token of the preset', () => {
     ['a border width next to a border colour', 'border-line', 'border-chip', 'border-line border-chip'],
     ['a family next to a weight', 'font-sans', 'font-title', 'font-sans font-title'],
     ['a colour with an opacity', 'ring-focus', 'ring-danger/25', 'ring-danger/25'],
+    ['a text shadow next to a text colour', 'text-ink', 'text-shadow-photo', 'text-ink text-shadow-photo'],
+    ['a text colour next to a text shadow', 'text-shadow-photo', 'text-scrim-ink', 'text-shadow-photo text-scrim-ink'],
   ])('merges %s', (_label, base, override, expected) => {
     expect(twMerge(base, override)).toBe(expected);
   });

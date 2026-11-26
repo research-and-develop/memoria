@@ -90,9 +90,19 @@ function swatchHex(id) {
  * @returns {AccentRoles}
  */
 export function galleryAccent(swatchId, theme) {
-  const hex = swatchHex(swatchId);
-  const { ground, wash } = theme === 'dark' ? dark : light;
-  const target = theme === 'dark' ? WHITE : BLACK;
+  return accentRoles(swatchHex(swatchId), theme === 'dark' ? dark : light, swatchId);
+}
+
+/**
+ * The accent roles of any colour on a palette (the swatches; the lightbox's own accent): mixed
+ * towards white on a dark ground, towards black on a light one.
+ * @param {string} hex `#RRGGBB`
+ * @param {{ ground: string; wash: string }} palette
+ * @param {string} [name] for the error
+ * @returns {AccentRoles}
+ */
+export function accentRoles(hex, { ground, wash }, name = hex) {
+  const target = contrastRatio(ground, BLACK) < contrastRatio(ground, WHITE) ? WHITE : BLACK;
   const tint = mix(ground, hex, 0.12);
   const legible = (/** @type {string} */ c, /** @type {number} */ min, /** @type {string[]} */ on = [ground, wash]) =>
     on.every((surface) => contrastRatio(c, surface) >= min);
@@ -110,7 +120,7 @@ export function galleryAccent(swatchId, theme) {
     }
   }
   const ink = STEPS.map((t) => mix(hex, target, t)).find((c) => legible(c, TEXT_MIN, [ground, wash, tint]));
-  if (!accent || !inverse || !ink) throw new Error(`no legible accent for ${swatchId} on ${theme}`);
+  if (!accent || !inverse || !ink) throw new Error(`no legible accent for ${name} on ${ground}`);
   const hover = mix(accent, inverse === WHITE ? BLACK : WHITE, HOVER_MIX);
   return { accent: { DEFAULT: accent, ink, tint, hover }, focus: ink, inverse };
 }

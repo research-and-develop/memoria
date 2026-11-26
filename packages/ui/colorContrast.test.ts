@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contrastRatio, tokenHex } from './colorContrast';
-import { dark as galleryDark, light as galleryLight, SWATCHES } from './theme/gallery.mjs';
+import { dark as galleryDark, light as galleryLight, lightbox, SWATCHES } from './theme/gallery.mjs';
 import { galleryAccent } from './theme/galleryAccent.mjs';
 
 /**
@@ -64,6 +64,28 @@ describe('gallery theme contrast', () => {
     expect(contrastRatio(text, surface, themes[theme])).toBeGreaterThanOrEqual(AA);
   });
 
+  // The lightbox (T6.7): text roles on its panels; its own accent, its focus ring and the primary
+  // button's text (`inverse`, the near-black under a light accent).
+  it.each(['surface', 'ground', 'wash'].flatMap((s) => ['ink', 'ink-2', 'ink-muted', 'accent-ink'].map((t) => [t, s] as const)))(
+    'lightbox: %s on %s (AA)',
+    (text, surface) => {
+      expect(contrastRatio(text, surface, lightbox)).toBeGreaterThanOrEqual(AA);
+    },
+  );
+
+  it.each([
+    ['inverse', 'accent'],
+    ['inverse', 'accent-hover'],
+    ['accent-ink', 'accent-tint'],
+  ])('lightbox: %s on %s (AA)', (text, surface) => {
+    expect(contrastRatio(text, surface, lightbox)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it.each(['ground', 'surface'])('lightbox: the focus ring and the accent on %s (3:1)', (surface) => {
+    expect(contrastRatio('focus', surface, lightbox)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio('accent', surface, lightbox)).toBeGreaterThanOrEqual(3);
+  });
+
   const accents = SWATCHES.flatMap((s) => (['light', 'dark'] as const).map((theme) => [s.id, theme] as const));
 
   it.each(accents)('%s on %s: accent 3:1, accent-ink AA on ground, wash and tint, inverse on accent and accent-hover AA', (id, theme) => {
@@ -81,7 +103,9 @@ describe('gallery theme contrast', () => {
 
 /**
  * The scrim sits on a PHOTO, with an opacity (theme/studio.mjs): checked over the worst case, a white
- * photo. Badges (`bg-scrim/80 text-inverse`) need AA, icon buttons (`bg-scrim/55`) 3:1 (WCAG 1.4.11).
+ * photo. Badges (`bg-scrim/80 text-scrim-ink`) need AA, icon buttons (`bg-scrim/55`, the `scrim`
+ * Button variant, and its hover at 70 %) 3:1 (WCAG 1.4.11). Its text is `scrim-ink`, never
+ * `inverse` (the lightbox's `inverse` is dark).
  */
 describe('scrim over a photo', () => {
   /** `hex` at `alpha` over `under`, as #RRGGBB. */
@@ -90,13 +114,14 @@ describe('scrim over a photo', () => {
     return `#${[0, 1, 2].map((i) => Math.round(ch(hex, i) * alpha + ch(under, i) * (1 - alpha)).toString(16).padStart(2, '0')).join('')}`;
   };
   const WHITE_PHOTO = '#FFFFFF';
-  const themes = { studio: undefined, 'gallery light': galleryLight, 'gallery dark': galleryDark } as const;
+  const themes = { studio: undefined, 'gallery light': galleryLight, 'gallery dark': galleryDark, lightbox } as const;
 
   it.each(Object.keys(themes) as (keyof typeof themes)[])('%s: badge text on scrim/80 (AA), icons on scrim/55 (3:1)', (name) => {
     const colors = themes[name];
     const scrim = colors ? tokenHex('scrim', colors) : tokenHex('scrim');
-    const inverse = colors ? tokenHex('inverse', colors) : tokenHex('inverse');
-    expect(contrastRatio(inverse, over(scrim, 0.8, WHITE_PHOTO))).toBeGreaterThanOrEqual(AA);
-    expect(contrastRatio(inverse, over(scrim, 0.55, WHITE_PHOTO))).toBeGreaterThanOrEqual(3);
+    const ink = colors ? tokenHex('scrim-ink', colors) : tokenHex('scrim-ink');
+    expect(contrastRatio(ink, over(scrim, 0.8, WHITE_PHOTO))).toBeGreaterThanOrEqual(AA);
+    expect(contrastRatio(ink, over(scrim, 0.55, WHITE_PHOTO))).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(ink, over(scrim, 0.7, WHITE_PHOTO))).toBeGreaterThanOrEqual(3);
   });
 });

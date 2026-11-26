@@ -1,7 +1,7 @@
 import { Button, buttonClassName, type ButtonSize, type ButtonVariant } from '@repo/ui/button';
 import { Mono } from '@repo/ui/typography';
 
-const VARIANTS: ButtonVariant[] = ['primary', 'dark', 'secondary', 'ghost', 'danger', 'link'];
+const VARIANTS: ButtonVariant[] = ['primary', 'dark', 'secondary', 'ghost', 'danger', 'link', 'scrim'];
 const SIZES: Exclude<ButtonSize, 'icon'>[] = ['sm', 'md', 'lg', 'xl'];
 
 /** Every button variant and size, with the disabled, loading, pill, icon and link-as-button forms. */
@@ -11,7 +11,8 @@ export function ButtonsShowcase() {
       {VARIANTS.map((variant) => (
         <div key={variant} className="flex flex-col gap-2">
           <Mono size="body-sm">variant=&quot;{variant}&quot;</Mono>
-          <div className="flex flex-wrap items-center gap-3">
+          {/* The scrim sits on a photo: shown on a mid-grey stand-in for one. */}
+          <div className={variant === 'scrim' ? 'flex flex-wrap items-center gap-3 rounded-card bg-ink-2 p-3' : 'flex flex-wrap items-center gap-3'}>
             {SIZES.map((size) => (
               <Button key={size} variant={variant} size={size}>
                 {variant === 'link' ? 'View gallery' : `Button ${size}`}

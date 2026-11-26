@@ -17,7 +17,7 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
 | Path | Holds |
 | --- | --- |
 | `apps/web/src/app/**` | pages (server components by default) and `api/**/route.ts` handlers |
-| `apps/web/src/components/**` | app-specific UI: `AppProvider`, `forms/Turnstile`, `admin/` (the studio shell: `AdminShell`, `nav.ts` = the sidebar's one registry, `PageHeader`, `icons.tsx`; `login/` = the sign-in steps) |
+| `apps/web/src/components/**` | app-specific UI: `AppProvider`, `forms/Turnstile`, `admin/` (the studio shell: `AdminShell`, `nav.ts` = the sidebar's one registry, `PageHeader`, `icons.tsx`; `login/` = the sign-in steps), `gallery/` (the client gallery, Phase 6: `GalleryApp`, `viewStore.ts` = the view `worker.ts` injected, the gate, cover, sets, grid, `useSetPages`; the pure grid layouts in `lib/gallery/layout.ts`) |
 | `apps/web/src/lib/<feature>/**` | domain logic: pure helpers + `server-only` orchestration |
 | `apps/web/src/lib/jobs/` | background jobs (Phase 3): `types.ts` (`JobKind`, `JobError`), `registry.ts`, `enqueue.ts` (`jobStatement`, `nudgeRelay`), `runner.ts` (`runDueJobs`, run by the relay), `periodic.ts`, `housekeeping.ts`; SQL in `lib/db/queries/jobs` |
 | `apps/web/src/lib/email/` | email (Phase 3): `job.ts` (the `email` kind, `emailJobStatement`), `templates/` (renderers + `registry.ts`; an optional `load` step reads data at send time: `galleryReady.ts`), `layout.ts` (the shared shell, `escapeHtml`), `context.ts` (`link(path)`), `views.ts` (the status shown in Settings → Emails) |
@@ -278,6 +278,8 @@ first when the change can redirect links, then the write and its audit row in on
   decoration only (below AA); `alert` text sits on `surface` only.
 - **A client gallery reuses the studio's role names**, themed by `data-gallery-theme/-accent/-font` on its
   root (never studio-only values): text uses `accent-ink`, never `accent`; `inverse` only on an accent fill.
+  Over a photo: the `scrim` fill with `scrim-ink` text (`Button variant="scrim"`, badges `bg-scrim/80`), titles
+  with `text-shadow-photo`; never `Button variant="dark"` in a gallery (guard `no-dark-button-in-gallery`).
 - Touch: interactive targets reach 44 px on a coarse pointer (the `coarse:` variant; `Button` sizes
   `sm`/`md`/`icon` do it with a `::before`). Form fields are 16 px text below `sm` (iOS zooms into
   smaller fields): use the `@repo/ui/input` controls, do not shrink their text.
@@ -325,6 +327,7 @@ first when the change can redirect links, then the write and its audit row in on
 `scripts/guards/`: `every-route-wrapped`, `admin-routes-require-admin`, `no-client-public-env`,
 `no-server-imports-in-client`, `no-host-locale-date`, `no-app-alias-in-packages`, `tailwind-ui-content`,
 `no-one-off-text-size`, `tailwind-merge-via-ui`, `no-raw-colors` (colours only as theme roles),
+`no-dark-button-in-gallery` (no `variant="dark"` under `components/gallery/`: about 1.1:1 on a dark gallery),
 `wrangler-config` (`cloudflare-env.d.ts` fresh, no secret in `vars`, `MEDIA_S3_BUCKET` / `MEDIA_S3_ORIGINALS_BUCKET` = the `MEDIA` / `ORIGINALS` buckets,
 no `NEXTJS_ENV` in `vars`, every hard-coded Worker name = `name`),
 `migrations` (numbering, named constraints, no transaction control),

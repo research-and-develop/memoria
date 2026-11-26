@@ -88,10 +88,52 @@ export const dark = {
 };
 
 /**
- * Every gallery role map by theme name: each becomes a `[data-gallery-theme="<name>"]` rule set
- * (`galleryThemeRules()`), so a new map (Phase 6's lightbox) needs only an entry here.
+ * The lightbox (plan p06 T6.7, D6.16): one dark palette for every gallery, whatever its theme, so a
+ * photo is always seen on near-black. The studio's role names, so `Button` and `Dialog` work inside
+ * `data-gallery-theme="lightbox"`. Its own accent (no swatch rule matches this theme); the derived
+ * roles follow Phase 4's rules (`galleryAccent.test.ts` recomputes them): `ink-faint` = muted 40 %
+ * towards the ground, `ink-hover` = ink 10 % towards it, `line-control`/`-input` = the border 5 % /
+ * 12 % towards white, the accent roles by `accentRoles` (mint is light: `inverse` is the near-black,
+ * so controls over the photo use the `scrim` variant, whose text is `scrim-ink`).
  */
-export const ROLE_MAPS = { light, dark };
+export const lightbox = {
+  ground: '#0F1011',
+  surface: '#17191B',
+  wash: '#17191B',
+  ink: {
+    DEFAULT: '#F1F0EC',
+    2: '#D4D3CF',
+    muted: '#A9ABAF',
+    /** Derived (disabled and decoration only). */
+    faint: '#6B6D70',
+    /** Derived. */
+    hover: '#DADAD6',
+  },
+  line: {
+    DEFAULT: '#34363A',
+    /** Derived. */
+    control: '#3E4044',
+    /** Derived. */
+    input: '#4C4E52',
+  },
+  accent: { DEFAULT: '#8FD3BF', ink: '#8FD3BF', tint: '#1E2726', hover: '#9CD8C7' },
+  focus: '#8FD3BF',
+  inverse: '#16171A',
+  scrim: studio.colors.scrim,
+  ...unused,
+};
+
+/**
+ * The lightbox's colours outside the role maps, for Phase 7 (the favourite heart): its fill and the
+ * lighter tone of its count.
+ */
+export const LIGHTBOX_EXTRAS = Object.freeze({ fav: '#E08A5C', favFg: '#F4B190' });
+
+/**
+ * Every gallery role map by theme name: each becomes a `[data-gallery-theme="<name>"]` rule set
+ * (`galleryThemeRules()`), with `color-scheme` from its ground.
+ */
+export const ROLE_MAPS = { light, dark, lightbox };
 
 /**
  * The accent swatches, in picker order (plan p04 D4.5; owner 2026-11-17: twelve). Stored by id: a

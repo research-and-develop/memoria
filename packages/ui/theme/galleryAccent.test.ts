@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { contrastRatio } from './contrast.mjs';
 import { themeCssVars } from './cssVars.mjs';
-import { dark, light, ROLE_MAPS, SWATCHES } from './gallery.mjs';
+import { dark, light, lightbox, ROLE_MAPS, SWATCHES } from './gallery.mjs';
 import { PAIRINGS } from './galleryFonts.mjs';
-import { ACCENT_MIN, contrastText, galleryAccent, galleryThemeRules, mix, TEXT_MIN } from './galleryAccent.mjs';
+import { ACCENT_MIN, accentRoles, contrastText, galleryAccent, galleryThemeRules, mix, TEXT_MIN } from './galleryAccent.mjs';
 
 const THEMES = { light, dark } as const;
 const CASES = SWATCHES.flatMap((s) => (['light', 'dark'] as const).map((theme) => [s.id, theme] as const));
@@ -124,7 +124,7 @@ describe('galleryThemeRules', () => {
   it('one rule set per role map, with its colour scheme', () => {
     for (const [name, map] of Object.entries(ROLE_MAPS)) {
       const rule = rules[index(`[data-gallery-theme="${name}"]`)];
-      expect(rule?.vars).toEqual({ ...themeCssVars(map), 'color-scheme': name === 'dark' ? 'dark' : 'light' });
+      expect(rule?.vars).toEqual({ ...themeCssVars(map), 'color-scheme': name === 'light' ? 'light' : 'dark' });
     }
   });
 
@@ -153,5 +153,27 @@ describe('galleryThemeRules', () => {
     expect(navyDark?.vars).toEqual(themeCssVars(galleryAccent('navy', 'dark')));
     const navyAutoDark = index('[data-gallery-theme="auto"][data-gallery-accent="navy"]', '(prefers-color-scheme: dark)');
     expect(navyAutoDark).toBeGreaterThan(index('[data-gallery-theme="light"][data-gallery-accent="navy"], [data-gallery-theme="auto"][data-gallery-accent="navy"]'));
+  });
+});
+
+describe('the lightbox palette (plan p06 T6.7)', () => {
+  it('its derived roles follow the rules (recomputed here)', () => {
+    expect(lightbox.ink.faint).toBe(mix(lightbox.ink.muted, lightbox.ground, 0.4));
+    expect(lightbox.ink.hover).toBe(mix(lightbox.ink.DEFAULT, lightbox.ground, 0.1));
+    expect(lightbox.line.control).toBe(mix(lightbox.line.DEFAULT, '#FFFFFF', 0.05));
+    expect(lightbox.line.input).toBe(mix(lightbox.line.DEFAULT, '#FFFFFF', 0.12));
+    const roles = accentRoles('#8FD3BF', lightbox);
+    expect({ accent: lightbox.accent, focus: lightbox.focus, inverse: lightbox.inverse }).toEqual(roles);
+  });
+
+  it('is emitted as a dark rule set', () => {
+    const rule = galleryThemeRules().find((r) => r.selector === '[data-gallery-theme="lightbox"]');
+    expect(rule?.vars['color-scheme']).toBe('dark');
+    expect(rule?.vars['--color-ground']).toBe('15 16 17');
+  });
+
+  it('accentRoles is what galleryAccent uses for a swatch', () => {
+    expect(accentRoles('#1F6F5C', dark)).toEqual(galleryAccent('pine', 'dark'));
+    expect(accentRoles('#94650F', light)).toEqual(galleryAccent('ochre', 'light'));
   });
 });

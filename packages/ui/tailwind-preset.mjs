@@ -75,7 +75,7 @@ export default {
   },
   plugins: [
     /** @type {import('tailwindcss/types/config').PluginCreator} */
-    ({ addBase, addVariant }) => {
+    ({ addBase, addVariant, matchUtilities }) => {
       // The studio theme's colour variables; another theme overrides them on its own scope.
       addBase({ ':root': themeCssVars(studio.colors) });
       // The client gallery's themes and accents (theme/gallery.mjs): the same variables on
@@ -83,6 +83,8 @@ export default {
       for (const rule of rulesToCssInJs(galleryThemeRules())) addBase(rule);
       // Touch screens: `coarse:` styles (44 px hit areas).
       addVariant('coarse', '@media (pointer: coarse)');
+      // `text-shadow-<name>` from the theme (`text-shadow-photo`: text on a photo).
+      matchUtilities({ 'text-shadow': (value) => ({ textShadow: value }) }, { values: studio.textShadow });
     },
   ],
 };

@@ -11,8 +11,12 @@ import { twMerge } from './cn';
  * ghost      no surface; hover wash (toolbars, menus)
  * danger     destructive
  * link       accent text, no box
+ * scrim      a dark veil with white text: controls over a PHOTO (the gallery cover, the lightbox)
+ *
+ * In a client gallery: `primary`, `secondary`, `ghost` and `scrim` only. `dark` is `bg-ink
+ * text-inverse`, illegible where `ink` is light (a dark gallery). Guard `no-dark-button-in-gallery`.
  */
-export type ButtonVariant = 'primary' | 'dark' | 'secondary' | 'ghost' | 'danger' | 'link';
+export type ButtonVariant = 'primary' | 'dark' | 'secondary' | 'ghost' | 'danger' | 'link' | 'scrim';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'xl' | 'icon';
 
 const BASE =
@@ -25,6 +29,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   ghost: 'bg-transparent text-ink hover:bg-wash',
   danger: 'bg-danger text-inverse hover:bg-danger/90',
   link: 'h-auto bg-transparent px-0 text-body text-accent-ink underline-offset-4 hover:underline',
+  scrim: 'bg-scrim/55 text-scrim-ink hover:bg-scrim/70',
 };
 
 /** On a touch screen (`coarse:`) a transparent ::before grows the hit area to 44 px. */

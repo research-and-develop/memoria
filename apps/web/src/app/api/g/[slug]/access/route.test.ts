@@ -13,7 +13,7 @@ import { GATE_DAILY_NOTICE_AT, gateDailyRule } from '@/lib/galleries/gate';
 import { sealGalleryPassword } from '@/lib/galleries/password';
 import { windowStart } from '@/lib/security/rateLimit';
 import { settingsCipher } from '@/lib/settings/secrets';
-import { jsonRequest, params } from '@/lib/testing/routeHarness';
+import { atFixedTime, jsonRequest, params } from '@/lib/testing/routeHarness';
 
 const turnstile = vi.hoisted(() => ({ result: { ok: true } as { ok: boolean; reason?: string }, calls: 0 }));
 vi.mock('@/lib/turnstile/verify', () => ({
@@ -99,12 +99,15 @@ describe('POST /api/g/[slug]/access', () => {
     expect(turnstile.calls).toBe(0);
   });
 
+  // The fixed-window tests freeze Date: on the real clock a slow run can cross a window edge.
   it('the per-IP counter → 429 before Turnstile is called', async () => {
-    for (let i = 0; i < 30; i++) expect((await gate('no-such-gallery', { password: 'x' })).status).toBe(404);
-    const calls = turnstile.calls;
-    const res = await gate('no-such-gallery', { password: 'x' });
-    expect(res.status).toBe(429);
-    expect(turnstile.calls).toBe(calls);
+    await atFixedTime(async () => {
+      for (let i = 0; i < 30; i++) expect((await gate('no-such-gallery', { password: 'x' })).status).toBe(404);
+      const calls = turnstile.calls;
+      const res = await gate('no-such-gallery', { password: 'x' });
+      expect(res.status).toBe(429);
+      expect(turnstile.calls).toBe(calls);
+    });
   });
 
   it('a Turnstile failure → 403 before any password work', async () => {
@@ -132,16 +135,20 @@ describe('POST /api/g/[slug]/access', () => {
 
   it('10 wrong passwords from an IP → 429, even for the right one; another IP still gets in', async () => {
     const g = await passwordGallery();
-    for (let i = 0; i < 10; i++) expect((await gate(g.slug, { password: `wrong-${i}` })).status).toBe(401);
-    expect((await gate(g.slug, { password: PASSWORD })).status).toBe(429);
-    expect((await gate(g.slug, { password: PASSWORD }, { ip: '198.51.100.9' })).status).toBe(200);
+    await atFixedTime(async () => {
+      for (let i = 0; i < 10; i++) expect((await gate(g.slug, { password: `wrong-${i}` })).status).toBe(401);
+      expect((await gate(g.slug, { password: PASSWORD })).status).toBe(429);
+      expect((await gate(g.slug, { password: PASSWORD }, { ip: '198.51.100.9' })).status).toBe(200);
+    });
   });
 
   it('two IPv6 addresses in one /64 share the failure limit, another /64 does not', async () => {
     const g = await passwordGallery();
-    for (let i = 0; i < 10; i++) await gate(g.slug, { password: 'wrong' }, { ip: `2001:db8:1:2::${(i + 1).toString(16)}` });
-    expect((await gate(g.slug, { password: PASSWORD }, { ip: '2001:db8:1:2:ffff::1' })).status).toBe(429);
-    expect((await gate(g.slug, { password: PASSWORD }, { ip: '2001:db8:1:3::1' })).status).toBe(200);
+    await atFixedTime(async () => {
+      for (let i = 0; i < 10; i++) await gate(g.slug, { password: 'wrong' }, { ip: `2001:db8:1:2::${(i + 1).toString(16)}` });
+      expect((await gate(g.slug, { password: PASSWORD }, { ip: '2001:db8:1:2:ffff::1' })).status).toBe(429);
+      expect((await gate(g.slug, { password: PASSWORD }, { ip: '2001:db8:1:3::1' })).status).toBe(200);
+    });
   });
 
   it('the failure that reaches the daily threshold queues one security.gallery-gate notice; the next none', async () => {

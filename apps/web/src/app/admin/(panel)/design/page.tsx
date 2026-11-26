@@ -9,6 +9,7 @@ import { DesignSection } from './DesignSection';
 import { FieldsDemo } from './FieldsDemo';
 import { GalleryThemes } from './GalleryThemes';
 import { GalleryTypography } from './GalleryTypography';
+import { LightboxPalette } from './LightboxPalette';
 import { PickersDemo } from './PickersDemo';
 import { ShapesShowcase } from './ShapesShowcase';
 import { TabsChipsDemo } from './TabsChipsDemo';
@@ -66,6 +67,13 @@ export default function DesignPage() {
         note="The font pairings a gallery can use (packages/ui/theme/galleryFonts.mjs), with a Latin and a Cyrillic title."
       >
         <GalleryTypography />
+      </DesignSection>
+      <DesignSection
+        id="lightbox"
+        title="Lightbox and text on photos"
+        note="One dark palette for every gallery's lightbox (packages/ui/theme/gallery.mjs). Controls over a photo use the scrim button; a title set on a photo gets the photo text shadow."
+      >
+        <LightboxPalette />
       </DesignSection>
     </div>
   );
