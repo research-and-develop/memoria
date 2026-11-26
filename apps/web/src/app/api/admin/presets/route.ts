@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { invalidParamsError } from '@repo/api/responses';
+import { invalidParamsError, notFoundError } from '@repo/api/responses';
 import { withErrorHandling } from '@repo/api/withErrorHandling';
+import { isUuid } from '@repo/core/validation';
 
 import { noStore } from '@/lib/auth/codeStep';
 import { requireAdmin } from '@/lib/auth/requireAdmin';
-import { createPreset, listAllPresets } from '@/lib/presets/presets';
+import { createPreset, galleryPresetSettings, listAllPresets } from '@/lib/presets/presets';
 import { parsePresetName, parsePresetSettings } from '@/lib/settings/presets';
 
 export const runtime = 'nodejs';
@@ -22,9 +23,10 @@ export const GET = withErrorHandling(
 );
 
 /**
- * A new studio preset (`{ name, settings }`; Settings → Galleries' "New preset from these defaults",
- * Phase 5's "Save as preset"). Unknown settings fields are dropped, never stored (no password, no
- * watermark image). 409 `PRESET_NAME_TAKEN` / `TOO_MANY_PRESETS`.
+ * A new studio preset: `{ name, settings }` (Settings → Galleries' "Save as preset") or
+ * `{ name, galleryId }` (the gallery manager's "Save as preset", plan p05 T5.10: the choices are read
+ * from the stored gallery here, never sent by the browser). Unknown settings fields are dropped, never
+ * stored (no password, no watermark image). 409 `PRESET_NAME_TAKEN` / `TOO_MANY_PRESETS`.
  */
 export const POST = withErrorHandling(
   async (req: NextRequest) => {
@@ -33,9 +35,17 @@ export const POST = withErrorHandling(
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const name = parsePresetName(body.name);
     if (!name.ok) return noStore(invalidParamsError(name.message, 'name'));
-    const settings = parsePresetSettings(body.settings);
-    if (!settings.ok) return noStore(invalidParamsError(settings.message, `settings.${settings.field}`));
-    const preset = await createPreset({ name: name.value, settings: settings.value, now: new Date() });
+    let settings;
+    if (body.galleryId !== undefined) {
+      if (!isUuid(body.galleryId)) return notFoundError();
+      settings = await galleryPresetSettings(body.galleryId);
+      if (!settings) return notFoundError();
+    } else {
+      const parsed = parsePresetSettings(body.settings);
+      if (!parsed.ok) return noStore(invalidParamsError(parsed.message, `settings.${parsed.field}`));
+      settings = parsed.value;
+    }
+    const preset = await createPreset({ name: name.value, settings, now: new Date() });
     return noStore(NextResponse.json({ data: preset }, { status: 201 }));
   },
   { route: 'POST /api/admin/presets' },

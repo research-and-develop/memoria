@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { all, statement } from '@repo/db/client';
+import { all, run, statement } from '@repo/db/client';
 import { createTestDb, type TestDb } from '@repo/db/test-utils';
 import { flushDeferred, resetTestPlatform, useTestPlatform } from '@repo/platform/testing/platform';
 
 import { hashPassword } from '@/lib/auth/password';
+import { insertGalleryStatement } from '@/lib/db/queries/galleries';
+import { galleryInsert, uuid } from '@/lib/db/queries/galleries/testFixtures';
 import { listPresets } from '@/lib/db/queries/presets';
 import { BUILTIN_PRESETS, EMPTY_PRESET } from '@/lib/settings/presets';
 import { adminCookie, jsonRequest, params } from '@/lib/testing/routeHarness';
@@ -81,6 +83,45 @@ describe('/api/admin/presets', () => {
     const res = await create({ name: 'STUDIO' });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ errorCode: 'PRESET_NAME_TAKEN', details: { field: 'name' } });
+  });
+});
+
+describe('POST /api/admin/presets from a gallery (plan p05 T5.10)', () => {
+  it('reads the stored gallery’s choices; never its password, watermark image, title or client', async () => {
+    const id = uuid('9a11e7');
+    const watermark = { kind: 'image', key: 'branding/watermarks/0b6f4a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b.png', width: 400, height: 100, contentType: 'image/png', position: 'center', size: 20, opacity: 50, margin: 2 };
+    const settings = {
+      processing: { display: { longEdge: 1800, quality: 72 }, thumb: { longEdge: 640, quality: 68 }, watermark, ext: 'webp' },
+      theme: 'dark',
+      accent: 'plum',
+      font: 'modern',
+      grid: 'square',
+      sort: 'taken',
+      welcome: 'Hello!',
+    };
+    await run(insertGalleryStatement(galleryInsert({ id, access: 'password', passwordSealed: 'v1:sealed-secret', settings })), db());
+    const res = await create({ name: 'From Maria', galleryId: id });
+    expect(res.status).toBe(201);
+    expect((await listPresets(db()))[0]!.settings).toEqual({
+      purpose: 'selection',
+      access: 'password',
+      display: { longEdge: 1800, quality: 72 },
+      thumb: { longEdge: 640, quality: 68 },
+      watermark: true,
+      theme: 'dark',
+      accent: 'plum',
+      font: 'modern',
+      grid: 'square',
+      sort: 'taken',
+      welcome: 'Hello!',
+    });
+    expect(JSON.stringify(await all(statement('SELECT * FROM presets'), db()))).not.toMatch(/sealed-secret|branding\/watermarks|Maria &|maria@/);
+  });
+
+  it('an unknown or malformed gallery id → 404, nothing saved', async () => {
+    expect((await create({ name: 'X', galleryId: uuid('9a11e7') })).status).toBe(404);
+    expect((await create({ name: 'X', galleryId: 'nope' })).status).toBe(404);
+    expect(await listPresets(db())).toEqual([]);
   });
 });
 

@@ -20,7 +20,9 @@ import { SettingsCard } from '@/components/admin/settings/SettingsCard';
 import type { GalleryGrid, GallerySort, GalleryTheme } from '@/lib/galleries/gallerySettings';
 import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galleries/password';
 import { slugBase as slugFromTitle, SUFFIX_LENGTH } from '@/lib/galleries/slug';
+import { applyPreset, defaultChoices, type GalleryChoices } from '@/lib/galleries/presetChoices';
 import type { GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsInput';
+import { presetSummary, type PresetSettings } from '@/lib/settings/presets';
 
 import { ACCESS, GRIDS, PURPOSES, THEMES } from './choices';
 
@@ -39,7 +41,20 @@ const SORTS = [
  * the right from `lg`. Everything starts from the studio's defaults (Phase 4); the purpose sets the
  * preview size and whether the watermark is baked. Create → the gallery's page.
  */
-export function NewGalleryForm({ defaults, branding, watermark }: { defaults: GalleryDefaults; branding: Branding; watermark: { kind: 'none' | 'image' | 'text'; label: string } }) {
+export type PresetOption = { id: string; name: string; builtin: boolean; settings: PresetSettings };
+
+export function NewGalleryForm({
+  defaults,
+  branding,
+  watermark,
+  presets = [],
+}: {
+  defaults: GalleryDefaults;
+  branding: Branding;
+  watermark: { kind: 'none' | 'image' | 'text'; label: string };
+  /** The built-ins, then the studio's own (Phase 4 D4.19): "Start from" lays one over the defaults. */
+  presets?: PresetOption[];
+}) {
   const router = useRouter();
   const [title, setTitle] = useState('');
   const [shootDate, setShootDate] = useState('');
@@ -54,10 +69,12 @@ export function NewGalleryForm({ defaults, branding, watermark }: { defaults: Ga
   const [font, setFont] = useState(branding.font);
   const [grid, setGrid] = useState<GalleryGrid>(branding.grid);
   const [sort, setSort] = useState<GallerySort>('filename');
+  const [welcome, setWelcome] = useState('');
+  const [presetId, setPresetId] = useState('');
   const hasWatermark = watermark.kind !== 'none';
   const [watermarkOn, setWatermarkOn] = useState(hasWatermark && defaults.purpose === 'selection' && defaults.watermarkSelection);
   const [display, setDisplay] = useState<Record<Purpose, Size>>(defaults.display);
-  const [thumb] = useState<Size>(defaults.thumb);
+  const [thumb, setThumb] = useState<Size>(defaults.thumb);
   const { execute, loading, error } = useApi<Created>('/api/admin/galleries', { method: 'POST' });
 
   const details = error?.details as { field?: string; message?: string } | undefined;
@@ -66,6 +83,27 @@ export function NewGalleryForm({ defaults, branding, watermark }: { defaults: Ga
   const message = error ? (details?.message ?? 'The gallery could not be created. Try again.') : null;
   const errorFor = (name: string) => (field === name ? message : null);
   const readable = slugBase ?? slugFromTitle(title);
+
+  // "Start from" (T5.10): the defaults, then the preset's non-null fields over them. Title, date,
+  // client and password stay as typed; a password preset only switches access to Password.
+  const startFrom = (id: string) => {
+    setPresetId(id);
+    const base = defaultChoices(defaults, branding, hasWatermark);
+    const preset = presets.find((p) => p.id === id);
+    const c: GalleryChoices = preset ? applyPreset(base, preset.settings, { defaults, hasWatermark }) : base;
+    setPurpose(c.purpose);
+    setAccess(c.access);
+    setDisplay(c.display);
+    setThumb(c.thumb);
+    setWatermarkOn(c.watermark);
+    setTheme(c.theme);
+    setAccent(c.accent);
+    setFont(c.font);
+    setGrid(c.grid);
+    setSort(c.sort);
+    setWelcome(c.welcome);
+  };
+  const chosen = presets.find((p) => p.id === presetId);
 
   const choosePurpose = (next: Purpose) => {
     setPurpose(next);
@@ -91,6 +129,7 @@ export function NewGalleryForm({ defaults, branding, watermark }: { defaults: Ga
       font,
       grid,
       sort,
+      ...(welcome ? { welcome } : {}),
     });
     if (result.data) router.push(`/admin/galleries/${result.data.id}`);
   }
@@ -98,6 +137,25 @@ export function NewGalleryForm({ defaults, branding, watermark }: { defaults: Ga
   return (
     <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="flex min-w-0 flex-col gap-6">
+        {presets.length > 0 ? (
+          <SettingsCard id="start" title="Start from" description="A preset sets some choices below; you can still change any of them.">
+            <FormField label="Preset" hint={chosen ? presetSummary(chosen.settings) : 'Your defaults from Settings → Galleries and → Branding.'}>
+              {(ids) => (
+                <Select {...ids} value={presetId} onChange={(e) => startFrom(e.target.value)}>
+                  <option value="">Your defaults</option>
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.builtin ? '' : ' (yours)'}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+            {welcome ? <Caption>This preset adds a welcome note; edit it later in the gallery’s Settings tab.</Caption> : null}
+          </SettingsCard>
+        ) : null}
+
         <SettingsCard id="details" title="Details">
           <FormField label="Gallery name" error={errorFor('title')}>
             {(ids) => <Input {...ids} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required autoComplete="off" />}

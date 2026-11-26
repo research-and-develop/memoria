@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BRANDING_DEFAULTS } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS } from '@/lib/settings/parseGalleryDefaultsInput';
+import { BUILTIN_PRESETS, EMPTY_PRESET } from '@/lib/settings/presets';
 
 import { GalleriesList } from './GalleriesList';
 import { NewGalleryForm } from './NewGalleryForm';
@@ -28,8 +29,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const renderForm = (watermark: 'none' | 'text' = 'text') =>
-  render(<NewGalleryForm defaults={GALLERY_DEFAULTS} branding={BRANDING_DEFAULTS} watermark={{ kind: watermark, label: 'Your text watermark' }} />);
+const OWN = { id: '00000000-0000-4000-8000-000000000001', name: 'Sofia weddings', builtin: false, settings: { ...EMPTY_PRESET, accent: 'plum', welcome: 'Hello!' } };
+const renderForm = (watermark: 'none' | 'text' = 'text', presets = [...BUILTIN_PRESETS, OWN]) =>
+  render(<NewGalleryForm defaults={GALLERY_DEFAULTS} branding={BRANDING_DEFAULTS} watermark={{ kind: watermark, label: 'Your text watermark' }} presets={presets} />);
 
 describe('NewGalleryForm', () => {
   it('starts from the defaults and previews the address with the random part greyed', async () => {
@@ -70,6 +72,40 @@ describe('NewGalleryForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('NewGalleryForm: Start from a preset (T5.10)', () => {
+  it('a built-in lays its choices over the defaults; title and client stay as typed; a password preset asks for one', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Maria & Jonas');
+    await userEvent.type(screen.getByLabelText('Client name'), 'Maria');
+    await userEvent.selectOptions(screen.getByLabelText('Preset'), 'builtin:commercial');
+    expect(screen.getByText('Sharing · Password · No watermark · Light · Square')).toBeInTheDocument();
+    expect(screen.getByLabelText('Gallery name')).toHaveValue('Maria & Jonas');
+    expect(screen.getByLabelText('Client name')).toHaveValue('Maria');
+    expect(screen.getByRole('radio', { name: 'Password' })).toBeChecked();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    replies.push({ status: 201, body: { data: { id: 'g1', slug: 'maria-jonas-abcdefghij' } } });
+    await userEvent.type(screen.getByLabelText('Password'), 'river-stone-42');
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(lastBody()).toMatchObject({ purpose: 'sharing', access: 'password', password: 'river-stone-42', watermark: false, theme: 'light', grid: 'square', display: GALLERY_DEFAULTS.display.sharing });
+  });
+
+  it('the studio’s own preset carries its look and welcome note; Your defaults resets them', async () => {
+    renderForm();
+    await userEvent.selectOptions(screen.getByLabelText('Preset'), OWN.id);
+    expect(screen.getByRole('radio', { name: 'Plum' })).toBeChecked();
+    expect(screen.getByText(/This preset adds a welcome note/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Preset'), '');
+    expect(screen.getByRole('radio', { name: 'Pine' })).toBeChecked();
+    expect(screen.queryByText(/This preset adds a welcome note/)).toBeNull();
+  });
+
+  it('no presets → no Start from card', () => {
+    renderForm('text', []);
+    expect(screen.queryByLabelText('Preset')).toBeNull();
   });
 });
 

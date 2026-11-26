@@ -5,7 +5,9 @@ import { batch, type Options } from '@repo/db/client';
 import { logger } from '@repo/logger';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
+import { getGallery, type GalleryRow } from '@/lib/db/queries/galleries';
 import { deletePresetStatement, getPreset, insertPresetStatement, listPresets, MAX_PRESETS, updatePresetStatement, type PresetRow } from '@/lib/db/queries/presets';
+import { gallerySettingsOf } from '@/lib/galleries/galleries';
 import { BUILTIN_PRESETS, builtinPreset, customCopyName, EMPTY_PRESET, parsePresetSettings, type PresetSettings } from '@/lib/settings/presets';
 
 /**
@@ -56,6 +58,34 @@ async function insert(input: { name: string; settings: PresetSettings; now: Date
   if (changes === 0) throw new AppError('Too many presets', 'TOO_MANY_PRESETS', { status: 409, message: `A studio keeps at most ${MAX_PRESETS} presets. Delete one first.` });
   logger.info({ event: 'preset_created', presetId: id });
   return { id, name: input.name, builtin: false, settings: input.settings };
+}
+
+/**
+ * A gallery's choices as a preset (plan p05 T5.10, "Save as preset"): purpose, access mode, sizes,
+ * whether it is watermarked, the look, order and welcome note. Never its password, its watermark image
+ * or its identity (D4.19).
+ */
+export function presetFromGallery(row: GalleryRow): PresetSettings {
+  const settings = gallerySettingsOf(row);
+  return {
+    purpose: row.purpose,
+    access: row.access,
+    display: settings.processing.display,
+    thumb: settings.processing.thumb,
+    watermark: settings.processing.watermark !== null,
+    theme: settings.theme,
+    accent: settings.accent,
+    font: settings.font,
+    grid: settings.grid,
+    sort: settings.sort,
+    welcome: settings.welcome || null,
+  };
+}
+
+/** The choices of a gallery that exists (not deleted), or null. */
+export async function galleryPresetSettings(galleryId: string, opts?: Options): Promise<PresetSettings | null> {
+  const row = await getGallery(galleryId, opts);
+  return row && !row.deleted_at ? presetFromGallery(row) : null;
 }
 
 /** A new studio preset. */

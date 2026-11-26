@@ -14,6 +14,7 @@ import { adminFetch } from './adminFetch';
 import { BulkBar } from './BulkBar';
 import { DeleteGalleryCard } from './DeleteGalleryCard';
 import { PhotoGrid } from './PhotoGrid';
+import { SaveAsPresetCard } from './SaveAsPresetCard';
 import { SetsRail, type ManagerSet } from './SetsRail';
 import { GalleryUploader, type UploadProfile } from './upload/GalleryUploader';
 
@@ -47,7 +48,7 @@ type GalleryResponse = UploadProfile & {
 
 /**
  * The gallery manager (plan p05 → Screens): *Photos* (sets rail, the uploader, grid, selection, bulk
- * bar) and *Settings* (order, delete). Selections, Downloads and
+ * bar) and *Settings* (order, save as preset, delete). Selections, Downloads and
  * Activity tabs come with Phases 8, 9 and 11. Every change reloads the gallery from the API.
  */
 export function GalleryManager({ initial, title }: { initial: ManagerGallery; title: string }) {
@@ -139,6 +140,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
             <Segmented options={SORTS} value={gallery.sort} onValueChange={(sort) => void changeSort(sort)} aria-label="Photo order" />
             <Caption>Changing the order re-sorts every photo in the gallery.</Caption>
           </SettingsCard>
+          <SaveAsPresetCard galleryId={gallery.id} />
           <DeleteGalleryCard galleryId={gallery.id} title={title} />
         </div>
       </TabPanel>

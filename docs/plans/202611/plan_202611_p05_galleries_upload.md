@@ -851,7 +851,11 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [x] T5.8 Soft delete, restore, purge jobs
 - [ ] Verification 1–3, 6 (4–5 once the buckets, the domain and a deploy exist): V1, V2, V6 pass; V3 passes in Chrome and Firefox, **Safari is the owner's**
 - [x] **M1–M3 done** (2026-11-20, master 6c90704): Phase 5's part of the first usable version
-- [ ] M4: T5.10 presets · T5.11 auto-split · T5.13 filters, drag order, ranges, QR download, autosave, IndexedDB · T5.14 PNG/WebP editors ✓ (2026-11-26, lane C; a browser check is still to do, see Built)
+- [ ] M4 (after the first usable version):
+  - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
+  - [ ] T5.11 Auto-split by capture-time gaps (Open question 14)
+  - [ ] T5.13 Filters, drag order, ranges, QR download, autosave, IndexedDB
+  - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; a browser check is still to do, see Built)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
 
 ## Built
@@ -1161,6 +1165,23 @@ by type. As planned, plus:
     no browser check was asked for).
   - AGENTS.md's "Where to look" still says "the PNG/WebP check" (lane A's file).
 
+**Commit M4-1 (T5.10), 2026-11-26, lane B.** As decided (Open question 13), with these choices:
+
+- **`lib/galleries/presetChoices.ts`** (pure, table-tested): `defaultChoices` (the studio's defaults and
+  branding as New gallery's choices) and `applyPreset` (the preset's non-null fields over them; a display
+  size for the preset's purpose; the watermark stays off without a studio watermark; a preset without a
+  watermark choice follows its purpose).
+- **New gallery**: a *Start from* card first (shown when presets exist): *Your defaults*, the built-ins,
+  then the studio's own ("(yours)"); the hint is the preset's summary. Choosing resets the choices and lays
+  the preset over them; title, date, client, address and password are never touched; a password preset
+  switches access and the field asks for one. A preset's welcome note is sent with the gallery (a caption
+  says so; it is edited in the gallery's Settings tab).
+- **"Save as preset"** in the manager's Settings tab: a name and a button. `POST /api/admin/presets` gained
+  `{ name, galleryId }`: the server reads the stored gallery (`presetFromGallery`: purpose, access, sizes,
+  watermarked or not, the look, order, welcome) so the browser sends no choices; its password, watermark
+  image, title and client never reach the preset (a route test reads the table).
+- Tests: `presetChoices` (9), New gallery's *Start from* (3), the card (2), the route from a gallery (2).
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;
@@ -1226,7 +1247,7 @@ Answered (T5.14, 2026-11-26; numbered 15 because lane B's T5.10/T5.11 questions 
 
 Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a recommendation):
 
-13. **T5.10, presets in New gallery**:
+13. **Answered (lane A, 2026-11-26): a–d as recommended.** **T5.10, presets in New gallery**:
     a. *Where*: a "Start from" select at the top of New gallery: *Your defaults* (selected first), the
        built-ins, then the studio's own (Phase 4 D4.19). **Recommended.**
     b. *Choosing one*: the form is reset to the studio defaults, then the preset's non-null fields are laid
@@ -1239,7 +1260,7 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
        settings; it saves the gallery's purpose, access mode, display and thumbnail sizes, whether it is
        watermarked, theme, accent, font, grid, order and welcome note (never its password or watermark image),
        through `POST /api/admin/presets`. **Recommended.**
-14. **T5.11, auto-split by capture-time gaps**:
+14. **Answered (lane A, 2026-11-26): a–d as recommended (b with one more condition), e changed (below).** **T5.11, auto-split by capture-time gaps**:
     a. *When*: **after the drop's uploads finish**, not before: the panel then knows every photo's id and
        EXIF capture time, so upload start is not delayed by reading every file first, and the uploader
        (lane C's) needs no change beyond reporting the finished batch. **Recommended.**
@@ -1250,9 +1271,21 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
     d. *Names and placement*: the first group stays in the set the drop went to; each later group becomes a
        new set named by its time span in the studio's locale (`14:05–15:20`; with the date when the shoot
        crosses midnight), editable before confirming. At most the 50-set cap.
-    e. *How*: a new route `POST /api/admin/galleries/[id]/sets/split` (`{ groups: [{ name, photoIds }] }`)
-       creates the sets and moves the photos in **one batch**, so a split never half-happens. `splitByGaps` is
-       pure (`lib/galleries/splitByGaps.ts`), table-tested. **Recommended.**
+    e. *How* (**as changed by lane A**): moving by id lists does not fit D1 (800 photos are ≥ 9 statements of
+       ≤ 90 ids, plus the set inserts, recounts and audit, against 50 statements per invocation and 100
+       parameters per statement). So the photos move **by capture-time range**, one statement per group:
+       `UPDATE photos SET set_id = ?, updated_at = ? WHERE gallery_id = ? AND set_id = ? AND status = 'ready'
+       AND taken_key >= ? AND taken_key < ?`, then one recount of the affected sets and the audit row, **all in
+       one batch** (`POST /api/admin/galleries/[id]/sets/split`, `{ sourceSetId, expect, groups: [{ name, from }] }`).
+       - **Offered only when the drop's set held no photos before the drop** (the fresh-gallery case), so the
+         ranges are exact; otherwise no suggestion (one more condition for b). Photos without a capture time
+         sort to one end of `taken_key` (`~`, after every date) and stay in the first set.
+       - **≤ 20 groups per split** (≤ ~25 statements); the 50-set cap is checked in each insert's WHERE, as the
+         sets route does.
+       - **Guarded**: each UPDATE needs the new set to exist for this gallery (the composite FK); the split is
+         refused when the source set changed meanwhile, by comparing the count and the max `taken_key` the
+         client sent in the statements' WHERE (nothing is read first).
+       `splitByGaps` is pure (`lib/galleries/splitByGaps.ts`), table-tested.
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
