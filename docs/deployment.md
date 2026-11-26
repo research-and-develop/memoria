@@ -164,8 +164,10 @@ in the index's *To verify*).
   photos list, not the uploads.
 - **Phase 6, Verification 4 and S6.3.** `npm run measure:cpu -- https://<app>/g/<slug> 50 --group-by
   x-gallery-cache` and the same on `https://<app>/g/<slug>/data?set=<set id>`, on a link gallery of about
-  300 photos in 3 sets; on a password gallery the same URL measures the password page (the script sends
-  no cookie). A cold request: the tail's `cpuTime` of the first `/g/` request right after a deploy.
+  300 photos in 3 sets; the same two on a password gallery **with its access cookie** (open the gallery
+  in a browser with its password, copy the `mg_…` cookie as `name=value`, then `MEASURE_COOKIE` as in
+  *Measuring CPU*); without the cookie the same URL measures the password page. A cold request: the
+  tail's `cpuTime` of the first `/g/` request right after a deploy.
   Gate: median ≤ 3 ms, p95 ≤ 6 ms warm. A link gallery's link in WhatsApp and Facebook shows the cover;
   a password gallery's shows none; `curl -sI https://<app>/g/<slug>` has `X-Robots-Tag: noindex,
   nofollow`.
@@ -476,9 +478,22 @@ npm run measure:cpu -- https://memoria.<account-subdomain>.workers.dev/ 20
 ```
 
 It tails the Worker, sends the requests and prints median/p95/max CPU and wall time per group
-(`--group-by <header>`, default `cf-cache-status`; for galleries `x-gallery-cache`). It sends plain
-GETs without cookies: a password gallery measures as its password page, and a POST route is read from
-`npm run wrangler -- tail memoria --format json` while it is used. `--version <id>` reaches a version deployed at 0%
+(`--group-by <header>`, default `cf-cache-status`; for galleries `x-gallery-cache`). It sends GETs
+only: a POST route is read from `npm run wrangler -- tail memoria --format json` while it is used.
+
+**A cookie** (a password gallery's `mg_<id>` access cookie, from the browser's dev tools →
+Application → Cookies, as `name=value`) goes in the environment variable `MEASURE_COOKIE`, never on the
+command line (shell history). Read it without echo, run, then drop it:
+
+```sh
+read -rs MEASURE_COOKIE && export MEASURE_COOKIE      # paste, Enter (nothing is shown)
+npm run measure:cpu -- https://<app>/g/<slug> 50 --group-by x-gallery-cache
+unset MEASURE_COOKIE
+```
+
+(PowerShell: `$env:MEASURE_COOKIE = Read-Host -MaskInput`, then `Remove-Item Env:MEASURE_COOKIE`.) It is
+sent as the `Cookie` header and never printed (the summary says *with the MEASURE_COOKIE cookie*); a
+value with a line break or without `name=value` is refused before any request. `--version <id>` reaches a version deployed at 0%
 (`npm run wrangler -- versions upload`, then `npm run wrangler -- versions deploy <live>@100% <new>@0%`).
 
 ## Logs

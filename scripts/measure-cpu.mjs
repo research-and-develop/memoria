@@ -5,6 +5,7 @@
  *   npm run measure:cpu -- https://memoria.<account>.workers.dev/ [count=20]
  *   npm run measure:cpu -- https://example.com/ 20 --version <version-id>
  *   npm run measure:cpu -- https://example.com/ 20 --group-by x-cache-state
+ *   read -rs MEASURE_COOKIE && export MEASURE_COOKIE; npm run measure:cpu -- https://example.com/g/<slug> 50
  *
  * Opens `wrangler tail --format json` on the Worker, requests the URL `count`
  * times (sequentially, with a unique `cpu_probe` query to match the tail events),
@@ -15,6 +16,8 @@
  * `cf-cache-status`; "-" when absent) — point it at your own cache header to
  * see hits and renders apart. `--version <id>` sends
  * `Cloudflare-Workers-Version-Overrides`, reaching a version deployed at 0%.
+ * `MEASURE_COOKIE` (the environment, never argv: shell history) is sent as the `Cookie` header — a
+ * password gallery's `mg_` access cookie — and never printed (`measure-cpu-request.mjs`). GETs only.
  *
  * Runs with this project's Cloudflare credentials (`npm run measure:cpu` goes
  * through scripts/cloudflare.ts: `.cloudflare.env`). Run from the repo root.
@@ -22,6 +25,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { COOKIE_ENV, readMeasureCookie, requestHeaders, tailEnv } from './measure-cpu-request.mjs';
 
 /** wrangler.jsonc `name` (guard: scripts/guards/wrangler-config.test.ts). */
 const WORKER = 'memoria';
@@ -40,11 +45,18 @@ if (!rawUrl || (versionAt >= 0 && !version)) {
 const target = new URL(rawUrl);
 const count = Math.max(1, Number.parseInt(rawCount ?? '20', 10) || 20);
 const runId = Math.random().toString(36).slice(2, 8);
+const cookieResult = readMeasureCookie(process.env);
+if ('error' in cookieResult) {
+  console.error(cookieResult.error);
+  process.exit(2);
+}
+const headers = requestHeaders({ worker: WORKER, version, cookie: cookieResult.cookie });
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'web');
 const tail = spawn('npx', ['wrangler', 'tail', WORKER, '--format', 'json'], {
   cwd: webDir,
   shell: process.platform === 'win32',
+  env: tailEnv(process.env),
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -135,15 +147,13 @@ async function main() {
   const warmUp = new URL(target);
   warmUp.searchParams.set('cpu_probe', `${runId}-warmup`);
   for (let waited = 0; !tailReceives && waited < 60_000 && tail.exitCode === null; waited += 2_000) {
-    await fetch(warmUp, { headers: { 'cache-control': 'no-cache' } }).then((res) => res.arrayBuffer()).catch(() => {});
+    await fetch(warmUp, { headers }).then((res) => res.arrayBuffer()).catch(() => {});
     await sleep(2_000);
   }
   if (!tailReceives) throw new Error('the tail received no event within 60 s (Workers Tail: Read on the token?)');
 
   const statuses = [];
   const states = [];
-  const headers = { 'cache-control': 'no-cache' };
-  if (version) headers['Cloudflare-Workers-Version-Overrides'] = `${WORKER}="${version}"`;
   for (let i = 0; i < count; i += 1) {
     const url = new URL(target);
     url.searchParams.set('cpu_probe', `${runId}-${i}`);
@@ -159,7 +169,8 @@ async function main() {
   const pct = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : NaN);
   const sorted = (group, field) => group.map((s) => s[field]).filter((v) => v !== null).sort((a, b) => a - b);
 
-  console.log(`\n${target.href}${version ? ` (version ${version})` : ''} — ${count} requests, HTTP ${[...new Set(statuses)].join('/')}, ${samples.length} tail events`);
+  const withCookie = cookieResult.cookie ? ` (with the ${COOKIE_ENV} cookie)` : '';
+  console.log(`\n${target.href}${version ? ` (version ${version})` : ''}${withCookie} — ${count} requests, HTTP ${[...new Set(statuses)].join('/')}, ${samples.length} tail events`);
   if (!samples.some((s) => s.cpu !== null)) {
     console.log('No cpuTime in the tail events. Read CPU time from Workers Logs (dashboard → Worker → Logs) instead.');
     return;
