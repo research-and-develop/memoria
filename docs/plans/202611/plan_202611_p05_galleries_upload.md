@@ -1214,14 +1214,15 @@ Decided by the owner (2026-11-17), all as proposed:
 12. **PNG/WebP with metadata refused until M4** (D5.6): accepted. Superseded by T5.14 (M4): they are
     edited.
 
-Open (T5.14, 2026-11-26):
+Answered (T5.14, 2026-11-26; numbered 15 because lane B's T5.10/T5.11 questions took 13 and 14):
 
-13. **Animated PNG and WebP: keep the animation?** The editors keep APNG's acTL/fcTL/fdAT and WebP's
+15. **Animated PNG and WebP: keep the animation?** The editors keep APNG's acTL/fcTL/fdAT and WebP's
     ANIM/ANMF, so the stored original stays the file that was dropped, minus its metadata. The display
     copy is a still of the first frame either way. The other choice keeps only the first frame: a
     smaller original and a simpler WebP editor. **Recommendation: keep the animation.** These chunks
     carry no metadata. Dropping frames would be a silent edit beyond "location removed", and a
     photographer rarely uploads an animated file.
+    **Answer (lane A, 2026-11-26): agreed, keep the animation.**
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
