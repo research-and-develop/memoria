@@ -1598,6 +1598,18 @@ with lane A's additions):
 - Tests: `dropTarget` (15), the order route's `toEnd` (3 more), the photos route's filter (1), the
   manager's ordering (5: Later and the switch notice with the selection kept, To end, the filter, leaving
   Custom with Cancel and Re-sort, a mouse drag on a laid-out grid).
+- **Browser look** (`next dev`, Chrome, 2026-11-26), and what it fixed:
+  - **1440 px, mouse**: a drag in Filename order moved the photo and showed the switch-to-Custom line.
+    The bar marks the gap, the dragged tile fades, a right-half drop lands after the tile.
+  - **360 px, touch emulation**: a swipe starts no drag; a still press does, after 400 ms; while
+    dragging, `touchmove` and the context menu are held; the drop lands where it is let go. The window
+    scrolls down near the bottom edge and up near the top. The automated tab throttles animation frames,
+    so the scrolling there was slow. The bulk bar wraps within 360 px: *Earlier* and *To end* worked, the
+    selection stayed, and *Later* / *To end* were off at the end. Leaving Custom asks first; *Cancel* keeps it.
+  - **Fixed**: the drag now follows only the pointer that pressed (`pointerId`): not a second finger,
+    nor Chrome's synthetic mouse moves after a layout change. Those had moved a scripted drag's gap.
+    The count badge is portalled to `body`: an ancestor that makes a containing block had carried the
+    `fixed` badge away from the pointer.
 
 ## Review log
 

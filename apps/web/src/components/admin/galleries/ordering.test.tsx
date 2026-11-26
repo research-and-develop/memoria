@@ -107,17 +107,23 @@ describe('GalleryManager: order and filters (T5.13)', () => {
       tile.getBoundingClientRect = () => ({ left: i * 100, right: i * 100 + 100, top: 0, bottom: 100, width: 100, height: 100, x: i * 100, y: 0, toJSON: () => ({}) });
     });
     document.elementFromPoint = (x: number) => tiles[Math.min(tiles.length - 1, Math.floor(x / 100))] ?? null;
-    fireEvent.pointerDown(tiles[0]!.querySelector('img')!, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10 });
+    // jsdom has no PointerEvent: a MouseEvent carrying the pointer's id and type.
+    const pointer = (type: string, clientX: number, clientY: number, pointerId = 1) => Object.assign(new MouseEvent(type, { clientX, clientY }), { pointerId, pointerType: 'mouse' });
+    fireEvent.pointerDown(tiles[0]!.querySelector('img')!, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 10, clientY: 10 });
     act(() => {
-      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 10 }));
+      window.dispatchEvent(pointer('pointermove', 30, 10));
     });
     // Over the right half of IMG_3: the gap after it.
     act(() => {
-      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 280, clientY: 10 }));
+      window.dispatchEvent(pointer('pointermove', 280, 10));
     });
     expect(screen.getByText('1 photo')).toBeInTheDocument();
+    // Another pointer (a second finger, or the browser's synthetic moves) does not move the drag.
     act(() => {
-      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 280, clientY: 10 }));
+      window.dispatchEvent(pointer('pointermove', 30, 10, 2));
+    });
+    act(() => {
+      window.dispatchEvent(pointer('pointerup', 280, 10));
     });
     fireEvent.click(tiles[2]!.querySelector('label')!);
     await waitFor(() => expect(requests('POST', `/api/admin/galleries/${G}/photos/order`)[0]?.body).toEqual({ setId: 's1', ids: ['p1'], after: 'p3', before: 'p4' }));

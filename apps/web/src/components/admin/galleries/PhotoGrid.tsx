@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button } from '@repo/ui/button';
 import { twMerge } from '@repo/ui/cn';
@@ -166,15 +167,19 @@ export function PhotoGrid({
           );
         })}
       </ul>
-      {drag ? (
+      {drag
+        ? createPortal(
         <span
           aria-hidden="true"
           className="pointer-events-none fixed z-20 rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink"
           style={{ left: drag.x + 14, top: drag.y + 14 }}
         >
           {drag.moving.size === 1 ? '1 photo' : `${drag.moving.size} photos`}
-        </span>
-      ) : null}
+        </span>,
+            // On the body: an ancestor that makes a containing block would carry a `fixed` badge away from the pointer.
+            document.body,
+          )
+        : null}
       {next ? (
         <Button variant="secondary" className="self-center" onClick={() => void more()}>
           Load more

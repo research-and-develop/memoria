@@ -61,6 +61,10 @@ export function usePhotoDrag(input: {
     if (!enabled || !movable.has(id) || e.button !== 0 || cleanup.current) return;
     if ((e.target as HTMLElement).closest('input')) return;
     const touch = e.pointerType === 'touch';
+    // Only the pointer that pressed moves the drag: not a second finger, nor the synthetic mouse moves
+    // Chrome sends at the cursor after a layout change.
+    const pointerId = e.pointerId;
+    const ours = (ev: PointerEvent) => ev.pointerId === pointerId && ev.pointerType === e.pointerType;
     const start = { x: e.clientX, y: e.clientY };
     const moving = new Set(selected.has(id) ? order.filter((p) => selected.has(p) && movable.has(p)) : [id]);
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -86,6 +90,7 @@ export function usePhotoDrag(input: {
       frame = requestAnimationFrame(scroll);
     };
     const move = (ev: PointerEvent) => {
+      if (!ours(ev)) return;
       last = { x: ev.clientX, y: ev.clientY };
       const current = dragRef.current;
       if (current) {
@@ -96,7 +101,8 @@ export function usePhotoDrag(input: {
       if (touch && distance > TOUCH_SLOP) stop(); // a swipe: let the page scroll
       else if (!touch && distance > MOUSE_SLOP) begin();
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (!ours(ev)) return;
       const current = dragRef.current;
       if (current) {
         suppressClick.current = true;
@@ -105,6 +111,9 @@ export function usePhotoDrag(input: {
         if (placement) live.current.onDrop(placement);
       }
       stop();
+    };
+    const cancel = (ev: PointerEvent) => {
+      if (ours(ev)) stop();
     };
     const key = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') stop();
@@ -117,7 +126,7 @@ export function usePhotoDrag(input: {
       cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', key);
       window.removeEventListener('contextmenu', menu);
       cleanup.current = null;
@@ -125,7 +134,7 @@ export function usePhotoDrag(input: {
     }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', stop);
+    window.addEventListener('pointercancel', cancel);
     window.addEventListener('keydown', key);
     window.addEventListener('contextmenu', menu);
     cleanup.current = stop;
