@@ -109,3 +109,20 @@ export async function countUnfinishedUploads(galleryId: string, opts?: Options):
   );
   return row?.n ?? 0;
 }
+
+/** At most this many capture times are read for an auto-split suggestion (one drop into a fresh set). */
+export const MAX_SPLIT_PHOTOS = 5000;
+
+/**
+ * A set's photos for an auto-split suggestion (plan p05 T5.11): every `taken_key` of its ready photos
+ * (`~` = no capture time), and how many photos it holds that are not deleted (the split's guard, with
+ * the highest key). Bounded: `ix_photos_set_order`, at most 5000 rows.
+ */
+export async function setCaptureTimes(input: { galleryId: string; setId: string }, opts?: Options): Promise<{ keys: string[]; count: number; maxTakenKey: string }> {
+  const rows = await all<{ taken_key: string; status: string }>(
+    statement(`SELECT taken_key, status FROM photos WHERE set_id = ? AND gallery_id = ? AND status != 'deleted' LIMIT ?`, [input.setId, input.galleryId, MAX_SPLIT_PHOTOS + 1]),
+    opts,
+  );
+  const keys = rows.filter((r) => r.status === 'ready').map((r) => r.taken_key).sort();
+  return { keys, count: rows.length, maxTakenKey: rows.reduce((max, r) => (r.taken_key > max ? r.taken_key : max), '') };
+}

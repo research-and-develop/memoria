@@ -102,3 +102,43 @@ export function deletePurgedGallerySetsStatement(input: { galleryId: string; pur
     [input.galleryId, input.galleryId, input.purgeBefore],
   );
 }
+
+/**
+ * A set for an auto-split group (plan p05 T5.11, Open question 14e): `insertSetStatement`'s rules (the
+ * end position, the 50-set cap, a live gallery) plus the split's guard: the source set still holds
+ * exactly the photos the client grouped (their count, and the highest `taken_key`), so a set that
+ * gained or lost photos meanwhile makes the insert write nothing, and the batch's moves then fail the
+ * composite FK (the whole split is refused). Nothing is read first.
+ */
+export function insertSplitSetStatement(input: {
+  id: string;
+  galleryId: string;
+  name: string;
+  now: string;
+  sourceSetId: string;
+  expectCount: number;
+  expectMaxTakenKey: string;
+}): Statement {
+  return statement(
+    `INSERT INTO photo_sets (id, gallery_id, name, position, created_at, updated_at)
+  SELECT ?, g.id, ?, (SELECT coalesce(max(position) + 1, 0) FROM photo_sets WHERE gallery_id = g.id), ?, ?
+  FROM galleries g
+  WHERE g.id = ? AND g.deleted_at IS NULL AND (SELECT count(*) FROM photo_sets WHERE gallery_id = g.id) < ${MAX_SETS}
+    AND (SELECT count(*) FROM photos WHERE gallery_id = g.id AND set_id = ? AND status != 'deleted') = ?
+    AND (SELECT coalesce(max(taken_key), '') FROM photos WHERE gallery_id = g.id AND set_id = ? AND status != 'deleted') = ?`,
+    [input.id, input.name, input.now, input.now, input.galleryId, input.sourceSetId, input.expectCount, input.sourceSetId, input.expectMaxTakenKey],
+  );
+}
+
+/**
+ * The split's all-or-nothing check (T5.11), right after its inserts: unless every new set exists, it
+ * inserts a row of NULLs, which `photo_sets`' NOT NULL columns refuse, so D1 undoes the whole batch.
+ * (A refused insert alone writes nothing and fails nothing; this turns "some sets were skipped" into a
+ * failed batch, never a half-done split.)
+ */
+export function requireSplitSetsStatement(setIds: readonly string[]): Statement {
+  return statement(`INSERT INTO photo_sets (id, gallery_id, name, position) SELECT NULL, NULL, NULL, NULL WHERE (SELECT count(*) FROM photo_sets WHERE id IN (${ids(setIds.length)})) < ?`, [
+    ...setIds,
+    setIds.length,
+  ]);
+}

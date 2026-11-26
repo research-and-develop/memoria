@@ -10,6 +10,8 @@ import { UploadApiError, type UploadSnapshot } from '@/lib/images/uploader';
 import { postJson, uploaderFor } from '@/lib/images/uploaderStore';
 import { parseWatermarkInput, type Watermark } from '@/lib/settings/parseWatermarkInput';
 
+import { SplitSuggestion } from '../SplitSuggestion';
+
 import { DropZone } from './DropZone';
 import { planFolderSets, type SetRef } from './folderSets';
 import { plural } from './format';
@@ -28,8 +30,8 @@ export type GalleryUploaderProps = {
   galleryId: string;
   /** The set loose photos go into: the manager's current set. */
   setId: string;
-  /** The gallery's sets, for folders → sets. */
-  sets: readonly SetRef[];
+  /** The gallery's sets, for folders → sets (with their counts: the auto-split asks for an empty set). */
+  sets: readonly (SetRef & { photoCount?: number })[];
   profile: UploadProfile;
   /** Photos of this gallery still `uploading` on the server (the unfinished-uploads banner). */
   unfinished?: number;
@@ -73,6 +75,8 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
   const allSets = useMemo(() => [...sets, ...created.filter((c) => !sets.some((s) => s.id === c.id))], [sets, created]);
   const [preparing, setPreparing] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
+  /** A drop without folders into an empty set: offered a split by capture time when it ends (T5.11). */
+  const [splitSet, setSplitSet] = useState<SetRef | null>(null);
   const callbacks = useRef({ onPhotosReady, onSetsChanged });
   callbacks.current = { onPhotosReady, onSetsChanged };
   /** Passes on the ready sets still waiting for the window (the run ended). */
@@ -139,6 +143,7 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
   const onFiles = async (files: DroppedFile[]) => {
     if (!options || !set) return;
     setDropError(null);
+    setSplitSet(files.every((f) => f.set === null) && (sets.find((s) => s.id === set.id)?.photoCount ?? 0) === 0 ? set : null);
     const plan = planFolderSets(new Set(files.flatMap((f) => (f.set === null ? [] : [f.set]))), allSets);
     const setOf = new Map(plan.existing);
     if (plan.create.size > 0) {
@@ -191,6 +196,19 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
       <DropZone onFiles={(files) => void onFiles(files)} disabled={!options || !set || preparing} />
       {set && <Caption>Loose photos go into “{set.name}”; photos in a folder go into the set named after it.</Caption>}
       <UploadPanel snapshot={snapshot} now={now} onCancel={uploader.cancel} onRetry={uploader.retryFailed} onClear={uploader.clear} />
+      {splitSet && !snapshot.running && snapshot.counts.done > 0 ? (
+        <SplitSuggestion
+          key={splitSet.id}
+          galleryId={galleryId}
+          setId={splitSet.id}
+          setName={splitSet.name}
+          onDone={() => {
+            setSplitSet(null);
+            callbacks.current.onSetsChanged();
+          }}
+          onDismiss={() => setSplitSet(null)}
+        />
+      ) : null}
     </section>
   );
 }

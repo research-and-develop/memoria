@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UploadApiError, type UploadFile, type UploadSnapshot } from '@/lib/images/uploader';
 
@@ -35,6 +35,9 @@ vi.mock('@/lib/images/uploaderStore', () => ({
     whenIdle: async () => undefined,
   }),
 }));
+
+// The auto-split suggestion (lane B, T5.11) is tested on its own: here only when it is offered.
+vi.mock('../SplitSuggestion', () => ({ SplitSuggestion: ({ setId }: { setId: string }) => <p>Split suggestion for {setId}</p> }));
 
 type Entry = { name: string; isFile: boolean; isDirectory: boolean; file?: (ok: (f: File) => void) => void; createReader?: () => { readEntries: (ok: (e: Entry[]) => void) => void } };
 const fileEntry = (name: string): Entry => ({ name, isFile: true, isDirectory: false, file: (ok) => ok(new File(['x'], name)) });
@@ -219,6 +222,38 @@ describe('GalleryUploader', () => {
     mount({ galleryId: '00000000-0000-4000-8000-000000000002', profile: { ...profile, watermark: { kind: 'image', key: 'nope' } } });
     expect(screen.getByRole('alert')).toHaveTextContent(/watermark cannot be read/);
     expect(screen.getByRole('button', { name: 'Choose photos' })).toBeDisabled();
+  });
+
+  describe('the auto-split suggestion (T5.11): only after loose photos were dropped into an empty set', () => {
+    const DONE = { ...store.snapshot, counts: { ...store.snapshot.counts, done: 3 } };
+    const original = store.snapshot;
+    afterEach(() => {
+      store.snapshot = original;
+    });
+    const pick = (names: string[]) => {
+      const picker = screen.getByTestId('drop-zone').querySelector('input[type="file"]')!;
+      fireEvent.change(picker, { target: { files: names.map((n) => new File(['x'], n)) } });
+    };
+
+    it.each([
+      ['an empty set: offered', 0, true],
+      ['a set that already had photos: not offered', 12, false],
+    ])('%s', async (_label, photoCount, offered) => {
+      store.snapshot = DONE;
+      mount({ sets: [{ id: 's-main', name: 'Main', photoCount }] });
+      pick(['a.jpg', 'b.jpg']);
+      if (offered) expect(await screen.findByText('Split suggestion for s-main')).toBeInTheDocument();
+      else expect(screen.queryByText(/Split suggestion/)).toBeNull();
+    });
+
+    it('a drop with folders: not offered', async () => {
+      store.snapshot = DONE;
+      store.postJson.mockReset().mockResolvedValue({ id: 's-party' });
+      mount({ sets: [{ id: 's-main', name: 'Main', photoCount: 0 }] });
+      dropOn(screen.getByTestId('drop-zone'), dirEntry('Shoot', [fileEntry('a.jpg'), dirEntry('Party', [fileEntry('p1.jpg')])]));
+      await waitFor(() => expect(store.add).toHaveBeenCalled());
+      expect(screen.queryByText(/Split suggestion/)).toBeNull();
+    });
   });
 
   it('without a current set nothing can be dropped', () => {

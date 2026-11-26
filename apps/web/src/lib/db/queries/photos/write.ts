@@ -191,3 +191,16 @@ export function deletePurgedGalleryPhotosStatement(input: { galleryId: string; i
     [input.galleryId, ...input.ids, input.galleryId, input.purgeBefore],
   );
 }
+
+/**
+ * Move a capture-time range of a set's ready photos to another set of the same gallery (plan p05
+ * T5.11, 14e): `from <= taken_key < before`, one statement whatever the count. Photos without a
+ * capture time (`~`) sort after every date, so a range that ends before `~` never takes them. The
+ * composite FK refuses a set of another gallery, or one the batch did not create.
+ */
+export function moveTakenRangeStatement(input: { galleryId: string; sourceSetId: string; toSetId: string; from: string; before: string; batchNow: string }): Statement {
+  return statement(
+    `UPDATE photos SET set_id = ?, updated_at = ? WHERE gallery_id = ? AND set_id = ? AND status = 'ready' AND taken_key >= ? AND taken_key < ?`,
+    [input.toSetId, input.batchNow, input.galleryId, input.sourceSetId, input.from, input.before],
+  );
+}

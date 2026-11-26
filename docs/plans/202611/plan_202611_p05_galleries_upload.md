@@ -853,7 +853,7 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [x] **M1–M3 done** (2026-11-20, master 6c90704): Phase 5's part of the first usable version
 - [ ] M4 (after the first usable version):
   - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
-  - [ ] T5.11 Auto-split by capture-time gaps (Open question 14)
+  - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
   - [ ] T5.13 Filters, drag order, ranges, QR download, autosave, IndexedDB
   - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; a browser check is still to do, see Built)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
@@ -1181,6 +1181,32 @@ by type. As planned, plus:
   watermarked or not, the look, order, welcome) so the browser sends no choices; its password, watermark
   image, title and client never reach the preset (a route test reads the table).
 - Tests: `presetChoices` (9), New gallery's *Start from* (3), the card (2), the route from a gallery (2).
+
+**Commit M4-2 (T5.11), 2026-11-26, lane B.** As decided (Open question 14, with lane A's range-based 14e):
+
+- **`lib/galleries/splitByGaps.ts`** (pure, table-tested): `splitByGaps` (consecutive capture times at
+  least the gap apart start a new group; times read as written, as if UTC; untimed photos left out),
+  `isSplitWorthwhile` (2–**12** groups of ≥ 5). **12, not 20**: a split is 2 statements per new set (the
+  guarded insert and the range move) plus 4, so 12 groups = 26 statements, within lane A's "≤ ~25".
+- **The batch** (`splitSet` in `lib/galleries/manager.ts`): per new set `insertSplitSetStatement` (the
+  50-set cap and the guard: the source set still holds `expect.count` photos that are not deleted with the
+  highest `taken_key` `expect.maxTakenKey`), then **`requireSplitSetsStatement`** (inserts a row of NULLs,
+  which `photo_sets` refuses, unless every new set exists: a skipped insert fails the whole batch, so a
+  split is all or nothing even when a skipped group's range is empty), then per group
+  `moveTakenRangeStatement` (`from <= taken_key < next from`, the last up to `~`), the recount, the cache
+  bump (`photosChangedAt`) and the audit row (`EXISTS` the first new set). A refusal reads the sets once,
+  afterwards, only to say why: 409 `TOO_MANY_SETS` or `SPLIT_STALE`.
+- **Routes**: `POST /api/admin/galleries/[id]/sets/split` and `GET …/sets/[setId]/capture-times` (the set's
+  ready photos' `taken_key`s in order, the count and the highest key; over 5000 photos nothing is suggested).
+- **The suggestion** (`components/admin/galleries/SplitSuggestion.tsx`, lane B's): the parts with their
+  time spans (camera time shown as written, in the studio's locale), the gap (15 min–4 h), editable names,
+  *Split into N sets* / *Keep as one set*. **Lane C's uploader** changed by 20 lines in `GalleryUploader.tsx`:
+  it remembers a drop of loose photos into a set with `photoCount` 0 and shows the suggestion when the run
+  ends with photos done; `upload.test.tsx` gained the three cases (offered / not for a set with photos / not
+  for folders), with the suggestion mocked.
+- Tests: `splitByGaps` (13), the split route on D1 (11: moved by range, untimed stay, counts and the cache
+  key, stale count, stale last time, the set cap, the parser's refusals, a foreign set, capture-times), the
+  suggestion (5), the uploader (3).
 
 ## Review log
 

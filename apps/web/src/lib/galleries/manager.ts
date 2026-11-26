@@ -7,15 +7,16 @@ import { getPlatform } from '@repo/platform/current';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement } from '@/lib/db/queries/galleries';
-import { deleteSetStatement, insertSetStatement, recountSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
-import { bulkDeleteStatement, bulkHideStatement, bulkMoveStatement, getPhotos, listSetPhotos, type PhotoRow } from '@/lib/db/queries/photos';
+import { deleteSetStatement, insertSetStatement, insertSplitSetStatement, recountSetsStatement, requireSplitSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
+import { bulkDeleteStatement, bulkHideStatement, bulkMoveStatement, getPhotos, listSetPhotos, moveTakenRangeStatement, type PhotoRow } from '@/lib/db/queries/photos';
 import { nudgeRelay } from '@/lib/jobs/enqueue';
 
 import { requireGallery } from './galleries';
 import { thumbKey } from './keys';
 import { photoChangeGuard, type PhotoChange } from './photoDependents';
 import { mediaPurgeJobStatement } from './purge';
-import { encodeCursor } from './sortKey';
+import type { SplitInput } from './parseManagerInput';
+import { encodeCursor, NO_TAKEN } from './sortKey';
 
 /**
  * The gallery manager's writes and reads (plan p05 T5.6): sets, the photo pages, bulk actions and the
@@ -153,4 +154,45 @@ export async function setCover(galleryId: string, photoId: string, opts?: Option
     opts,
   );
   if ((result?.changes ?? 0) === 0) throw refused('INVALID_COVER', 400, 'Choose a visible photo of this gallery as the cover.');
+}
+
+/** A refused split: a move into a set that was not created, or the all-or-nothing check. */
+const isSplitRefusal = (error: unknown) => error instanceof Error && /FOREIGN KEY constraint failed|NOT NULL constraint failed: photo_sets/.test(error.message);
+
+/**
+ * Auto-split a set by capture time (plan p05 T5.11, Open question 14e), in ONE batch: a guarded insert per
+ * new set (the source set must still hold what the client grouped), then a range move per group
+ * (`from <= taken_key < next from`, the last up to `~`: photos without a capture time stay), the
+ * recount of the touched sets, the cache bump and the audit row. A changed source set (or the 50-set
+ * cap) skips the inserts, and `requireSplitSetsStatement` then fails the batch, so D1 undoes all of it:
+ * a split never half-happens. 409 `SPLIT_STALE` or `TOO_MANY_SETS` then.
+ */
+export async function splitSet(galleryId: string, input: SplitInput, opts?: Options): Promise<{ id: string; name: string }[]> {
+  const gallery = await requireGallery(galleryId, opts);
+  if (!gallery.sets.some((s) => s.id === input.sourceSetId)) throw refused('NOT_FOUND', 404, 'This set does not exist.');
+  const now = new Date().toISOString();
+  const sets = input.groups.map((g) => ({ id: crypto.randomUUID(), name: g.name, from: g.from }));
+  const guard = { sourceSetId: input.sourceSetId, expectCount: input.expect.count, expectMaxTakenKey: input.expect.maxTakenKey };
+  const statements: Statement[] = [
+    ...sets.map((s) => insertSplitSetStatement({ id: s.id, galleryId, name: s.name, now, ...guard })),
+    requireSplitSetsStatement(sets.map((s) => s.id)),
+    ...sets.map((s, i) => moveTakenRangeStatement({ galleryId, sourceSetId: input.sourceSetId, toSetId: s.id, from: s.from, before: sets[i + 1]?.from ?? NO_TAKEN, batchNow: now })),
+    recountSetsStatement({ galleryId, setIds: [input.sourceSetId, ...sets.map((s) => s.id)] }),
+    bumpContentStatement({ id: galleryId, now, when: photosChangedAt(galleryId, now) }),
+    conditionalAuditStatement(
+      { action: 'update', entity: 'galleries', entityId: galleryId, summary: 'Split a set by capture time', details: { sets: sets.length } },
+      'EXISTS (SELECT 1 FROM photo_sets WHERE id = ?)',
+      [sets[0]!.id],
+    ),
+  ];
+  try {
+    await batch(statements, opts);
+  } catch (error) {
+    if (!isSplitRefusal(error)) throw error;
+    // Nothing was written (D1 undid the batch): say why.
+    const after = await requireGallery(galleryId, opts);
+    if (after.sets.length + sets.length > 50) throw refused('TOO_MANY_SETS', 409, 'A gallery can have up to 50 sets: this split would pass it.');
+    throw refused('SPLIT_STALE', 409, 'The set changed while you were choosing. Look at the photos again before splitting.');
+  }
+  return sets.map(({ id, name }) => ({ id, name }));
 }

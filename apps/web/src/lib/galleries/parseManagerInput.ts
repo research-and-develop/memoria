@@ -2,6 +2,7 @@ import { isUuid } from '@repo/core/validation';
 
 import type { BulkAction } from './manager';
 import { cleanText } from './parseGalleryInput';
+import { SPLIT_MAX_GROUPS, TAKEN_AT_RE } from './splitByGaps';
 import { MAX_BULK_PHOTOS } from '@/lib/db/queries/photos/types';
 
 /** The manager's request bodies (plan p05 T5.6). Pure. */
@@ -44,4 +45,35 @@ export function parseBulk(body: unknown): Parsed<{ ids: string[]; bulk: BulkActi
 export function parsePhotoId(body: unknown): Parsed<string> {
   const id = record(body).photoId;
   return typeof id === 'string' && isUuid(id) ? { ok: true, value: id } : { ok: false, field: 'photoId', message: 'Choose a photo.' };
+}
+
+/** An auto-split (plan p05 T5.11, Open question 14e): the source set, what it held when grouped, and the new sets. */
+export type SplitInput = {
+  sourceSetId: string;
+  /** The source set's photos and highest `taken_key` when the client grouped them (the split's guard). */
+  expect: { count: number; maxTakenKey: string };
+  /** The groups after the first, which stays in the source set: a name and its first capture time. */
+  groups: { name: string; from: string }[];
+};
+
+export function parseSplit(body: unknown): Parsed<SplitInput> {
+  const input = record(body);
+  if (typeof input.sourceSetId !== 'string' || !isUuid(input.sourceSetId)) return { ok: false, field: 'sourceSetId', message: 'Choose the set to split.' };
+  const expect = record(input.expect);
+  const count = expect.count;
+  const maxTakenKey = expect.maxTakenKey;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100_000) return { ok: false, field: 'expect', message: 'The set to split is missing its photo count.' };
+  if (typeof maxTakenKey !== 'string' || !(maxTakenKey === '~' || TAKEN_AT_RE.test(maxTakenKey))) return { ok: false, field: 'expect', message: 'The set to split is missing its last capture time.' };
+  const raw = Array.isArray(input.groups) ? input.groups : [];
+  if (raw.length < 1 || raw.length > SPLIT_MAX_GROUPS - 1) return { ok: false, field: 'groups', message: `Split into 2–${SPLIT_MAX_GROUPS} sets.` };
+  const groups: SplitInput['groups'] = [];
+  for (const g of raw) {
+    const name = cleanText(typeof record(g).name === 'string' ? (record(g).name as string) : '');
+    const from = record(g).from;
+    if (!name || [...name].length > SET_NAME_MAX) return { ok: false, field: 'groups', message: `Name every new set (up to ${SET_NAME_MAX} characters).` };
+    if (typeof from !== 'string' || !TAKEN_AT_RE.test(from)) return { ok: false, field: 'groups', message: 'A group has no capture time.' };
+    if (groups.length > 0 && from <= groups[groups.length - 1]!.from) return { ok: false, field: 'groups', message: 'The groups must be in capture-time order.' };
+    groups.push({ name, from });
+  }
+  return { ok: true, value: { sourceSetId: input.sourceSetId, expect: { count, maxTakenKey }, groups } };
 }
