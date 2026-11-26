@@ -1,4 +1,4 @@
-import { dateTimeLabel } from '@/lib/dates';
+import { dateTimeWithZone } from '@/lib/dates';
 
 import { renderLayout } from '../layout';
 import type { EmailContext, EmailTemplate, RenderedEmail } from '../types';
@@ -31,10 +31,11 @@ function notice(
   return { subject: `${subject} · ${ctx.studioName}`, ...renderLayout(ctx, { heading, paragraphs, ...(action ? { action } : {}) }) };
 }
 
-const when = (at: string) => `${dateTimeLabel(at)} (UTC)`;
+/** The moment in the studio's zone, named: `9 Nov 2026, 16:05 (Europe/Sofia)`. */
+const when = (at: string, ctx: EmailContext) => dateTimeWithZone(at, ctx.zone);
 
-/** A template whose parameters are only `{ at }`. */
-function atOnly(id: string, label: string, subject: string, heading: string, line: (at: string) => string, opts: { notYou?: boolean } = {}): EmailTemplate<At> {
+/** A template whose parameters are only `{ at }`; `line` gets the moment as text (`when`). */
+function atOnly(id: string, label: string, subject: string, heading: string, line: (time: string) => string, opts: { notYou?: boolean } = {}): EmailTemplate<At> {
   return {
     id,
     label,
@@ -42,7 +43,7 @@ function atOnly(id: string, label: string, subject: string, heading: string, lin
       const p = record(params);
       return p && isIso(p.at) ? { at: p.at } : null;
     },
-    render: ({ at }, ctx) => notice(ctx, subject, heading, [line(at)], opts),
+    render: ({ at }, ctx) => notice(ctx, subject, heading, [line(when(at, ctx))], opts),
   };
 }
 
@@ -65,7 +66,7 @@ export const signInNotice: EmailTemplate<At & { method: SignInMethod; device: st
   },
   render({ at, method, device, country }, ctx) {
     const where = country ? ` from ${country}` : '';
-    return notice(ctx, 'New sign-in', 'Someone signed in to your studio', [`${when(at)}: a sign-in on ${device}${where}, with ${METHODS[method]}.`]);
+    return notice(ctx, 'New sign-in', 'Someone signed in to your studio', [`${when(at, ctx)}: a sign-in on ${device}${where}, with ${METHODS[method]}.`]);
   },
 };
 
@@ -76,7 +77,7 @@ const appLabel = (id: string, label: string, subject: string, heading: string, v
     const p = record(params);
     return p && isIso(p.at) && isLabel(p.label) ? { at: p.at, label: p.label } : null;
   },
-  render: ({ at, label: app }, ctx) => notice(ctx, subject, heading, [`${when(at)}: the authenticator app “${app}” was ${verb}.`]),
+  render: ({ at, label: app }, ctx) => notice(ctx, subject, heading, [`${when(at, ctx)}: the authenticator app “${app}” was ${verb}.`]),
 });
 
 export const authenticatorAddedNotice = appLabel('security.authenticator-added', 'Security: authenticator added', 'Authenticator added', 'An authenticator app was added', 'added to your sign-in');
@@ -87,7 +88,7 @@ export const recoveryCodesRegeneratedNotice = atOnly(
   'Security: new recovery codes',
   'New recovery codes',
   'New recovery codes were made',
-  (at) => `${when(at)}: new recovery codes were made for your sign-in. The old ones no longer work.`,
+  (time) => `${time}: new recovery codes were made for your sign-in. The old ones no longer work.`,
 );
 
 export const recoveryCodeUsedNotice = atOnly(
@@ -95,7 +96,7 @@ export const recoveryCodeUsedNotice = atOnly(
   'Security: recovery code used',
   'Recovery code used',
   'A recovery code was used',
-  (at) => `${when(at)}: a recovery code was used to confirm a change in Settings. Each code works once.`,
+  (time) => `${time}: a recovery code was used to confirm a change in Settings. Each code works once.`,
 );
 
 export const emailChangedNotice: EmailTemplate<At & { role: 'old' | 'new' }> = {
@@ -107,8 +108,8 @@ export const emailChangedNotice: EmailTemplate<At & { role: 'old' | 'new' }> = {
   },
   render({ at, role }, ctx) {
     return role === 'old'
-      ? notice(ctx, 'Sign-in email changed', 'Your sign-in email was changed', [`${when(at)}: the sign-in email of your studio was changed from this address to another one. Security emails now go there.`])
-      : notice(ctx, 'Sign-in email changed', 'This is now your sign-in email', [`${when(at)}: this address became the sign-in email of your studio. Security emails will come here.`]);
+      ? notice(ctx, 'Sign-in email changed', 'Your sign-in email was changed', [`${when(at, ctx)}: the sign-in email of your studio was changed from this address to another one. Security emails now go there.`])
+      : notice(ctx, 'Sign-in email changed', 'This is now your sign-in email', [`${when(at, ctx)}: this address became the sign-in email of your studio. Security emails will come here.`]);
   },
 };
 
@@ -117,7 +118,7 @@ export const passwordChangedNotice = atOnly(
   'Security: password changed',
   'Password changed',
   'Your password was changed',
-  (at) => `${when(at)}: the password of your studio was changed and every other device was signed out.`,
+  (time) => `${time}: the password of your studio was changed and every other device was signed out.`,
 );
 
 export const mailSettingsChangedNotice: EmailTemplate<At & { provider: string; fromDomain: string }> = {
@@ -130,7 +131,7 @@ export const mailSettingsChangedNotice: EmailTemplate<At & { provider: string; f
   },
   render({ at, provider, fromDomain }, ctx) {
     return notice(ctx, 'Email settings changed', 'How your studio sends email changed', [
-      `${when(at)}: emails are now sent through ${provider}, from an address at ${fromDomain}.`,
+      `${when(at, ctx)}: emails are now sent through ${provider}, from an address at ${fromDomain}.`,
       'This message went out through the previous settings.',
     ]);
   },
@@ -141,7 +142,7 @@ export const noticesOffNotice = atOnly(
   'Security: notices turned off',
   'Security emails turned off',
   'Security emails were turned off',
-  (at) => `${when(at)}: security emails were turned off in Settings → Emails. This is the last one until they are turned on again.`,
+  (time) => `${time}: security emails were turned off in Settings → Emails. This is the last one until they are turned on again.`,
 );
 
 export const lockedNotice = atOnly(
@@ -149,7 +150,7 @@ export const lockedNotice = atOnly(
   'Security: sign-in locked',
   'Sign-in locked',
   'Sign-in is locked until midnight UTC',
-  (at) => `${when(at)}: too many wrong codes were entered today, so sign-in is locked until midnight UTC.`,
+  (time) => `${time}: too many wrong codes were entered today, so sign-in is locked until midnight UTC.`,
 );
 
 /** A gallery title (≤ 120 characters, Phase 5's CHECK), no control or bidi character. */
@@ -173,7 +174,7 @@ export const galleryGateNotice: EmailTemplate<At & { gallery: string }> = {
       'Many wrong gallery passwords',
       'Someone is guessing a gallery password',
       [
-        `${when(at)}: the gallery “${gallery}” has had many wrong passwords today. Your clients can still open it with the right one.`,
+        `${when(at, ctx)}: the gallery “${gallery}” has had many wrong passwords today. Your clients can still open it with the right one.`,
         'If you did not expect this, give the gallery a new password in Galleries and send it to your clients: every device that opened the gallery will need it.',
       ],
       { notYou: false, action: { label: 'Open Galleries', path: '/admin/galleries' } },

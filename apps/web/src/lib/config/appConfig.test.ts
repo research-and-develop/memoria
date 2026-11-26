@@ -30,12 +30,12 @@ const SECRETS = {
 describe('getAppConfig', () => {
   it('hands the client the public values', async () => {
     useTestPlatform({ db: testDb.db, env: { APP_NAME: ' Studio ', TURNSTILE_SITE_KEY: 'site-key' } });
-    expect(await getAppConfig()).toEqual({ appName: 'Studio', turnstileSiteKey: 'site-key' });
+    expect(await getAppConfig()).toEqual({ appName: 'Studio', turnstileSiteKey: 'site-key', dateZone: { locale: 'en-GB', timeZone: 'UTC' } });
   });
 
   it('defaults the name and leaves the site key empty', async () => {
     useTestPlatform({ db: testDb.db });
-    expect(await getAppConfig()).toEqual({ appName: 'Memoria', turnstileSiteKey: '' });
+    expect(await getAppConfig()).toEqual({ appName: 'Memoria', turnstileSiteKey: '', dateZone: { locale: 'en-GB', timeZone: 'UTC' } });
   });
 
   it('takes the studio name from Settings → Studio', async () => {

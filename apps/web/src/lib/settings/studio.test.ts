@@ -23,30 +23,33 @@ afterAll(() => testDb.dispose());
 
 const saveStudio = (value: string) => run(statement("INSERT INTO site_settings (key, value) VALUES ('studio', ?)", [value]), { db: testDb.db });
 
+/** A studio row saved before T4.11 (or none) reads dates as en-GB in UTC. */
+const ZONE = { locale: 'en-GB', timeZone: 'UTC' };
+
 describe('readStudio', () => {
   it('defaults to Memoria and the request origin', async () => {
     useTestPlatform({ db: testDb.db });
-    expect(await readStudio()).toEqual({ name: 'Memoria', siteUrl: null });
+    expect(await readStudio()).toEqual({ name: 'Memoria', siteUrl: null, ...ZONE });
   });
 
   it('uses APP_NAME and SITE_URL while there is no row', async () => {
     useTestPlatform({ db: testDb.db, env: { APP_NAME: 'North Light', SITE_URL: 'https://photos.example.com/' } });
-    expect(await readStudio()).toEqual({ name: 'North Light', siteUrl: 'https://photos.example.com' });
+    expect(await readStudio()).toEqual({ name: 'North Light', siteUrl: 'https://photos.example.com', ...ZONE });
   });
 
   it('prefers the row; a stored empty address falls back to SITE_URL', async () => {
     useTestPlatform({ db: testDb.db, env: { APP_NAME: 'Env', SITE_URL: 'https://env.example.com' } });
     await saveStudio(JSON.stringify({ name: 'Saved', siteUrl: 'https://saved.example.com' }));
-    expect(await readStudio()).toEqual({ name: 'Saved', siteUrl: 'https://saved.example.com' });
+    expect(await readStudio()).toEqual({ name: 'Saved', siteUrl: 'https://saved.example.com', ...ZONE });
     await run(statement("UPDATE site_settings SET value = ? WHERE key = 'studio'", [JSON.stringify({ name: 'Saved', siteUrl: null })]), { db: testDb.db });
-    expect(await readStudio()).toEqual({ name: 'Saved', siteUrl: 'https://env.example.com' });
+    expect(await readStudio()).toEqual({ name: 'Saved', siteUrl: 'https://env.example.com', ...ZONE });
   });
 
   it('ignores and logs an invalid row', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     useTestPlatform({ db: testDb.db, env: { APP_NAME: 'Env' } });
     await saveStudio(JSON.stringify({ name: '', siteUrl: null }));
-    expect(await readStudio()).toEqual({ name: 'Env', siteUrl: null });
+    expect(await readStudio()).toEqual({ name: 'Env', siteUrl: null, ...ZONE });
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: 'studio_settings_invalid' }));
   });
 
@@ -54,7 +57,7 @@ describe('readStudio', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
     const broken = { first: () => Promise.reject(new Error('D1 down')) } as unknown as Db;
     useTestPlatform({ db: broken, env: { APP_NAME: 'Env' } });
-    expect(await readStudio()).toEqual({ name: 'Env', siteUrl: null });
+    expect(await readStudio()).toEqual({ name: 'Env', siteUrl: null, ...ZONE });
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: 'studio_settings_unavailable' }));
   });
 });
@@ -114,9 +117,24 @@ describe('parseSiteUrl', () => {
 });
 
 describe('parseStudioInput', () => {
+  it.each([
+    ['a known locale and time zone', { locale: 'bg-BG', timeZone: 'Europe/Sofia' }, { ok: true }],
+    ['an unknown locale (typed)', { locale: 'xx-XX' }, { ok: false, field: 'locale' }],
+    ['an unknown time zone (typed)', { timeZone: 'Mars/Olympus' }, { ok: false, field: 'timeZone' }],
+  ] as const)('locale and time zone: %s', (_label, extra, expected) => {
+    expect(parseStudioInput({ name: 'A', siteUrl: null, ...extra }, { isDevelopment: false })).toMatchObject(expected);
+  });
+
+  it('a stored row with a locale or zone no longer known reads them as the default, keeping the rest', () => {
+    expect(parseStudioInput({ name: 'A', siteUrl: null, locale: 'xx-XX', timeZone: 'Mars/Olympus' }, { isDevelopment: false, stored: true })).toEqual({
+      ok: true,
+      value: { name: 'A', siteUrl: null, ...ZONE },
+    });
+  });
+
   it('names the failing field', () => {
     expect(parseStudioInput({ name: '', siteUrl: '' }, { isDevelopment: false })).toMatchObject({ ok: false, field: 'name' });
     expect(parseStudioInput({ name: 'A', siteUrl: 'http://x.com' }, { isDevelopment: false })).toMatchObject({ ok: false, field: 'siteUrl' });
-    expect(parseStudioInput({ name: 'A', siteUrl: 'x.com' }, { isDevelopment: false })).toEqual({ ok: true, value: { name: 'A', siteUrl: 'https://x.com' } });
+    expect(parseStudioInput({ name: 'A', siteUrl: 'x.com' }, { isDevelopment: false })).toEqual({ ok: true, value: { name: 'A', siteUrl: 'https://x.com', ...ZONE } });
   });
 });

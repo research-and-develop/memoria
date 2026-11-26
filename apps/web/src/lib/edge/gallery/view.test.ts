@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicGalleryRow } from '../../db/queries/galleries/public';
 import { PUBLIC_PHOTO_PAGE, type PublicPhotoRow } from '../../db/queries/photos/public';
 import { decodeCursor } from '../../galleries/sortKey';
-import { GALLERY_LOCALE, GALLERY_TIME_ZONE, galleryGateView, galleryPageView, viewPage, viewSets, viewStudio } from './view';
+import { galleryGateView, galleryPageView, viewPage, viewSets, viewStudio } from './view';
 
 const ID = '9a11e700-0000-4000-8000-000000000001';
 const SET = '5e700000-0000-4000-8000-000000000001';
@@ -71,7 +71,7 @@ describe('galleryPageView', () => {
         sort: 'taken',
         protect: true,
       },
-      studio: { name: 'North Light', website: 'https://north.example', locale: GALLERY_LOCALE, timeZone: GALLERY_TIME_ZONE },
+      studio: { name: 'North Light', website: 'https://north.example', locale: 'en-GB', timeZone: 'UTC' },
       media: 'https://media.example.test',
       sets: [{ id: SET, name: 'Ceremony', count: 2 }],
       page: { setId: SET, photos: [['p1', 1600, 1067, COLOR, 'abcd2345', 'webp'], ['p2', 1600, 1067, COLOR, 'abcd2345', 'webp']], next: null },
@@ -120,7 +120,7 @@ describe('galleryGateView', () => {
       v: 1,
       kind: 'gate',
       gallery: { slug: 'maria-jonas-k7x2qpm4rt', title: 'Maria & Jonas', theme: 'dark', accent: 'pine', font: 'modern' },
-      studio: { name: 'Memoria', website: null, locale: GALLERY_LOCALE, timeZone: GALLERY_TIME_ZONE },
+      studio: { name: 'Memoria', website: null, locale: 'en-GB', timeZone: 'UTC' },
       turnstileSiteKey: 'site',
     });
     expect(deepKeys(view)).not.toEqual(expect.arrayContaining(['cover']));
@@ -151,6 +151,10 @@ describe('viewStudio', () => {
     ['no row', null, { name: 'Memoria', website: null }],
     ['an invalid row', { name: '' }, { name: 'Memoria', website: null }],
     ['no website', { name: 'North Light', siteUrl: null }, { name: 'North Light', website: null }],
+    ['no row: en-GB in UTC', null, { locale: 'en-GB', timeZone: 'UTC' }],
+    ['a row saved before T4.11: en-GB in UTC', { name: 'North Light', siteUrl: null }, { locale: 'en-GB', timeZone: 'UTC' }],
+    ['the studio locale and time zone (T4.11)', { name: 'N', siteUrl: null, locale: 'bg-BG', timeZone: 'Europe/Sofia' }, { name: 'N', locale: 'bg-BG', timeZone: 'Europe/Sofia' }],
+    ['a locale or zone no longer known reads as the default, the rest stays', { name: 'N', siteUrl: null, locale: 'xx-XX', timeZone: 'Mars/Olympus' }, { name: 'N', locale: 'en-GB', timeZone: 'UTC' }],
   ])('%s', (_label, value, expected) => {
     expect(viewStudio(value, 'Memoria')).toMatchObject(expected);
   });

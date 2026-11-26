@@ -142,6 +142,7 @@ studio time zone and locale replacing the constants in `lib/dates.ts`.
 | D4.13 | **The image-delivery default offers `protected` only once Phase 6 M2 builds it**: until then the parser refuses it and any screen shows it as *Soon*. | No setting may promise behaviour that does not exist. |
 | D4.14 | **Reading the watermark image back**: `watermarkImageUrl(key, config)` (`lib/settings/watermark.ts`, server-only) = `publicUrl(key)` in production, the dev read route URL (`readUrl` in `dev` mode) in development, else null. **No presigned GET** (AGENTS.md → Media). `GET /api/admin/settings/watermark` returns the settings and `imageUrl`; Phase 5's `GET /api/admin/galleries/[id]` calls the same helper for the gallery's **snapshot** key, so a gallery keeps its own watermark after the studio's changes. Without `MEDIA_PUBLIC_BASE_URL` in production an image watermark cannot be chosen (the card says "needs the public media domain"; a text watermark works), consistent with Phase 5 D5.15. | Minting is the gate (AGENTS.md); without it neither the preview nor the pipeline can load the image. |
 | D4.15 | **The CSP learns the media origins here.** `next.config.mjs` reads `MEDIA_PUBLIC_BASE_URL` and `MEDIA_S3_ENDPOINT` from `apps/web/wrangler.jsonc` `vars` at build time (JSONC parsed with `typescript`'s `parseConfigFileTextToJson`, as guard `wrangler-config` does). `headers.mjs` takes a profile: **`securityHeaders({ dev, profile: 'studio' \| 'gallery', media })`** and `contentSecurityPolicy({ dev, profile, media })`, `media = { publicBaseUrl, s3Endpoint }`. **studio** (applied by `next.config.mjs`): today's policy plus the media domain in `img-src` and `connect-src` and the S3 endpoint in `connect-src`. **gallery** (Phase 6's `worker.ts` responses; D6.13 cites it by this name): the studio policy **minus** the Cloudflare beacon and the S3 endpoint, **keeping** Turnstile in `script-src` and `frame-src` (the password gate) and `'unsafe-inline'` scripts (Next's inlined RSC payload; a static shell cannot carry a nonce); `img-src` gains the media domain. `headers.test.ts` gains rows for both; guard `wrangler-config` checks both vars are origins (scheme + host, no path) or empty. Phase 5 adds no origin (both buckets share the S3 endpoint). **The values are baked at `next build`**: changing either var needs a rebuild and deploy (deployment.md → Media, Phase 5's owner checklist). | The watermark is the first presigned PUT and the first public-domain image the browser loads: without this, production blocks both (development works only because the dev routes are same-origin). Client pages never need the upload endpoint or the beacon. |
+| D4.16 | **Dates in the studio's locale and time zone** (T4.11; Open question 8, answered by lane A 2026-11-26). The `studio` row gains `locale` (a curated `DATE_LOCALES` list: month and day names and their order only; the UI's words stay English) and `timeZone` (IANA, default `UTC`), edited in Settings → Studio without a code. **`@repo/core/dates` is the only module that builds a date formatter** (`Intl.DateTimeFormat` / `RelativeTimeFormat`, cached per locale, zone and style on `globalThis`; guard `no-host-locale-date`): named styles (`date`, `dateLong`, `dateTime`, `dayTime`, `time`) instead of date-fns patterns; a calendar date (`YYYY-MM-DD`) never shifts. The server (`lib/dates.ts`, emails through `EmailContext.zone`), the admin (`AppProvider` → `DateZoneProvider`) and the gallery (`view.studio` → `DateZoneProvider`) all read the studio's zone. A workerd test proves the Workers' ICU data has the month names and zones. | One date reads the same for the photographer, a client and an email, wherever each is; the Workers' 10 ms budget is not spent rebuilding formatters. |
 
 ## Design
 
@@ -452,7 +453,7 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
 - [ ] Verification 1–3 (4 once the bucket and the public domain exist) — 1 done; 2 and 3 done except the owner's look and /admin/design at 360 px (see Review log → Built)
 - [ ] M2 (after the first usable version):
   - [x] T4.4 Branding and Galleries screens, their write routes and nav entries
-  - [ ] T4.11 Time zone and locale
+  - [x] T4.11 Time zone and locale (D4.16)
   - [ ] T4.8 Logo
   - [ ] T4.9 Presets (a migration: ask lane A first; `0008`, assigned by lane A)
   - [ ] T4.10 Client email text and `senderName` (touches `gallery.ready`: ask lane A first)
@@ -511,6 +512,37 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
     the kept watermark choice), the two screens (the PATCH body, the preview's attributes, the Cyrillic
     marks, the lightened note, a field error on its card, the empty-size refusal, the disabled toggle).
   - Not yet seen in a browser (360 / 1440 px): with T4.11 and T4.8, one dev-server look for the three.
+- **Built (M2, T4.11, 2026-11-26, lane B):** as decided (D4.16), with these choices:
+  - **`packages/core/dates.ts`** (import-free: the browser, the app Worker, `worker.ts` and the relay share
+    it): `formatDateIn`, `formatFromNow` (`Intl.RelativeTimeFormat`, `numeric: 'auto'`: "yesterday"),
+    `calendarDateIn`, `isTimeZone`, `isDateLocale`, `deviceTimeZone` (the one place a host's zone is read on
+    purpose: a suggestion), `timeZoneOptions` (`UTC` first). A calendar date is formatted as that day in
+    UTC, and `2026-02-30` or month 13 is not a date.
+  - **Guard `no-host-locale-date`** gains a rule with a matcher self-test: outside tests only
+    `packages/core/dates.ts` builds a date formatter.
+  - **The workerd test** (`packages/platform-cloudflare/workerdIntl.test.ts`) bundles the real module
+    with esbuild and runs it in Miniflare (5's module manifest): Bulgarian, German and Greek month names,
+    Sofia and Berlin times, relative time, the twelve locales supported. It sits with the Cloudflare
+    adapters (platform-boundary's spirit).
+  - **`@repo/ui/date`**: `DateZoneProvider` / `useDateZone`; `formatDate(value, { style, fromNow,
+    fallback, zone })` and `<DateText style=…>`; the five call sites moved from patterns to styles
+    (`d MMM yyyy` → `date`, `d MMM yyyy, HH:mm` → `dateTime`, `d MMM, HH:mm` → `dayTime`, the gallery
+    list's default `dd.MM.yyyy` → `date`, the cover's `d MMMM yyyy` → `dateLong`).
+  - **Studio**: `parseStudioInput` takes `locale` and `timeZone` (missing → the default; typed unknown →
+    400 on its field; a stored unknown → the default, the rest of the row kept); the route saves and audits
+    them without a code. The form: *Date format* (a select with an example in the chosen zone), *Time
+    zone* (the runtime's list, read after mount so server and client markup agree) and a *Use … (this
+    device)* button when the device's zone differs.
+  - **Emails**: `EmailContext.zone`; the security notices and the test email show the moment in the
+    studio's zone and name it (`9 Nov 2026, 16:05 (Europe/Sofia)`) instead of "(UTC)".
+  - **The gallery**: `viewStudio` reads the studio row's locale and zone (fresh per view, never in the
+    photo cache); `GalleryApp` provides them, so the cover's date reads "14 септември 2026" for `bg-BG`.
+  - Bulgarian's short style is numeric (`9.11.2026 г., 16:05`): ICU's convention, kept.
+  - `date-fns` is no longer imported; the dependency stays in `package.json` until lane A agrees to drop
+    it (a lockfile change).
+  - Tests: the core module (38: zones, styles, calendar dates, invalid dates, relative time, the cache),
+    the workerd run, `lib/dates`, the studio parser, reader and route rows, the view's zone rows, the
+    Studio form, `DateText` with and without a provider, the gallery's Bulgarian date.
 
 ## Open questions
 
@@ -545,7 +577,7 @@ recommendation):
       (`WHERE key IN (…)`: one more row read per view). **Recommended.**
    d. *Size*: the gallery header shows it at 32 px high (40 px from `sm`), at most 160 px wide, with the
       studio name as `alt`; the cover keeps the title. Emails: at most 160 × 48 px.
-8. **T4.11, time zone and locale**, which the plan leaves open:
+8. **Answered (lane A, 2026-11-26): as recommended, now D4.16**; formatters cached per (locale, time zone, style) and a workerd test of the ICU data (lane A's notes). **T4.11, time zone and locale**, which the plan leaves open:
    a. *What locale changes*: **dates only** (month and day names, order); every UI string stays in the
       product's language (AGENTS.md). With `bg-BG` a gallery reads "14 септември 2026" in an English page.
       One locale for the admin and the galleries. **Recommended** (a per-gallery language is a later

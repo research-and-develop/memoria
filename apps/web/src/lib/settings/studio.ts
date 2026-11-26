@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { DEFAULT_LOCALE, DEFAULT_TIME_ZONE } from '@repo/core/dates';
 import { batch, type Options } from '@repo/db/client';
 import { logger } from '@repo/logger';
 import { getPlatform } from '@repo/platform/current';
@@ -34,7 +35,7 @@ export async function readStudio(opts?: Options): Promise<Studio> {
     return fallback;
   }
   if (value === undefined) return fallback;
-  const parsed = parseStudioInput(value, { isDevelopment: config.isDevelopment });
+  const parsed = parseStudioInput(value, { isDevelopment: config.isDevelopment, stored: true });
   if (!parsed.ok) {
     logger.warn({ event: 'studio_settings_invalid', field: parsed.field });
     return fallback;
@@ -45,12 +46,12 @@ export async function readStudio(opts?: Options): Promise<Studio> {
 /** APP_NAME / SITE_URL: what an empty studio setting falls back to (D2b.2). */
 export function studioDefaults(): Studio {
   const { bootstrap } = getPlatform().config();
-  return { name: bootstrap.appName, siteUrl: bootstrap.siteUrl };
+  return { name: bootstrap.appName, siteUrl: bootstrap.siteUrl, locale: DEFAULT_LOCALE, timeZone: DEFAULT_TIME_ZONE };
 }
 
 /** A saved value as it takes effect: an empty address means SITE_URL. */
 export function withDefaults(saved: Studio, defaults: Studio = studioDefaults()): Studio {
-  return { name: saved.name, siteUrl: saved.siteUrl ?? defaults.siteUrl };
+  return { ...saved, siteUrl: saved.siteUrl ?? defaults.siteUrl };
 }
 
 /**

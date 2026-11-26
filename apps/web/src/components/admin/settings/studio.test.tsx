@@ -7,6 +7,8 @@ import { StudioSection, type StudioFormProps } from './StudioSection';
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/admin/settings/studio' }));
+// This device's zone is the host's: pin it, so the suggestion is the same on every machine.
+vi.mock('@repo/core/dates', async (importOriginal) => ({ ...(await importOriginal<typeof import('@repo/core/dates')>()), deviceTimeZone: () => 'Europe/Sofia' }));
 
 type Reply = { status: number; body: unknown };
 let replies: Reply[];
@@ -26,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const PROPS: StudioFormProps = { studio: { name: 'Memoria', siteUrl: null }, defaultSiteUrl: null, isDevelopment: false };
+const PROPS: StudioFormProps = { studio: { name: 'Memoria', siteUrl: null, locale: 'en-GB', timeZone: 'UTC' }, defaultSiteUrl: null, isDevelopment: false };
 const renderForm = (props: Partial<StudioFormProps> = {}) =>
   render(
     <SecondFactorProvider>
@@ -50,7 +52,7 @@ describe('Settings → Studio', () => {
   });
 
   it('empty with SITE_URL set: names the address in use', () => {
-    renderForm({ defaultSiteUrl: 'https://env.example.com', studio: { name: 'Memoria', siteUrl: 'https://env.example.com' } });
+    renderForm({ defaultSiteUrl: 'https://env.example.com', studio: { name: 'Memoria', siteUrl: 'https://env.example.com', locale: 'en-GB', timeZone: 'UTC' } });
     // The field starts with the address in use; the hint names the fallback.
     expect(address()).toHaveValue('https://env.example.com');
     expect(screen.getByText(/Leave it empty to use https:\/\/env\.example\.com/)).toBeInTheDocument();
@@ -82,7 +84,7 @@ describe('Settings → Studio', () => {
     await userEvent.type(within(screen.getByRole('dialog', { name: 'Confirm it is you' })).getByLabelText('Code from your authenticator app'), '123456');
     await waitFor(() => expect(screen.getByText('Saved.')).toBeInTheDocument());
     expect(calls()).toEqual(['PATCH /api/admin/settings/studio', 'POST /api/admin/second-factor', 'PATCH /api/admin/settings/studio']);
-    expect(bodyOf(2)).toEqual({ name: 'Memoria', siteUrl: 'https://photos.example.com' });
+    expect(bodyOf(2)).toEqual({ name: 'Memoria', siteUrl: 'https://photos.example.com', locale: 'en-GB', timeZone: 'UTC' });
     expect(address()).toHaveValue('https://photos.example.com');
     expect(router.refresh).toHaveBeenCalled();
   });
@@ -93,5 +95,20 @@ describe('Settings → Studio', () => {
     await save();
     expect(await screen.findByText('Keep the name shorter.')).toBeInTheDocument();
     expect(screen.getByLabelText('Studio name')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('the date format and time zone: an example in the choice, this device offered, both saved without a code', async () => {
+    const user = userEvent.setup();
+    replies.push({ status: 200, body: { data: { ...PROPS.studio, locale: 'bg-BG', timeZone: 'Europe/Sofia' } } });
+    renderForm();
+    await user.selectOptions(screen.getByLabelText('Date format'), 'bg-BG');
+    expect(await screen.findByText(/14 септември 2026/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveValue('UTC');
+    await user.click(screen.getByRole('button', { name: 'Use Europe/Sofia (this device)' }));
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Europe/Sofia');
+    expect(screen.queryByRole('button', { name: /this device/ })).toBeNull();
+    await save();
+    await waitFor(() => expect(calls()).toEqual(['PATCH /api/admin/settings/studio']));
+    expect(bodyOf(0)).toEqual({ name: 'Memoria', siteUrl: null, locale: 'bg-BG', timeZone: 'Europe/Sofia' });
   });
 });

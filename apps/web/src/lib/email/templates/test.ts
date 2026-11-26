@@ -1,4 +1,4 @@
-import { dateTimeLabel } from '@/lib/dates';
+import { dateTimeWithZone } from '@/lib/dates';
 
 import { renderLayout } from '../layout';
 import type { EmailTemplate } from '../types';
@@ -18,7 +18,7 @@ export const testTemplate: EmailTemplate<{ queuedAt: string }> = {
       ...renderLayout(ctx, {
         heading: 'Email works',
         paragraphs: [
-          `This test was sent from Settings → Emails on ${dateTimeLabel(queuedAt)} (UTC).`,
+          `This test was sent from Settings → Emails on ${dateTimeWithZone(queuedAt, ctx.zone)}.`,
           'Your clients will receive their emails the same way. There is no need to reply.',
         ],
       }),

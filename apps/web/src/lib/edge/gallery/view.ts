@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, DEFAULT_TIME_ZONE } from '@repo/core/dates';
 import { logger } from '@repo/logger';
 import { accentId } from '@repo/ui/theme/gallery';
 import { pairing } from '@repo/ui/theme/galleryFonts';
@@ -19,8 +20,6 @@ import { parseStudioInput } from '../../settings/parseStudioInput';
  */
 export const VIEW_VERSION = 1;
 /** Until Phase 4 M2's T4.11 adds them to Settings → Studio. */
-export const GALLERY_LOCALE = 'en-GB';
-export const GALLERY_TIME_ZONE = 'UTC';
 
 type Ext = 'webp' | 'jpg';
 /** `[id, w, h, color, rev, ext]`: ~80 bytes a photo. `w`/`h` = the display copy's size. */
@@ -70,14 +69,17 @@ export type GalleryView = GalleryPageView | GalleryGateView;
 const isExt = (v: unknown): v is Ext => v === 'webp' || v === 'jpg';
 const validMedia = (rev: string, ext: unknown): ext is Ext => REV_RE.test(rev) && isExt(ext);
 
-/** The studio row's name and website (Phase 2b's parser), else the env's `APP_NAME` and no website. */
+/**
+ * The studio row's name, website, locale and time zone (Phase 2b's parser; T4.11), else the env's
+ * `APP_NAME`, no website, en-GB and UTC. Read fresh on every view, never from the photo cache.
+ */
 export function viewStudio(value: unknown, appName: string): ViewStudio {
-  const parsed = value === null || value === undefined ? null : parseStudioInput(value, { isDevelopment: false });
+  const parsed = value === null || value === undefined ? null : parseStudioInput(value, { isDevelopment: false, stored: true });
   return {
     name: parsed?.ok ? parsed.value.name : appName,
     website: parsed?.ok && parsed.value.siteUrl?.startsWith('https://') ? parsed.value.siteUrl : null,
-    locale: GALLERY_LOCALE,
-    timeZone: GALLERY_TIME_ZONE,
+    locale: parsed?.ok ? parsed.value.locale : DEFAULT_LOCALE,
+    timeZone: parsed?.ok ? parsed.value.timeZone : DEFAULT_TIME_ZONE,
   };
 }
 

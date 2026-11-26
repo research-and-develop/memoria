@@ -35,7 +35,7 @@ describe('Turnstile', () => {
 describe('AdminTurnstile', () => {
   it("reads the AppProvider's site key", async () => {
     render(
-      <AppProvider config={{ appName: 'Studio', turnstileSiteKey: 'admin-key' }}>
+      <AppProvider config={{ appName: 'Studio', turnstileSiteKey: 'admin-key', dateZone: { locale: 'en-GB', timeZone: 'UTC' } }}>
         <AdminTurnstile action="login" onToken={() => {}} />
       </AppProvider>,
     );

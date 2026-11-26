@@ -16,9 +16,10 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Settings → Studio (plan p02b, D2b.9): the studio name and the website
- * address. A new website address needs a code (it goes into the links of
- * client emails, so a stolen session alone must not redirect them); a new
- * name does not. Answers the settings as they now take effect.
+ * address; the locale and time zone of dates (plan p04 T4.11). A new website
+ * address needs a code (it goes into the links of client emails, so a stolen
+ * session alone must not redirect them); the rest does not. Answers the
+ * settings as they now take effect.
  */
 export const PATCH = withErrorHandling(
   async (req: NextRequest) => {
@@ -30,7 +31,7 @@ export const PATCH = withErrorHandling(
 
     const before = await readStudio();
     const after = withDefaults(parsed.value);
-    const fields = (['name', 'siteUrl'] as const).filter((field) => before[field] !== after[field]);
+    const fields = (['name', 'siteUrl', 'locale', 'timeZone'] as const).filter((field) => before[field] !== after[field]);
     if (fields.includes('siteUrl')) {
       const confirm = requireRecentSecondFactor(admin.ctx);
       if (confirm) return confirm;

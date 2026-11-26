@@ -1,5 +1,6 @@
 'use client';
 
+import { DateZoneProvider } from '@repo/ui/date';
 import { Display, Text } from '@repo/ui/typography';
 
 import { GalleryPage } from './GalleryPage';
@@ -25,5 +26,8 @@ export function GalleryApp() {
       </main>
     );
   }
-  return view.kind === 'gate' ? <Gate view={view} /> : <GalleryPage view={view} />;
+  // The studio's locale and time zone (plan p04 T4.11): the gallery has no AppProvider.
+  return (
+    <DateZoneProvider zone={view.studio}>{view.kind === 'gate' ? <Gate view={view} /> : <GalleryPage view={view} />}</DateZoneProvider>
+  );
 }

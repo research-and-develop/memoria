@@ -1,11 +1,13 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+
+import { DATE_LOCALES, deviceTimeZone, formatDateIn, timeZoneOptions } from '@repo/core/dates';
 
 import { Button } from '@repo/ui/button';
 import { useApi } from '@repo/ui/hooks/useApi';
-import { FormField, Input } from '@repo/ui/input';
+import { FormField, Input, Select } from '@repo/ui/input';
 import { Mono, Text } from '@repo/ui/typography';
 
 import { FormNote } from '@/components/admin/login/StepHeading';
@@ -29,13 +31,26 @@ const LINK = 'inline-flex min-h-11 items-center font-sans text-body-sm font-semi
 /**
  * Settings → Studio (plan p02b, D2b.9): the studio name and the website
  * address. The address is shown as it will be saved, with a link to check
- * that it opens this site; changing it asks for a code first.
+ * that it opens this site; changing it asks for a code first. The date format
+ * and time zone (plan p04 T4.11) apply to the studio, the galleries and emails;
+ * this device's zone is offered as a suggestion, never applied by itself.
  */
 export function StudioSection({ studio, defaultSiteUrl, isDevelopment }: StudioFormProps) {
   const router = useRouter();
   const confirmThen = useConfirmThen();
   const [name, setName] = useState(studio.name);
   const [siteUrl, setSiteUrl] = useState(studio.siteUrl ?? '');
+  const [locale, setLocale] = useState(studio.locale);
+  const [timeZone, setTimeZone] = useState(studio.timeZone);
+  // The runtime's zones and this device's zone exist only in the browser: read after mount, so the
+  // server's markup and the first client render agree.
+  const [zones, setZones] = useState<string[]>([]);
+  const [deviceZone, setDeviceZone] = useState<string | null>(null);
+  useEffect(() => {
+    setZones(timeZoneOptions());
+    setDeviceZone(deviceTimeZone());
+  }, []);
+  const zoneChoices = zones.includes(timeZone) ? zones : [timeZone, ...zones];
   const [error, setError] = useState<FieldError>(null);
   const [done, setDone] = useState<string | null>(null);
   const { execute, loading } = useApi<Studio>('/api/admin/settings/studio', { method: 'PATCH' });
@@ -46,7 +61,7 @@ export function StudioSection({ studio, defaultSiteUrl, isDevelopment }: StudioF
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setDone(null);
-    const parsed = parseStudioInput({ name, siteUrl }, { isDevelopment });
+    const parsed = parseStudioInput({ name, siteUrl, locale, timeZone }, { isDevelopment });
     if (!parsed.ok) return setError({ field: parsed.field, message: parsed.message });
     setError(null);
     const result = await confirmThen(() => execute(parsed.value));
@@ -113,6 +128,40 @@ export function StudioSection({ studio, defaultSiteUrl, isDevelopment }: StudioF
             <a href={`${effective}/healthz`} target="_blank" rel="noopener noreferrer" className={LINK}>
               Check it opens<span className="sr-only"> (opens in a new tab)</span>
             </a>
+          </div>
+        ) : null}
+        <FormField label="Date format" hint="How dates read in your studio, your galleries and your emails. The words stay in English." error={error?.field === 'locale' ? error.message : null}>
+          {(ids) => (
+            <Select {...ids} value={locale} onChange={(e) => setLocale(e.target.value)}>
+              {DATE_LOCALES.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormField>
+        {zones.length > 0 ? (
+          <Text as="p" size="body-sm" tone="muted">
+            For example: {formatDateIn('2026-09-14', 'dateLong', { locale, timeZone })} · {formatDateIn('2026-09-14T15:30:00Z', 'dateTime', { locale, timeZone })}
+          </Text>
+        ) : null}
+        <FormField label="Time zone" hint="Times in your studio and in emails are shown in it. A gallery's date is a day and never moves." error={error?.field === 'timeZone' ? error.message : null}>
+          {(ids) => (
+            <Select {...ids} value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
+              {zoneChoices.map((z) => (
+                <option key={z} value={z}>
+                  {z.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormField>
+        {deviceZone && deviceZone !== timeZone ? (
+          <div>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setTimeZone(deviceZone)}>
+              Use {deviceZone.replaceAll('_', ' ')} (this device)
+            </Button>
           </div>
         ) : null}
         <FormNote message={done} tone="info" />

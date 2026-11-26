@@ -11,12 +11,24 @@
  * `@repo/ui/date` is a client module: a server component (an `app/**` file
  * without 'use client') cannot CALL `formatDate` from it — it renders `<DateText>`
  * or a server helper with an explicit locale and time zone (`apps/web/src/lib/dates.ts`).
+ *
+ * And only `packages/core/dates.ts` builds a date formatter (`Intl.DateTimeFormat`,
+ * `Intl.RelativeTimeFormat`): it always passes the studio's locale AND time zone (plan
+ * p04 T4.11) and caches the formatter, so no other file can format in a host's zone or
+ * pay for a new formatter per call. Tests may build them (to check results).
  */
 import { describe, expect, it } from 'vitest';
 
 import { readSourceFiles, stripComments } from '@repo/core/testing/sourceIndex';
 
 const ROOTS = ['apps/web', 'packages', 'scripts'];
+const FORMATTER_HOME = 'packages/core/dates.ts';
+const FORMATTER_RE = /\bIntl\s*\.\s*(?:DateTimeFormat|RelativeTimeFormat)\s*\(/;
+
+/** Whether a (comment-stripped) source builds a date formatter. */
+function buildsFormatter(text: string): boolean {
+  return FORMATTER_RE.test(text);
+}
 
 const HOST_LOCALE_RES = [
   /\.toLocale(?:Date|Time)?String\(\s*undefined\b/g,
@@ -64,5 +76,23 @@ describe('dates are never rendered in the host locale', () => {
       .filter((f) => /import\s*\{[^}]*\b(?:formatDate|toDate)\b[^}]*\}\s*from\s*'@repo\/ui\/date'/.test(stripComments(f.text)))
       .map((f) => f.path);
     expect(offenders, `Use <DateText> or a helper from apps/web/src/lib/dates.ts:\n  ${offenders.join('\n  ')}`).toEqual([]);
+  });
+
+  it('only packages/core/dates.ts builds a date formatter (tests excepted)', () => {
+    const home = files.find((f) => f.path === FORMATTER_HOME);
+    expect(home && buildsFormatter(stripComments(home.text)), 'the formatter module was not scanned or builds none').toBe(true);
+    const offenders = files
+      .filter((f) => f.path !== FORMATTER_HOME && !/\.test\.tsx?$/.test(f.path) && buildsFormatter(stripComments(f.text)))
+      .map((f) => f.path);
+    expect(offenders, `Format dates through @repo/core/dates (formatDateIn, formatFromNow):\n  ${offenders.join('\n  ')}`).toEqual([]);
+  });
+
+  it.each([
+    ['new Intl.DateTimeFormat', "const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC' });", true],
+    ['Intl.RelativeTimeFormat', 'new Intl . RelativeTimeFormat(locale)', true],
+    ['a supportedLocalesOf check', "Intl.DateTimeFormat.supportedLocalesOf('bg-BG')", false],
+    ['a NumberFormat', "new Intl.NumberFormat('en-GB')", false],
+  ])('the matcher: %s → %s', (_label, sample, flagged) => {
+    expect(buildsFormatter(sample)).toBe(flagged);
   });
 });

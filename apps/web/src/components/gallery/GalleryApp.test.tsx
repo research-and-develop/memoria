@@ -61,6 +61,12 @@ describe('GalleryApp', () => {
     expect(screen.getAllByRole('img', { name: /^Photo \d of 5$/ })).toHaveLength(3);
   });
 
+  it('dates read in the studio locale from the view (plan p04 T4.11); a calendar date never moves', () => {
+    mount(pageView({}, { studio: { name: 'Lumen Studio', website: null, locale: 'bg-BG', timeZone: 'Pacific/Kiritimati' } }));
+    render(<GalleryApp />);
+    expect(screen.getByText(/^14 септември 2026/)).toBeInTheDocument();
+  });
+
   it.each([
     ['an unknown version', { ...pageView(), v: 2 }],
     ['broken JSON', '{"v":1,'],

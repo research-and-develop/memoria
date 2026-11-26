@@ -1,20 +1,23 @@
 'use client';
 
+import type { DateZone } from '@repo/core/dates';
 import { Button } from '@repo/ui/button';
-import { formatDate } from '@repo/ui/date';
+import { formatDate, useDateZone } from '@repo/ui/date';
 import { Display, Eyebrow, Text } from '@repo/ui/typography';
 
 import type { ViewGallery } from '@/lib/edge/gallery/view';
 
 import { displayUrl } from './media';
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
- * A gallery's date (`shoot_date`, a calendar date `YYYY-MM-DD`) as "14 September 2026". A calendar
- * date has no time, so the studio's time zone cannot move it; the month names are English until the
- * studio's locale (Phase 4 M2, T4.11) brings a date-fns locale.
+ * A gallery's date (`shoot_date`, a calendar date `YYYY-MM-DD`) as "14 September 2026" in the studio's
+ * locale (plan p04 T4.11: "14 септември 2026" in `bg-BG`). A calendar date has no time, so the time
+ * zone cannot move it.
  */
-export function galleryDate(date: string | null): string | null {
-  return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDate(date, { pattern: 'd MMMM yyyy' }) : null;
+export function galleryDate(date: string | null, zone: DateZone): string | null {
+  return date && CALENDAR_DATE.test(date) ? formatDate(date, { style: 'dateLong', zone }) : null;
 }
 
 /**
@@ -25,7 +28,7 @@ export function galleryDate(date: string | null): string | null {
 export function Cover({ gallery, media, onView }: { gallery: ViewGallery; media: string | null; onView: () => void }) {
   const cover = gallery.cover;
   const src = cover ? displayUrl(media, gallery.id, cover) : null;
-  const date = galleryDate(gallery.date);
+  const date = galleryDate(gallery.date, useDateZone());
 
   if (!cover || !src) {
     return (

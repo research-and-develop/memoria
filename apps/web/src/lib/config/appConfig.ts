@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { DateZone } from '@repo/core/dates';
 import { getPlatform } from '@repo/platform/current';
 import type { Config } from '@repo/platform/ports';
 
@@ -19,11 +20,13 @@ export type AppConfig = {
   appName: string;
   /** Cloudflare Turnstile site key (public by design). */
   turnstileSiteKey: string;
+  /** The studio's locale and time zone for dates (Settings → Studio, plan p04 T4.11). */
+  dateZone: DateZone;
 };
 
 /** The public part of a Config and the studio settings (pure). */
 export function toAppConfig(config: Config, studio: Studio): AppConfig {
-  return { appName: studio.name, turnstileSiteKey: config.turnstile.siteKey };
+  return { appName: studio.name, turnstileSiteKey: config.turnstile.siteKey, dateZone: { locale: studio.locale, timeZone: studio.timeZone } };
 }
 
 /** Once per server render. */

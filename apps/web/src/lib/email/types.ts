@@ -1,3 +1,4 @@
+import type { DateZone } from '@repo/core/dates';
 import type { Options } from '@repo/db/client';
 import type { MailAddress } from '@repo/platform/ports';
 
@@ -12,6 +13,8 @@ export type EmailContext = {
   siteUrl: string | null;
   /** The website address + `path` (starting with `/`). Throws SITE_URL_MISSING when there is none. */
   link(path: string): string;
+  /** The studio's locale and time zone (Settings → Studio): every date in an email is shown in it. */
+  zone: DateZone;
 };
 
 export type RenderedEmail = { subject: string; text: string; html: string };

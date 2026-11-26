@@ -147,7 +147,7 @@ function AuthenticatorRow({ app, onlyOne }: { app: AuthenticatorItem; onlyOne: b
               {app.label}
             </Text>
             <Text size="caption" tone="muted">
-              Added <DateText value={app.createdAt} pattern="d MMM yyyy" /> · {app.lastUsedAt ? <>last used <DateText value={app.lastUsedAt} fromNow /></> : 'not used yet'}
+              Added <DateText value={app.createdAt} style="date" /> · {app.lastUsedAt ? <>last used <DateText value={app.lastUsedAt} fromNow /></> : 'not used yet'}
             </Text>
             {error && !removing ? (
               <Text as="p" size="caption" tone="danger" role="alert">

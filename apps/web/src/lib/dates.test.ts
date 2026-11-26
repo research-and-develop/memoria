@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { dateTimeLabel, todayInAppZone } from './dates';
+import { dateTimeLabel, dateTimeWithZone, zoneOf } from './dates';
+
+const SOFIA = { locale: 'bg-BG', timeZone: 'Europe/Sofia' };
 
 describe('server dates', () => {
   it.each([
@@ -8,11 +10,23 @@ describe('server dates', () => {
     ['', ''],
     [null, ''],
     ['not a date', ''],
-  ])('dateTimeLabel(%j) -> %j', (input, expected) => {
+  ])('dateTimeLabel(%j) without a zone: en-GB, UTC → %j', (input, expected) => {
     expect(dateTimeLabel(input)).toBe(expected);
   });
 
-  it('gives the calendar date in the app time zone', () => {
-    expect(todayInAppZone(new Date('2026-11-09T23:59:59.000Z'))).toBe('2026-11-09');
+  it('in the studio zone: its locale and time zone', () => {
+    expect(dateTimeLabel('2026-11-09T14:05:00.000Z', { locale: 'en-GB', timeZone: 'Europe/Sofia' })).toBe('9 Nov 2026, 16:05');
+    // Bulgarian's own convention for the short style is numeric.
+    expect(dateTimeLabel('2026-11-09T14:05:00.000Z', SOFIA)).toBe('9.11.2026 г., 16:05');
+  });
+
+  it('dateTimeWithZone names the zone; nothing for no date', () => {
+    expect(dateTimeWithZone('2026-11-09T14:05:00.000Z', { locale: 'en-GB', timeZone: 'Europe/Sofia' })).toBe('9 Nov 2026, 16:05 (Europe/Sofia)');
+    expect(dateTimeWithZone('2026-11-09T14:05:00.000Z')).toBe('9 Nov 2026, 14:05 (UTC)');
+    expect(dateTimeWithZone(null)).toBe('');
+  });
+
+  it('zoneOf takes the studio settings', () => {
+    expect(zoneOf({ ...SOFIA })).toEqual(SOFIA);
   });
 });

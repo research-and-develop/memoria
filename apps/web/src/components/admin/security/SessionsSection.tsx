@@ -115,7 +115,7 @@ function SessionRow({ session }: { session: SessionItem }) {
           ) : null}
         </span>
         <Text size="caption" tone="muted">
-          {session.country ? `${countryName(session.country)} · ` : ''}signed in <DateText value={session.createdAt} pattern="d MMM yyyy" /> with{' '}
+          {session.country ? `${countryName(session.country)} · ` : ''}signed in <DateText value={session.createdAt} style="date" /> with{' '}
           {session.signedInWith} · last active <DateText value={session.lastSeenAt} fromNow />
         </Text>
         {error ? (

@@ -1,66 +1,64 @@
 'use client';
 
+import * as React from 'react';
+
+import { DEFAULT_DATE_ZONE, formatDateIn, formatFromNow, toInstant, type DateStyle, type DateZone } from '@repo/core/dates';
+
 import { twMerge } from './cn';
-import {
-  format as dfFormat,
-  formatDistanceToNow as dfFormatDistanceToNow,
-  isValid as dfIsValid,
-  parseISO as dfParseISO,
-} from 'date-fns';
 
 /**
- * The house date formatter. Render every date through `formatDate` / `DateText`:
- * date-fns patterns never follow the host locale, so a workstation in one locale and
- * an American browser read the same date the same way. Never
- * `toLocaleDateString(undefined, …)`, never hand-slice an ISO string.
+ * The house date formatter for client components. Every date goes through `formatDate` / `DateText`,
+ * which format in the STUDIO's locale and time zone (Settings → Studio, plan p04 T4.11) through
+ * `@repo/core/dates`: never the viewer's or the host's, so the photographer and a client read one
+ * date the same way. Named styles, no free patterns (`DATE_STYLES`: `date`, `dateLong`, `dateTime`,
+ * `dayTime`, `time`). The zone comes from `DateZoneProvider` (the app's `AppProvider`, the client
+ * gallery's root); without one, en-GB in UTC.
  * Guard: scripts/guards/no-host-locale-date.test.ts.
  */
 
+const DateZoneContext = React.createContext<DateZone>(DEFAULT_DATE_ZONE);
+
+export function DateZoneProvider({ zone, children }: { zone: DateZone; children: React.ReactNode }) {
+  const value = React.useMemo(() => ({ locale: zone.locale, timeZone: zone.timeZone }), [zone.locale, zone.timeZone]);
+  return <DateZoneContext.Provider value={value}>{children}</DateZoneContext.Provider>;
+}
+
+/** The studio's locale and time zone (from the nearest `DateZoneProvider`). */
+export function useDateZone(): DateZone {
+  return React.useContext(DateZoneContext);
+}
+
 export type FormatDateOptions = {
-  /** date-fns pattern, e.g. 'dd MMM yyyy'. Default 'dd.MM.yyyy' (+ ' HH:mm:ss' with showTime). */
-  pattern?: string;
-  showTime?: boolean;
+  /** A named style (default `date`: 9 Nov 2026). */
+  style?: DateStyle;
   /** Relative: "3 minutes ago". */
   fromNow?: boolean;
   /** Text when the value is empty or invalid. */
   fallback?: string | null;
+  /** Where to read it (default en-GB, UTC); components take `useDateZone()`. */
+  zone?: DateZone;
 };
 
-export function toDate(input: string | number | Date | null | undefined): Date | null {
-  if (input == null || input === '') return null;
-  if (input instanceof Date) return dfIsValid(input) ? input : null;
-  if (typeof input === 'number') {
-    const d = new Date(input);
-    return dfIsValid(d) ? d : null;
-  }
-  const iso = dfParseISO(input);
-  if (dfIsValid(iso)) return iso;
-  const d = new Date(input);
-  return dfIsValid(d) ? d : null;
-}
+export { toInstant as toDate };
 
 export function formatDate(value: string | number | Date | null | undefined, options: FormatDateOptions = {}): string | null {
-  const d = toDate(value);
-  if (!d) return options.fallback ?? null;
-  if (options.fromNow) return dfFormatDistanceToNow(d, { addSuffix: true });
-  const pattern = options.pattern ?? (options.showTime ? 'dd.MM.yyyy HH:mm:ss' : 'dd.MM.yyyy');
-  return dfFormat(d, pattern);
+  const zone = options.zone ?? DEFAULT_DATE_ZONE;
+  const text = options.fromNow ? formatFromNow(value, zone) : formatDateIn(value, options.style ?? 'date', zone);
+  return text ?? options.fallback ?? null;
 }
 
-export type DateTextProps = FormatDateOptions & {
+export type DateTextProps = Omit<FormatDateOptions, 'zone'> & {
   value: string | number | Date | null | undefined;
   className?: string;
-  /** Hover title: the full timestamp. */
+  /** Hover title: the full date and time. */
   withTitle?: boolean;
 };
 
-export function DateText({ value, className, withTitle, pattern, showTime, fromNow, fallback }: DateTextProps) {
-  const text = formatDate(value, { pattern, showTime, fromNow, fallback });
+export function DateText({ value, className, withTitle, style, fromNow, fallback }: DateTextProps) {
+  const zone = useDateZone();
+  const text = formatDate(value, { style, fromNow, fallback, zone });
   return (
-    <span
-      className={twMerge('tabular-nums', className)}
-      title={withTitle ? (formatDate(value, { showTime: true }) ?? undefined) : undefined}
-    >
+    <span className={twMerge('tabular-nums', className)} title={withTitle ? (formatDate(value, { style: 'dateTime', zone }) ?? undefined) : undefined}>
       {text ?? fallback ?? '—'}
     </span>
   );

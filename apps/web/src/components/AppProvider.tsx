@@ -2,6 +2,8 @@
 
 import { createContext, useContext, type ReactNode } from 'react';
 
+import { DateZoneProvider } from '@repo/ui/date';
+
 import type { AppConfig } from '@/lib/config/appConfig';
 
 /**
@@ -14,7 +16,11 @@ import type { AppConfig } from '@/lib/config/appConfig';
 const AppConfigContext = createContext<AppConfig | null>(null);
 
 export function AppProvider({ config, children }: { config: AppConfig; children: ReactNode }) {
-  return <AppConfigContext.Provider value={config}>{children}</AppConfigContext.Provider>;
+  return (
+    <AppConfigContext.Provider value={config}>
+      <DateZoneProvider zone={config.dateZone}>{children}</DateZoneProvider>
+    </AppConfigContext.Provider>
+  );
 }
 
 export function useAppConfig(): AppConfig {

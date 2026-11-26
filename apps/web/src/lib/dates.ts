@@ -1,33 +1,24 @@
 /**
- * Dates rendered on the SERVER (server components, emails, CSV). Pure, and
- * never in the host's locale or time zone: both are explicit, so a Worker in
- * any data centre and a test on any laptop print the same text. Client
- * components use `formatDate` / `<DateText>` from `@repo/ui/date` instead.
+ * Dates rendered on the SERVER (server components, emails, CSV), in the studio's locale and time zone
+ * (Settings → Studio, plan p04 T4.11), never the host's: a Worker in any data centre and a test on
+ * any laptop print the same text. A thin layer over `@repo/core/dates`, the one module that builds
+ * formatters. Client components use `formatDate` / `<DateText>` from `@repo/ui/date` instead.
  * Guard: scripts/guards/no-host-locale-date.test.ts.
- *
- * Set these two for your audience.
  */
-export const APP_LOCALE = 'en-GB';
-export const APP_TIME_ZONE = 'UTC';
+import { DEFAULT_DATE_ZONE, formatDateIn, type DateZone } from '@repo/core/dates';
 
-const dateTimeFormat = new Intl.DateTimeFormat(APP_LOCALE, {
-  timeZone: APP_TIME_ZONE,
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
+export type { DateZone } from '@repo/core/dates';
 
-/** `9 Nov 2026, 14:05` — or '' for a value that is not a date. */
-export function dateTimeLabel(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : dateTimeFormat.format(date);
+/** The studio's zone from its settings (`readStudio()`): its locale and time zone. */
+export const zoneOf = (studio: { locale: string; timeZone: string }): DateZone => ({ locale: studio.locale, timeZone: studio.timeZone });
+
+/** `9 Nov 2026, 14:05` in the zone — or '' for a value that is not a date. */
+export function dateTimeLabel(iso: string | null | undefined, zone: DateZone = DEFAULT_DATE_ZONE): string {
+  return formatDateIn(iso, 'dateTime', zone) ?? '';
 }
 
-/** Today's calendar date (YYYY-MM-DD) in the app's time zone. */
-export function todayInAppZone(now: Date = new Date()): string {
-  // en-CA formats as YYYY-MM-DD; the time zone is explicit, never the host's.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+/** `9 Nov 2026, 14:05 (Europe/Sofia)`: a moment in an email, with the zone named so it cannot be misread. */
+export function dateTimeWithZone(iso: string | null | undefined, zone: DateZone = DEFAULT_DATE_ZONE): string {
+  const label = dateTimeLabel(iso, zone);
+  return label ? `${label} (${zone.timeZone})` : '';
 }

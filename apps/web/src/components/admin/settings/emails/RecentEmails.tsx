@@ -51,7 +51,7 @@ function EmailRow({ email }: { email: EmailView }) {
           </Pill>
         </div>
         <Text as="p" size="caption" tone="muted" className="break-all">
-          To {email.to} · <DateText value={email.createdAt} pattern="d MMM yyyy, HH:mm" />
+          To {email.to} · <DateText value={email.createdAt} style="dateTime" />
         </Text>
         {email.lastError && (email.status === 'failed' || email.status === 'retrying') ? (
           <Text as="p" size="caption" tone="muted" className="break-words">
@@ -60,7 +60,7 @@ function EmailRow({ email }: { email: EmailView }) {
         ) : null}
         {email.status === 'retrying' && email.nextAttemptAt ? (
           <Text as="p" size="caption" tone="muted">
-            Next try <DateText value={email.nextAttemptAt} pattern="d MMM, HH:mm" />
+            Next try <DateText value={email.nextAttemptAt} style="dayTime" />
           </Text>
         ) : null}
       </div>
