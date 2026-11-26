@@ -87,11 +87,11 @@ export function BrandingSection({
       ? `${FAMILIES[p.display].label} + ${FAMILIES[p.text].label}`
       : `${FAMILIES[p.display].label} + ${FAMILIES[p.text].label}. No Cyrillic: the title falls back to ${FAMILIES[p.display].fallback.split(',')[0]}.`,
     preview: (
-      <span className={`${GALLERY_FONT_CLASSES} flex flex-col gap-1`} data-gallery-font={p.id}>
+      <span className={`${GALLERY_FONT_CLASSES} flex w-40 flex-col gap-1 sm:w-64`} data-gallery-font={p.id}>
         <Display size="md" as="span" className="block truncate">
           {sample || SAMPLE_TITLE}
         </Display>
-        <Text size="body-sm" tone="ink2">
+        <Text size="body-sm" tone="ink2" className="truncate">
           A few words from you to your client.
         </Text>
       </span>
@@ -142,12 +142,12 @@ export function BrandingSection({
           <FormField label="Sample title">
             {(ids) => <Input {...ids} value={sample} onChange={(e) => setSample(e.target.value)} maxLength={80} spellCheck={false} />}
           </FormField>
-          <RadioCards name="font" value={branding.font} options={pairingOptions} onChange={(v) => set('font', v)} aria-label="Gallery typography" />
+          <RadioCards name="font" value={branding.font} options={pairingOptions} onChange={(v) => set('font', v)} aria-label="Gallery typography" className="sm:grid-cols-1" />
           <FormNote message={errorFor('font')} />
         </SettingsCard>
 
         <SettingsCard id="grid" title="Grid style" description="How the photos are laid out. A gallery can change it.">
-          <RadioCards name="grid" value={branding.grid} options={gridOptions} onChange={(v) => set('grid', v as GridStyle)} aria-label="Grid style" className="sm:grid-cols-3" />
+          <RadioCards name="grid" value={branding.grid} options={gridOptions} onChange={(v) => set('grid', v as GridStyle)} aria-label="Grid style" className="sm:grid-cols-1" />
           <FormNote message={errorFor('grid')} />
         </SettingsCard>
 

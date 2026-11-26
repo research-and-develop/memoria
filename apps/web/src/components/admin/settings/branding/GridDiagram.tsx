@@ -17,9 +17,11 @@ const MASONRY: readonly (readonly number[])[] = [
  */
 export function GridDiagram({ kind, tone = 'line' }: { kind: GridStyle; tone?: 'line' | 'photo' }) {
   const tile = tone === 'photo' ? 'bg-wash ring-1 ring-inset ring-line' : 'bg-line';
+  // A card's preview has no width of its own (RadioCards: shrink-0): a fixed one; the gallery miniature fills.
+  const box = tone === 'photo' ? 'w-full' : 'w-20';
   if (kind === 'square') {
     return (
-      <span aria-hidden className="grid grid-cols-3 gap-1">
+      <span aria-hidden className={`grid grid-cols-3 gap-1 ${box}`}>
         {Array.from({ length: 6 }, (_, i) => (
           <span key={i} className={`aspect-square rounded-sm ${tile}`} />
         ))}
@@ -28,7 +30,7 @@ export function GridDiagram({ kind, tone = 'line' }: { kind: GridStyle; tone?: '
   }
   if (kind === 'justified') {
     return (
-      <span aria-hidden className="flex flex-col gap-1">
+      <span aria-hidden className={`flex flex-col gap-1 ${box}`}>
         {JUSTIFIED.map((row, r) => (
           <span key={r} className="flex h-5 gap-1">
             {row.map((grow, i) => (
@@ -40,7 +42,7 @@ export function GridDiagram({ kind, tone = 'line' }: { kind: GridStyle; tone?: '
     );
   }
   return (
-    <span aria-hidden className="grid grid-cols-3 gap-1">
+    <span aria-hidden className={`grid grid-cols-3 gap-1 ${box}`}>
       {MASONRY.map((column, c) => (
         <span key={c} className="flex flex-col gap-1">
           {column.map((height, i) => (
