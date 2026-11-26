@@ -11,6 +11,8 @@ import { Turnstile, type TurnstileHandle } from '@/components/forms/Turnstile';
 import type { GalleryGateView } from '@/lib/edge/gallery/view';
 import { parseGateInput } from '@/lib/galleries/parseGateInput';
 
+import { StudioMark } from './StudioMark';
+
 /** Messages by the route's `errorCode` (plan p06 D6.10): never more detail than "not right". */
 const MESSAGES: Record<string, string> = {
   WRONG_PASSWORD: 'That password is not right.',
@@ -58,9 +60,16 @@ export function Gate({ view, reload = () => window.location.reload() }: { view: 
     <main id="gallery" className="flex min-h-dvh flex-col items-center justify-center bg-ground px-4 py-16 text-ink">
       <div className="flex w-full max-w-sm flex-col gap-8">
         <div className="flex flex-col gap-2 text-center">
-          <Text size="body-sm" tone="muted" weight="semibold">
-            {view.studio.name}
-          </Text>
+          <StudioMark
+            studio={view.studio}
+            theme={view.gallery.theme}
+            className="mx-auto"
+            fallback={
+              <Text size="body-sm" tone="muted" weight="semibold">
+                {view.studio.name}
+              </Text>
+            }
+          />
           <Display size="lg" as="h1">
             {view.gallery.title}
           </Display>

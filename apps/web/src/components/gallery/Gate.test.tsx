@@ -64,6 +64,12 @@ describe('Gate', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('the studio logo (plan p04 T4.8) in place of its name, the name as its alt', () => {
+    const view = gateView();
+    render(<Gate view={{ ...view, studio: { ...view.studio, logo: { light: 'https://m.example/l.png', dark: 'https://m.example/d.png' } } }} reload={vi.fn()} />);
+    expect(screen.getByRole('img', { name: 'Lumen Studio' })).toHaveAttribute('src', view.gallery.theme === 'dark' ? 'https://m.example/d.png' : 'https://m.example/l.png');
+  });
+
   it('an empty password is refused before any request', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);

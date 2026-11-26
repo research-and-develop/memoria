@@ -565,7 +565,8 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   - **Config**: `MEDIA_PUBLIC_BASE_URL` in `apps/relay/wrangler.jsonc` (cf-typegen); guard
     `wrangler-config` checks the shared vars through a helper with sample rows (a differing media base
     fails). Runbook step 9 names it; the docs' "two rows on a hit" became three.
-  - Not done here: the gate page still shows the studio name, not the logo (a small follow-up if wanted).
+  - The password page shows the logo too (a follow-up commit, lane A's ask): `StudioMark`, shared with the
+    header, with the studio name as the fallback.
   - Tests: `parseLogo` (key shapes, types, sizes, the fallback, the URL), the branding route (upload
     checks, removal, the 409, the mint), the Branding screen (upload, refusal, Remove, the disabled state),
     the view and handler rows, the gallery header per theme, `emailLogo` and the layout header, the guard.
