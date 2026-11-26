@@ -226,7 +226,9 @@ watched in the tail (S7.3).
 | D7.21 | **`Progress`** (`packages/ui/progress.tsx`, T7.7): `role="progressbar"`, `aria-valuemin`/`max`/`now` and `aria-valuetext` ("12 of 50 included"), with an `accent` fill, the `alert` tone over the maximum (the bar full, the text saying how many over), and no animation under `prefers-reduced-motion`. `value` without `max` renders nothing (the "no number included" case shows only text). Phase 5's `UploadPanel` switches to it. | The primitive the placeholder moved from Phase 0; two users at once justify `packages/ui`. |
 | D7.22 | **Privacy.** A visitor's name and email are shown only in the admin, never to other visitors (a shared list says the name the visitor typed, and the share dialog says so). They are never logged: logs carry gallery, visitor and list ids. They are deleted with the gallery (D7.12). The identify dialog says: "Your name is shown to <studio name> with your favourites." Phase 11 adds the privacy notice for analytics. | AGENTS.md → never log a visitor's name or email; the client knows who sees their name. |
 
-## Data (migration `0007_proofing.sql`)
+## Data (migration `0008_proofing.sql`)
+
+(Renumbered from `0007` on 2026-11-26: Phase 4 M2's presets take `0007`.)
 
 Forward-only once it reaches the remote D1. No cascades (D5.17): the purges delete these rows (D7.12).
 
@@ -373,7 +375,7 @@ cookie verify in `access.ts` and the settings in `gallerySettings.ts`.
 ### Modules
 
 ```
-migrations/0007_proofing.sql
+migrations/0008_proofing.sql
 apps/web/src/lib/db/queries/{visitors,favorite_lists,favorites,retouch_requests,photo_comments}/   types, reads, write, index, public.ts, test
 apps/web/src/lib/db/queries/rate_limits/public.ts          hitRateLimitStatement (import-free, for the edge)
 apps/web/src/lib/galleries/gallerySettings.ts              + proofing (D7.2), still import-free
@@ -484,7 +486,7 @@ scripts/guards/visitor-routes-require-visitor.test.ts      D7.5
 
 ### A. Foundations
 
-- **T7.1** Migration `0007_proofing.sql`; the five query modules with their `public.ts` builders and D1
+- **T7.1** Migration `0008_proofing.sql`; the five query modules with their `public.ts` builders and D1
   tests; `rate_limits/public.ts`.
 - **T7.2** The Phase 5 hooks: the three `PHOTO_DEPENDENT_DELETES` builders, `GALLERY_DEPENDENT_DELETES`
   in `gallery.purge`'s last batch, `PHOTO_LOCK_CONDITION` on hide/delete, and `photoChangeGuard`'s
@@ -639,7 +641,7 @@ Milestones:
 
 ## Checklist
 
-- [ ] T7.1 Migration 0007, the five query modules, edge builders, `rate_limits/public.ts`
+- [ ] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
 - [ ] T7.2 Photo and gallery purge hooks, the lock condition and pre-check, `settings.proofing`
 - [ ] T7.3 Proof key, `mp_`, `requireVisitor`, identify/forget routes, guard `visitor-routes-require-visitor`
 - [ ] T7.4 `POST /g/<slug>/proof` in `worker.ts`, page state, filenames (S7.1)
