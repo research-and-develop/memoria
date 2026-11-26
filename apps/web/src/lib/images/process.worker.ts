@@ -8,14 +8,14 @@ import type { Watermark } from '@/lib/settings/parseWatermarkInput';
 
 import type { Surface } from './canvas';
 import type { DerivativeExt } from './encode';
-import type { ImageJob } from './imagePool';
+import type { HashResult, ImageJob } from './imagePool';
 import type { WorkerReply } from './pool';
 import { processFile, sha256Hex, type ProcessResult } from './process';
 import { applyWatermark, loadWatermarkAssets, type WatermarkAssets } from './watermark';
 
 type Scope = {
   onmessage: ((event: MessageEvent<{ id: number; input: ImageJob }>) => void) | null;
-  postMessage(message: WorkerReply<ProcessResult>): void;
+  postMessage(message: WorkerReply<ProcessResult | HashResult>): void;
 };
 const scope = self as unknown as Scope;
 
@@ -35,7 +35,9 @@ function watermarkAssets(watermark: Watermark, url: string | null, maxLongEdge: 
   return assets;
 }
 
-async function run({ file, options }: ImageJob): Promise<ProcessResult> {
+async function run(job: ImageJob): Promise<ProcessResult | HashResult> {
+  if (job.kind === 'hash') return { sha256: await sha256Hex(new Uint8Array(await job.file.arrayBuffer())) }; // T5.13
+  const { file, options } = job;
   const mark = options.watermark && options.watermark.kind !== 'none' ? options.watermark : null;
   const assets = mark ? await watermarkAssets(mark, options.watermarkUrl, options.display.longEdge) : null;
   const result = await processFile(file, options, {

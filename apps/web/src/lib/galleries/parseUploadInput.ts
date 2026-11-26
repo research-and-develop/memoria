@@ -13,6 +13,11 @@ import { cleanText } from './parseGalleryInput';
 export const REGISTER_BATCH = 10;
 /** Photos per complete request: 3 `head()`s each + ~4 D1 calls stay inside 50 subrequests. */
 export const COMPLETE_BATCH = 8;
+/**
+ * Hashes per check request (T5.13): `findPhotosByHash` binds the gallery id and every hash, and D1
+ * allows 100 parameters, so this equals `MAX_BULK_PHOTOS` (pinned in the route test).
+ */
+export const CHECK_BATCH = 90;
 /** A derivative (thumbnail or display copy) is never larger than this. */
 export const MAX_DERIVATIVE_BYTES = 10 * 1024 * 1024;
 /** = the pipeline's refusal (D5.5): more pixels than this is refused before decoding. */
@@ -105,4 +110,13 @@ export function parseCompleteInput(body: unknown): Parsed<{ photoIds: string[] }
     return fail('photoIds', `Complete 1–${COMPLETE_BATCH} photos at a time.`);
   }
   return { ok: true, value: { photoIds: [...new Set(ids as string[])] } };
+}
+
+/** The check before processing (T5.13): 1–90 content hashes, 64 lowercase hex each; repeats folded. */
+export function parseCheckInput(body: unknown): Parsed<{ sha256: string[] }> {
+  const input = record(body) ?? {};
+  const hashes = input.sha256;
+  if (!Array.isArray(hashes) || hashes.length === 0 || hashes.length > CHECK_BATCH) return fail('sha256', `Check 1–${CHECK_BATCH} files at a time.`);
+  if (!hashes.every((h) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h))) return fail('sha256', 'Invalid content hash.');
+  return { ok: true, value: { sha256: [...new Set(hashes as string[])] } };
 }

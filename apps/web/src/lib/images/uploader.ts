@@ -1,6 +1,7 @@
-import { COMPLETE_BATCH, REGISTER_BATCH } from '@/lib/galleries/parseUploadInput';
+import { CHECK_BATCH, COMPLETE_BATCH, REGISTER_BATCH } from '@/lib/galleries/parseUploadInput';
 
 import type { DroppedFile } from './folders';
+import { NO_HASH_CACHE, type HashCache } from './hashCache';
 import type { Probe } from './probe';
 import type { ProcessedPhoto, ProcessOptions, ProcessResult } from './process';
 import type { FileRefusal } from './refusals';
@@ -18,6 +19,11 @@ import type { SignedUpload } from './upload';
  * processing and completion; processing waits for room. A photo's blobs are released once it is done,
  * duplicate, failed or cancelled.
  *
+ * Resume without re-processing (T5.13): when the target gallery already holds photos, each file is
+ * first hashed (the hash cache, else a worker) and checked with the server, ≤ 90 at a time; a file
+ * the gallery holds as `ready` is a duplicate at once, the rest are processed as above. A failed
+ * hash or check just processes the file. Every hash learned is remembered in the cache.
+ *
  * Framework-free: the browser and the network come in as `deps`, so the order of events is tested
  * with fakes (`uploader.test.ts`). `uploaderFor(galleryId)` (`uploaderStore.ts`) keeps one per
  * gallery for the page's `useSyncExternalStore`.
@@ -32,6 +38,8 @@ export const PUT_PARALLEL = 4;
 export const MAX_HELD = 2 * REGISTER_BATCH;
 /** Re-PUTs after a complete that found an object missing or wrong (D5.8: once). */
 export const COMPLETE_RETRIES = 1;
+/** Files being hashed at once before the check (T5.13); the worker pool bounds their memory. */
+export const HASH_PARALLEL = 4;
 
 type Part = 'original' | 'thumb' | 'display';
 const PARTS: readonly Part[] = ['original', 'thumb', 'display'];
@@ -59,6 +67,10 @@ export type UploaderDeps = {
   /** POST JSON, resolve with the envelope's `data`; reject with `UploadApiError`. */
   post: <T>(url: string, body: unknown, signal: AbortSignal) => Promise<T>;
   put: (blob: Blob, upload: SignedUpload, opts: { onProgress: (fraction: number) => void; signal: AbortSignal }) => Promise<void>;
+  /** The file's SHA-256, off the page thread (T5.13). Without it, nothing is checked before processing. */
+  hash?: (file: File, run: { signal: AbortSignal }) => Promise<string>;
+  /** Hashes already known in this browser (T5.13); default: none. */
+  cache?: HashCache;
   now?: () => number;
   /** Called when the queue drains (the store frees the worker pool). */
   onIdle?: () => void;
@@ -90,7 +102,14 @@ export type UploadSnapshot = {
   startedAt: number | null;
 };
 
-export type UploadTarget = { galleryId: string; setId: string; options: ProcessOptions };
+export type UploadTarget = {
+  galleryId: string;
+  setId: string;
+  options: ProcessOptions;
+  /** The gallery already holds photos: check each file's hash before processing it (T5.13). */
+  check?: boolean;
+};
+export type CheckResult = { ready: string[]; uploading: string[] };
 
 export type Uploader = {
   add(files: readonly DroppedFile[], target: UploadTarget): void;
@@ -112,6 +131,12 @@ type Item = {
   folder: string | null;
   target: UploadTarget;
   status: FileStatus;
+  /**
+   * Before processing, while `queued` (T5.13): `hash` (to do), `hashing`, `hashed` (waiting for a
+   * check batch), `checking`; undefined = ready to process.
+   */
+  pre?: 'hash' | 'hashing' | 'hashed' | 'checking';
+  sha256?: string;
   refusal?: FileRefusal;
   error?: string;
   resumed?: boolean;
@@ -152,6 +177,9 @@ export function createUploader(deps: UploaderDeps): Uploader {
   let nextKey = 1;
   let startedAt: number | null = null;
   let snapshot: UploadSnapshot | null = null;
+  const cache = deps.cache ?? NO_HASH_CACHE;
+  let hashing = 0;
+  let checking = false;
   let registering = false;
   let completing = false;
   let putsInFlight = 0;
@@ -207,9 +235,22 @@ export function createUploader(deps: UploaderDeps): Uploader {
   // ---------------------------------------------------------------- stages
 
   function pump() {
+    // 0. Before processing (T5.13): hash a few at a time, then check a full batch, or what is left
+    //    of a gallery's files once none of them is still being hashed.
+    for (const item of items) {
+      if (hashing >= HASH_PARALLEL) break;
+      if (item.status === 'queued' && item.pre === 'hash') void hashItem(item);
+    }
+    if (!checking) {
+      const hashed = items.filter((i) => i.status === 'queued' && i.pre === 'hashed');
+      const galleryId = hashed[0]?.target.galleryId;
+      const ofGallery = hashed.filter((i) => i.target.galleryId === galleryId);
+      const stillHashing = items.some((i) => i.status === 'queued' && (i.pre === 'hash' || i.pre === 'hashing') && i.target.galleryId === galleryId);
+      if (ofGallery.length >= CHECK_BATCH || (ofGallery.length > 0 && !stillHashing)) void check(ofGallery.slice(0, CHECK_BATCH));
+    }
     // 1. Process while there is room in memory.
     for (const item of items) {
-      if (item.status !== 'queued') continue;
+      if (item.status !== 'queued' || item.pre) continue;
       if (held() + count('processing') >= MAX_HELD) break;
       void processItem(item);
     }
@@ -235,6 +276,59 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
   }
 
+  /** The file's hash from the cache, else from a worker. A failure leaves it to be processed as before. */
+  async function hashItem(item: Item) {
+    item.pre = 'hashing';
+    hashing++;
+    const signal = controller.signal;
+    const { galleryId } = item.target;
+    try {
+      let sha256 = await cache.lookup(galleryId, item.file);
+      if (!sha256 && !signal.aborted) {
+        sha256 = await deps.hash!(item.file, { signal });
+        void cache.remember(galleryId, item.file, sha256);
+      }
+      if (item.status !== 'queued' || item.pre !== 'hashing') return;
+      if (signal.aborted) return finish(item, 'cancelled');
+      item.sha256 = sha256 ?? undefined;
+      item.pre = sha256 ? 'hashed' : undefined;
+    } catch (error) {
+      if (item.status !== 'queued' || item.pre !== 'hashing') return;
+      if (isAbort(error) || signal.aborted) finish(item, 'cancelled');
+      else item.pre = undefined;
+    } finally {
+      hashing--;
+      settle();
+    }
+  }
+
+  /** Ask the server which of these files it already holds; a `ready` one needs no upload. */
+  async function check(batch: Item[]) {
+    checking = true;
+    for (const item of batch) item.pre = 'checking';
+    const signal = controller.signal;
+    const galleryId = batch[0]!.target.galleryId;
+    try {
+      const sha256 = [...new Set(batch.map((i) => i.sha256!))];
+      const result = await deps.post<CheckResult>(`/api/admin/galleries/${galleryId}/uploads/check`, { sha256 }, signal);
+      const ready = new Set(result.ready);
+      for (const item of batch) {
+        if (item.status !== 'queued' || item.pre !== 'checking') continue;
+        item.pre = undefined;
+        if (ready.has(item.sha256!)) finish(item, 'duplicate');
+      }
+    } catch (error) {
+      for (const item of batch) {
+        if (item.status !== 'queued' || item.pre !== 'checking') continue;
+        if (isAbort(error) || signal.aborted) finish(item, 'cancelled');
+        else item.pre = undefined; // the check failed: process it, register still dedupes
+      }
+    } finally {
+      checking = false;
+      settle();
+    }
+  }
+
   async function processItem(item: Item) {
     item.status = 'processing';
     emit();
@@ -246,6 +340,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
       const result = await deps.process(item.file, item.target.options, { megapixels: probe.megapixels, signal });
       if (signal.aborted || item.status !== 'processing') return;
       if (!result.ok) return finish(item, 'refused', { refusal: result.refusal });
+      void cache.remember(item.target.galleryId, item.file, result.photo.sha256); // the worker's hash wins
       const twin = hashes.get(result.photo.sha256);
       if (twin && twin !== item) return finish(item, 'duplicate');
       hashes.set(result.photo.sha256, item);
@@ -420,7 +515,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
       if (files.length === 0) return;
       if (!busy()) startedAt = now();
       for (const { file, set } of files) {
-        items.push({ key: nextKey++, file, folder: set, target, status: 'queued', partSent: { original: 0, thumb: 0, display: 0 }, total: 0, partsLeft: 0, round: 0, completeRetries: 0 });
+        items.push({ key: nextKey++, file, folder: set, target, status: 'queued', pre: target.check && deps.hash ? 'hash' : undefined, partSent: { original: 0, thumb: 0, display: 0 }, total: 0, partsLeft: 0, round: 0, completeRetries: 0 });
       }
       settle();
     },
@@ -430,7 +525,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
       if (!busy()) startedAt = now();
       for (const item of failed) {
         release(item);
-        Object.assign(item, { status: 'queued', error: undefined, refusal: undefined, resumed: undefined, photoId: undefined, completeRetries: 0, partsLeft: 0, total: 0 });
+        Object.assign(item, { status: 'queued', pre: undefined, sha256: undefined, error: undefined, refusal: undefined, resumed: undefined, photoId: undefined, completeRetries: 0, partsLeft: 0, total: 0 });
         item.round++;
       }
       settle();

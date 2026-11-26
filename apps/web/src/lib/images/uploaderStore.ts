@@ -1,5 +1,6 @@
 import { notifyApiResponse } from '@repo/ui/hooks/apiEvents';
 
+import { browserHashCache } from './hashCache';
 import { createImagePool, type ImagePool } from './imagePool';
 import { probeFile } from './probe';
 import { putToSignedUrl } from './upload';
@@ -51,6 +52,8 @@ export function uploaderFor(galleryId: string): Uploader {
     uploader = createUploader({
       probe: probeFile,
       process: (file, options, run) => (pool ??= createImagePool()).process(file, options, run),
+      hash: (file, run) => (pool ??= createImagePool()).hash(file, run),
+      cache: browserHashCache(),
       post: postJson,
       put: putToSignedUrl,
       onIdle: () => {

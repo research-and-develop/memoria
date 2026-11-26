@@ -171,7 +171,9 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
       const target = (file.set !== null && setOf.get(file.set)) || set.id;
       groups.set(target, [...(groups.get(target) ?? []), file]);
     }
-    for (const [target, group] of groups) uploader.add(group, { galleryId, setId: target, options });
+    // T5.13: a gallery that already holds photos checks each file's hash before processing it.
+    const check = unfinished > 0 || sets.some((s) => (s.photoCount ?? 0) > 0);
+    for (const [target, group] of groups) uploader.add(group, { galleryId, setId: target, options, check });
   };
 
   return (

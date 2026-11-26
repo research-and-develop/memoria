@@ -218,6 +218,18 @@ describe('GalleryUploader', () => {
     expect(store.add).toHaveBeenCalledWith([{ file: expect.any(File), set: null }], expect.objectContaining({ galleryId: G, setId: 's-cer' }));
   });
 
+  it.each([
+    ['an empty gallery: no check', [{ id: 's-main', name: 'Main', photoCount: 0 }], 0, false],
+    ['a set with photos: check', [{ id: 's-main', name: 'Main', photoCount: 0 }, { id: 's-cer', name: 'Ceremony', photoCount: 3 }], 0, true],
+    ['only unfinished uploads: check', [{ id: 's-main', name: 'Main', photoCount: 0 }], 2, true],
+  ])('T5.13 %s before processing', (_label, sets, unfinished, check) => {
+    store.add.mockClear();
+    mount({ sets, unfinished });
+    const picker = screen.getByTestId('drop-zone').querySelector('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'a.jpg')] } });
+    expect(store.add).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ check }));
+  });
+
   it('refuses to upload when the watermark snapshot cannot be read', () => {
     mount({ galleryId: '00000000-0000-4000-8000-000000000002', profile: { ...profile, watermark: { kind: 'image', key: 'nope' } } });
     expect(screen.getByRole('alert')).toHaveTextContent(/watermark cannot be read/);

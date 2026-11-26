@@ -904,7 +904,7 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [ ] M4 (after the first usable version):
   - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
   - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
-  - [ ] T5.13 Filters, drag order, ranges, QR download, autosave, IndexedDB
+  - [ ] T5.13 Filters, drag order, ranges, QR download (lane B) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; browser check to do, see Built)
   - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; a browser check is still to do, see Built)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
 
@@ -1214,6 +1214,46 @@ by type. As planned, plus:
   - A browser check that Chrome, Firefox and Safari decode a cleaned PNG and WebP (V3-style; not run,
     no browser check was asked for).
   - AGENTS.md's "Where to look" still says "the PNG/WebP check" (lane A's file).
+
+**T5.13, the draft and the resume, 2026-11-26, lane C.** As designed under T5.13 (R1–R3, agreed with
+lane A), plus:
+
+- **The draft** (`components/admin/galleries/newGalleryDraft.ts`, wired in `NewGalleryForm`):
+  - The offer names the gallery and when it was saved (`DateText`), and says when the password was not
+    kept.
+  - A save still pending when Create succeeds is dropped, so a created gallery's draft cannot come back.
+  - A failed Create keeps the draft.
+  - A restored watermark stays off when the studio has none, and a preset that no longer exists falls
+    back to the defaults.
+- **The check route**: `POST …/uploads/check` → `checkUploads` (`lib/galleries/uploads.ts`), which reads
+  the gallery and `findPhotosByHash` in parallel: 404 for a missing or deleted gallery, as register does.
+  The parser (`parseCheckInput`) folds repeated hashes. `CHECK_BATCH` (90) is pinned to
+  `MAX_BULK_PHOTOS` in the route test.
+- **The uploader** (`uploader.ts`):
+  - A file to check passes through `pre`: `hash`, `hashing`, `hashed`, `checking`. All of these
+    happen while it is `queued`, so the panel needs no new state.
+  - At most `HASH_PARALLEL` (4) files are hashed at once. A check goes out when 90 hashes are waiting,
+    or when none of that gallery's files is still being hashed.
+  - A hash or check that fails sends the file to processing, as before.
+  - `GalleryUploader` turns the check on when a set has photos or uploads are unfinished.
+- **The hash** runs in the worker pool (`ImageJob` is `process` | `hash`). Its weight is
+  `bytes / 4,000,000`: the file held in memory, counted as RGBA megapixels.
+- **The cache** (`lib/images/hashCache.ts`):
+  - The logic (sweep, expiry, per-gallery keys, failures swallowed) runs over a `HashStore`
+    interface, tested with a Map.
+  - `idbHashStore` is the thin IndexedDB adapter. A gallery's entries are deleted by key range.
+  - `browserHashCache()` keeps one cache per page on `globalThis`.
+  - `DeleteGalleryCard` forgets a deleted gallery's files.
+- **Tests**:
+  - `newGalleryDraft.test.ts` (23), `galleries.test.tsx` (+7), `check/route.test.ts` (10),
+    `hashCache.test.ts` (12).
+  - `uploader.test.ts` (+9): ready files skipped without processing, batches of 90, at most 4 hashed at
+    once, a cache hit not hashed, the cache per gallery, a failed check or hash, resume, cancel while
+    hashing.
+  - `upload.test.tsx` (+3): when the check is on.
+- **Still to do**: the browser look, which has a free slot now. It covers the IndexedDB adapter and
+  the worker hash in Chrome and Firefox, a reload and re-drop that skips the finished photos, a private
+  window (no IndexedDB) that still skips them, and T5.14's PNG/WebP decode.
 
 **Commit M4-1 (T5.10), 2026-11-26, lane B.** As decided (Open question 13), with these choices:
 

@@ -7,7 +7,7 @@ import { blobUrls, type SignedUpload } from '@repo/platform/blobUrls';
 import { getPlatform } from '@repo/platform/current';
 import type { BlobMeta } from '@repo/platform/ports';
 
-import { bumpContentStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt } from '@/lib/db/queries/galleries';
+import { bumpContentStatement, coverDefaultStatement, galleryCountStatement, getGallery, photosChangedAt } from '@/lib/db/queries/galleries';
 import { incrementSetCountsStatement } from '@/lib/db/queries/photo_sets';
 import {
   findPhotosByHash,
@@ -210,4 +210,20 @@ export async function completeUploads(galleryId: string, photoIds: readonly stri
   result.ready.sort((a, b) => order(a) - order(b));
   result.failed.sort((a, b) => order(a.id) - order(b.id));
   return result;
+}
+
+export type CheckResult = { ready: string[]; uploading: string[] };
+
+/**
+ * Which of these hashes the gallery already holds (T5.13, before processing): `ready` ones need no
+ * upload, `uploading` ones resume on register. A deleted photo released its hash (D5.9) and is in
+ * neither. A missing or deleted gallery → 404. Two reads, at most 1 + 90 rows.
+ */
+export async function checkUploads(galleryId: string, hashes: readonly string[], opts?: Options): Promise<CheckResult> {
+  const [gallery, known] = await Promise.all([getGallery(galleryId, opts), findPhotosByHash({ galleryId, hashes }, opts)]);
+  if (!gallery || gallery.deleted_at) throw new AppError('Gallery gone', 'NOT_FOUND', { status: 404, message: 'This gallery does not exist.' });
+  return {
+    ready: known.filter((p) => p.status === 'ready').map((p) => p.sha256),
+    uploading: known.filter((p) => p.status === 'uploading').map((p) => p.sha256),
+  };
 }

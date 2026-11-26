@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { COMPLETE_BATCH, REGISTER_BATCH } from '@/lib/galleries/parseUploadInput';
+import { CHECK_BATCH, COMPLETE_BATCH, REGISTER_BATCH } from '@/lib/galleries/parseUploadInput';
 
+import { hashKey, type HashCache } from './hashCache';
 import type { ProcessedPhoto, ProcessOptions, ProcessResult } from './process';
 import type { SignedUpload } from './upload';
 import { UploadError } from './upload';
-import { createUploader, MAX_HELD, remainingSeconds, UploadApiError, type CompleteResult, type RegisteredPhoto, type UploaderDeps, type UploadSnapshot } from './uploader';
+import { createUploader, HASH_PARALLEL, MAX_HELD, remainingSeconds, UploadApiError, type CompleteResult, type RegisteredPhoto, type UploaderDeps, type UploadSnapshot } from './uploader';
 import { postJson } from './uploaderStore';
 
 const OPTIONS: ProcessOptions = { display: { longEdge: 1600, quality: 75 }, thumb: { longEdge: 800, quality: 70 }, watermark: null, watermarkUrl: null };
@@ -272,6 +273,161 @@ describe('createUploader', () => {
     uploader.clear();
     expect(listener.mock.calls.length).toBeGreaterThan(3);
     expect(uploader.getSnapshot().files).toEqual([]);
+  });
+});
+
+/** A cache over a Map (the IndexedDB adapter is checked in the browser). */
+function memoryCache(): HashCache & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    lookup: async (galleryId, f) => map.get(hashKey(galleryId, f)) ?? null,
+    remember: async (galleryId, f, sha256) => void map.set(hashKey(galleryId, f), sha256),
+    forgetGallery: async () => undefined,
+  };
+}
+
+/**
+ * The harness plus the check before processing (T5.13): `ready` = the contents the server holds as
+ * ready; a hash is the fake `sha` of the file's text, logged unless the cache knew it.
+ */
+function checking(opts: { ready?: string[]; checkFails?: boolean; hashFails?: string[]; cache?: HashCache; status?: Record<string, 'new' | 'resume' | 'duplicate'> } = {}) {
+  const h = harness({ status: opts.status });
+  const post = h.deps.post;
+  const checks: number[] = [];
+  let hashing = 0;
+  let maxHashing = 0;
+  h.deps.post = async <T,>(url: string, body: unknown, signal: AbortSignal): Promise<T> => {
+    if (!url.endsWith('/uploads/check')) return post<T>(url, body, signal);
+    const { sha256 } = body as { sha256: string[] };
+    checks.push(sha256.length);
+    h.log.push(`check ${sha256.length}`);
+    if (opts.checkFails) throw new UploadApiError('Something went wrong. Try again.', 500, 'INTERNAL');
+    const ready = new Set((opts.ready ?? []).map(sha));
+    return { ready: sha256.filter((s) => ready.has(s)), uploading: [] } as T;
+  };
+  h.deps.hash = async (f) => {
+    hashing++;
+    maxHashing = Math.max(maxHashing, hashing);
+    h.log.push(`hash ${f.name}`);
+    await new Promise((r) => setTimeout(r, 1));
+    hashing--;
+    if (opts.hashFails?.includes(f.name)) throw new Error('read failed');
+    return sha(await f.text());
+  };
+  if (opts.cache) h.deps.cache = opts.cache;
+  return { ...h, checks, maxHashing: () => maxHashing };
+}
+const CHECKED = { ...TARGET, check: true };
+
+/** Files with a fixed modified time, so the hash cache knows them again. */
+const still = (name: string, content = name) => new File([content], name, { lastModified: 1_780_000_000_000 });
+const dropStill = (list: string[]) => list.map((name) => ({ file: still(name), set: null }));
+
+describe('createUploader: the check before processing (T5.13)', () => {
+  it('a gallery with photos: ready files are duplicates without processing; the rest go through as before', async () => {
+    const { deps, log } = checking({ ready: ['a.jpg', 'c.jpg'] });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg', 'b.jpg', 'c.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log.filter((l) => l.startsWith('hash')).sort()).toEqual(['hash a.jpg', 'hash b.jpg', 'hash c.jpg']);
+    expect(log.filter((l) => !l.startsWith('hash'))).toEqual(['check 3', 'process b.jpg', 'register s-1 [b.jpg]', 'put b.jpg/original', 'put b.jpg/thumb', 'put b.jpg/display', 'complete [b.jpg]']);
+    expect(statuses(uploader.getSnapshot())).toEqual({ done: 1, duplicate: 2 });
+    expect(uploader.getSnapshot().bytes.total).toBe(130);
+  });
+
+  it(`checks at most ${CHECK_BATCH} hashes per request, hashing ${HASH_PARALLEL} at a time`, async () => {
+    const h = checking({ ready: names(100) });
+    const uploader = createUploader(h.deps);
+    uploader.add(dropStill(names(100)), CHECKED);
+    await uploader.whenIdle();
+    expect(h.checks).toEqual([CHECK_BATCH, 100 - CHECK_BATCH]);
+    expect(h.maxHashing()).toBe(HASH_PARALLEL);
+    expect(statuses(uploader.getSnapshot())).toEqual({ duplicate: 100 });
+    expect(h.log.some((l) => l.startsWith('process'))).toBe(false);
+  });
+
+  it('a file the cache knows is not hashed again; every hash learned is remembered, processed ones too', async () => {
+    const cache = memoryCache();
+    await cache.remember('g-1', still('a.jpg'), sha('a.jpg'));
+    const { deps, log } = checking({ ready: ['a.jpg'], cache });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg', 'b.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log.filter((l) => l.startsWith('hash'))).toEqual(['hash b.jpg']);
+    expect(await cache.lookup('g-1', still('b.jpg'))).toBe(sha('b.jpg'));
+    // an empty gallery: no check, but the processed file's hash is remembered for a later re-drop
+    uploader.clear();
+    uploader.add(dropStill(['c.jpg']), TARGET);
+    await uploader.whenIdle();
+    expect(log.filter((l) => l.startsWith('check'))).toHaveLength(1);
+    expect(await cache.lookup('g-1', still('c.jpg'))).toBe(sha('c.jpg'));
+  });
+
+  it('the cache is per gallery: the same file dropped into another gallery is hashed', async () => {
+    const cache = memoryCache();
+    await cache.remember('g-1', still('a.jpg'), sha('a.jpg'));
+    const { deps, log } = checking({ cache });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg']), { ...CHECKED, galleryId: 'g-2' });
+    await uploader.whenIdle();
+    expect(log).toContain('hash a.jpg');
+  });
+
+  it('a failed check processes every file; register still finds the duplicates', async () => {
+    const { deps, log } = checking({ ready: ['a.jpg'], checkFails: true, status: { 'a.jpg': 'duplicate' } });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg', 'b.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log.filter((l) => l.startsWith('process')).sort()).toEqual(['process a.jpg', 'process b.jpg']);
+    expect(statuses(uploader.getSnapshot())).toEqual({ done: 1, duplicate: 1 });
+  });
+
+  it('a file that cannot be hashed is processed without the check', async () => {
+    const { deps, log } = checking({ ready: ['a.jpg', 'b.jpg'], hashFails: ['b.jpg'] });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg', 'b.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log).toContain('check 1');
+    expect(log.filter((l) => l.startsWith('process'))).toEqual(['process b.jpg']);
+  });
+
+  it('an unfinished file is processed and resumes (the check only skips ready ones)', async () => {
+    const { deps, log } = checking({ status: { 'half.jpg': 'resume' } });
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['half.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log).toContain('process half.jpg');
+    expect(uploader.getSnapshot().files[0]).toMatchObject({ status: 'done', resumed: true });
+  });
+
+  it('without a hash function the check is skipped', async () => {
+    const { deps, log } = checking({ ready: ['a.jpg'] });
+    delete deps.hash;
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(['a.jpg']), CHECKED);
+    await uploader.whenIdle();
+    expect(log.some((l) => l.startsWith('check') || l.startsWith('hash'))).toBe(false);
+    expect(log).toContain('process a.jpg');
+  });
+
+  it('cancel while hashing: nothing is checked, processed or uploaded', async () => {
+    const { deps, log } = checking({ ready: [] });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const hash = deps.hash!;
+    deps.hash = async (f, run) => {
+      await gate;
+      return hash(f, run);
+    };
+    const uploader = createUploader(deps);
+    uploader.add(dropStill(names(10)), CHECKED);
+    uploader.cancel();
+    release();
+    await uploader.whenIdle();
+    await new Promise((r) => setTimeout(r, 20)); // late hash results land after the cancel
+    expect(uploader.getSnapshot().counts.cancelled).toBe(10);
+    expect(log.some((l) => l.startsWith('check') || l.startsWith('process') || l.startsWith('register'))).toBe(false);
   });
 });
 

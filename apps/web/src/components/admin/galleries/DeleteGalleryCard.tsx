@@ -10,6 +10,7 @@ import { Heading, Text } from '@repo/ui/typography';
 
 import { FormNote } from '@/components/admin/login/StepHeading';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
+import { browserHashCache } from '@/lib/images/hashCache';
 
 import { adminFetch } from './adminFetch';
 
@@ -33,7 +34,10 @@ export function DeleteGalleryCard({ galleryId, title }: { galleryId: string; tit
     const result = await adminFetch(`/api/admin/galleries/${galleryId}`, { method: 'DELETE' });
     setBusy(false);
     setError(result.ok ? null : result.error);
-    if (result.ok) router.push('/admin/galleries');
+    if (result.ok) {
+      void browserHashCache().forgetGallery(galleryId); // T5.13: best effort, never throws
+      router.push('/admin/galleries');
+    }
   }
 
   return (
