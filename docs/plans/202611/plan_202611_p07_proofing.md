@@ -74,8 +74,8 @@ answers notes. The full *Selections* screen, filename export and the retouch che
 - **Depends on:** Phase 3 (jobs, the email job, templates with `load`), Phase 5 M1–M3 (galleries,
   photos, `photoDependents.ts`, the purges, the manager, New gallery), and Phase 6 M1. Phase 6's hooks
   are `worker.ts`, the edge handler, the `mv` cookie and the HKDF keys. Its client app — `GalleryApp`,
-  grid, lightbox and the `scrim` and `lightbox` tokens — is **T6.5–T6.7, not on master yet**: commit 4
-  starts after them.
+  grid, lightbox and the `scrim` and `lightbox` tokens — is T6.5–T6.7: **T6.5 and T6.7 are on master since
+  `3b47e39` (2026-11-26); T6.6, the lightbox, is in progress.** Commit 4 starts after T6.6.
   **Unblocks:** Phase 8 (needs M1 and M2), Phase 9 (reuses the identify step for download email
   capture), Phase 11 (`visitors`, list timestamps and unread notes).
 - **Mockups:** `ClientGallery.dc.html` (heart per photo, favourites progress, *Review & submit*),
@@ -117,8 +117,8 @@ answers notes. The full *Selections* screen, filename export and the retouch che
   `worker.ts`, the relay and the browser. `parseGallerySettings` returns `{ value, invalid }`. A PATCH
   merges with `json_patch` (D5.10), and every gallery edit bumps `content_version`
   (`galleries.ts → bumpContentStatement`).
-- **Phase 6 M1 is commits 1–4 done (T6.1–T6.4)**; T6.5–T6.7 (the client app, lightbox, tokens) are
-  open. `src/lib/edge/routes.ts`: `galleryRoute(pathname, method)` matches **GET/HEAD only**,
+- **Phase 6 M1 is commits 1–4 done (T6.1–T6.4)**; T6.5 and T6.7 (the client app, the tokens) landed after
+  this check (`3b47e39`); T6.6 (the lightbox) is open. `src/lib/edge/routes.ts`: `galleryRoute(pathname, method)` matches **GET/HEAD only**,
   `/g/<slug>` and `/g/<slug>/data`; anything else under `/g/` is the 404 page. `handler.ts` runs one D1
   batch (the gallery by slug + the studio row), then the cached sets and photo page. The view is a
   union on `kind` (`gallery` | `gate`). The development hosts are `app/g/[slug]/route.ts` and
@@ -148,8 +148,8 @@ answers notes. The full *Selections* screen, filename export and the retouch che
     limited to 60 characters.
 - **UI**: `packages/ui` has `button`, `chip`, `dialog`, `input`, `segmented`, `tabs`, `toggle`,
   `radioCards`, `swatchPicker` and `typography`. There is **no `Progress`**: Phase 5's `UploadPanel`
-  draws its own `role="progressbar"`. `LIGHTBOX_EXTRAS` (`fav`, `favFg`) is Phase 6 T6.7's and not on
-  master yet.
+  draws its own `role="progressbar"`. `LIGHTBOX_EXTRAS` (`fav`, `favFg`) is Phase 6 T6.7's (on master
+  since `3b47e39`).
 - **The manager** (`GalleryManager.tsx`) has the tabs *Photos* and *Settings* (cards: order, delete).
   Its comment reads "Selections, Downloads and Activity tabs come with Phases 8, 9 and 11".
   `listManagerPhotos` pages ≤ 200 photos by `sort_key`.
