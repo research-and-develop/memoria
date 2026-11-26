@@ -34,7 +34,8 @@ const mount = (onDone = vi.fn(), onDismiss = vi.fn()) => render(<SplitSuggestion
 describe('the auto-split suggestion (T5.11)', () => {
   it('shows the parts: the first stays in the set (with the untimed photos), the later ones named by their time span', async () => {
     mount();
-    expect(await screen.findByText('These photos were taken in 2 parts. Split them into sets?')).toBeInTheDocument();
+    expect(await screen.findByText('These photos were taken in parts. Split them into sets?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Split into 2 sets' })).toBeEnabled();
     expect(screen.getByText(/with the photos that have no capture time/)).toBeInTheDocument();
     expect(screen.getByText('Photos: 6 photos, 14:00–14:10')).toBeInTheDocument();
     expect(screen.getByLabelText('New set: 5 photos, 16:00–16:08')).toHaveValue('16:00–16:08');
@@ -53,11 +54,14 @@ describe('the auto-split suggestion (T5.11)', () => {
     expect(JSON.parse(String(init.body))).toEqual({ sourceSetId: 's1', expect: { count: 12, maxTakenKey: '~' }, groups: [{ name: 'Party', from: at('16:00') }] });
   });
 
-  it('a larger gap joins the parts: no suggestion then', async () => {
+  it('a gap that joins the parts keeps the card (to change it back) and disables Split', async () => {
     mount();
-    await screen.findByText(/taken in 2 parts/);
+    await screen.findByText(/taken in parts/);
     await userEvent.selectOptions(screen.getByLabelText('Gap between parts'), '120');
-    expect(screen.queryByText(/taken in/)).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('At this gap the photos make one part.');
+    expect(screen.getByRole('button', { name: 'Split' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Gap between parts'), '60');
+    expect(screen.getByRole('button', { name: 'Split into 2 sets' })).toBeEnabled();
   });
 
   it('nothing to suggest (one part, or a part under 5 photos): nothing is shown, no split is sent', async () => {

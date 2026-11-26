@@ -40,8 +40,13 @@ export function SplitSuggestion({ galleryId, setId, setName, onDone, onDismiss }
     });
   }, [loadTimes]);
 
-  const groups = useMemo(() => (times ? splitByGaps(times.keys.map((k) => ({ takenAt: k === '~' ? null : k })), gap) : []), [times, gap]);
-  if (!times || times.tooMany || !isSplitWorthwhile(groups)) return null;
+  const photos = useMemo(() => (times ? times.keys.map((k) => ({ takenAt: k === '~' ? null : k })) : []), [times]);
+  const groups = useMemo(() => splitByGaps(photos, gap), [photos, gap]);
+  // Offered or not is decided once, at the default gap: after that the card stays, so a gap that
+  // joins everything can be changed back (the card never vanishes under the photographer's hand).
+  const offered = useMemo(() => isSplitWorthwhile(splitByGaps(photos, SPLIT_GAP_DEFAULT_MINUTES)), [photos]);
+  if (!times || times.tooMany || !offered) return null;
+  const worthwhile = isSplitWorthwhile(groups);
 
   // Camera time is local and zoneless: read it as UTC so it is shown as written.
   const asWritten = { locale: zone.locale, timeZone: 'UTC' };
@@ -72,7 +77,7 @@ export function SplitSuggestion({ galleryId, setId, setName, onDone, onDismiss }
   return (
     <section aria-labelledby={`split-${setId}`} className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
       <Text as="h3" id={`split-${setId}`} weight="semibold">
-        These photos were taken in {groups.length} parts. Split them into sets?
+        These photos were taken in parts. Split them into sets?
       </Text>
       <Caption>
         A part starts after a pause of at least the gap below. The first part stays in “{setName}”
@@ -89,7 +94,10 @@ export function SplitSuggestion({ galleryId, setId, setName, onDone, onDismiss }
           </Select>
         )}
       </FormField>
-      <ol className="flex flex-col gap-2">
+      {worthwhile ? null : (
+        <Caption role="status">At this gap the photos make {groups.length === 1 ? 'one part' : 'parts too small to split'}. Choose a shorter gap.</Caption>
+      )}
+      <ol className={`flex flex-col gap-2 ${worthwhile ? '' : 'hidden'}`}>
         <li>
           <Text size="body-sm">
             {setName}: {groups[0]!.count} photos, {span(groups[0]!)}
@@ -97,7 +105,7 @@ export function SplitSuggestion({ galleryId, setId, setName, onDone, onDismiss }
         </li>
         {later.map((g) => (
           <li key={g.from}>
-            <FormField label={`New set: ${g.count} photos, ${span(g)}`}>
+            <FormField label={`New set: ${g.count} photos, ${span(g)}`} className="max-w-md">
               {(ids) => <Input {...ids} value={nameOf(g)} maxLength={SET_NAME_MAX} onChange={(e) => setNames((n) => ({ ...n, [g.from]: e.target.value }))} />}
             </FormField>
           </li>
@@ -105,8 +113,8 @@ export function SplitSuggestion({ galleryId, setId, setName, onDone, onDismiss }
       </ol>
       <FormNote message={error} />
       <div className="flex flex-wrap gap-2">
-        <Button type="button" loading={split.loading} onClick={() => void confirm()}>
-          Split into {groups.length} sets
+        <Button type="button" loading={split.loading} disabled={!worthwhile} onClick={() => void confirm()}>
+          {worthwhile ? `Split into ${groups.length} sets` : 'Split'}
         </Button>
         <Button type="button" variant="ghost" onClick={onDismiss}>
           Keep as one set
