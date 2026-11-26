@@ -1,8 +1,8 @@
 ---
 title: "Phase 6: Client gallery"
 type: plan
-status: ready
-updated: 2026-11-19
+status: in-progress
+updated: 2026-11-26
 related: [plan_202611_mvp.md, plan_202611_p01_core_adapters.md, plan_202611_p03_relay_email.md, plan_202611_p04_studio_settings.md, plan_202611_p05_galleries_upload.md, plan_202611_p07_proofing.md, ../../architecture.md, ../../recipes.md, ../../../AGENTS.md]
 ---
 
@@ -471,6 +471,23 @@ scripts/guards/edge-graph.test.ts       D6.6
 5. With the custom domain: a second view of the same set shows a cache hit (a log field) and reads two
    D1 rows.
 
+**Results (M1, 2026-11-26):**
+
+- **V1: passes.** `npm run verify` on b49e87b (ts-check; 175 test files, 2,687 tests); `npm run build:worker`
+  writes `__gallery/shell.html`, `404.html` and `503.html` (the shell check passes).
+- **V2: passes in part**, on the built Worker (`wrangler dev`, seeded D1; Built → commit 6): link → gallery;
+  password → gate, the wrong password's message, the right one → gallery; themes light, dark and auto (OS
+  dark emulated); the accent and pairing per gallery. The access rules behind the rest (a draft → 404, a
+  preview link opens it and is stripped, a deleted gallery → 404, a password change ends the cookie, no
+  original, email or password in the view, the `mv` cookie) are pinned by the handler, gate and
+  preview-link tests (commits 3 and 4). **Still to see in a browser (the owner)**: *View as client* from
+  the manager, a password change in the manager, the page source, and the font requests in the network panel.
+- **V3: Chrome only** (1440 px and 360 px with touch emulation, keyboard, synthetic swipes, the Cyrillic
+  title in the shell). **Firefox, Safari, an iPhone and an Android phone, the screen reader and the bundle
+  size are the owner's.**
+- **V4–V5: the owner's**, after a deploy and the custom domain (S6.3's numbers go here and in the index's
+  *To verify*).
+
 ## Commits
 
 | # | Commit | Tasks | Extra gate |
@@ -496,7 +513,8 @@ T6.9.
 - [x] T6.5 Client app: header, cover, sets, grids, gate, share, deterrent, mobile
 - [x] T6.6 Lightbox
 - [x] T6.7 Lightbox map, photo text shadow, `scrim` button
-- [ ] Verification 1–3 (4–5 once deployed with the custom domain)
+- [ ] Verification 1–3 (4–5 once deployed with the custom domain): V1 passes; V2 in part and V3 in Chrome (see *Verification → Results*); **the rest of V2, V3 on other browsers and phones, and V4–V5 are the owner's**
+- [x] **M1 done** (2026-11-26, master 79fe998): Phase 6's part of the first usable version
 - [ ] M2: T6.8 protected delivery · T6.9 compare, virtualised grid
 
 ## Built

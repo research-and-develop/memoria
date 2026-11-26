@@ -91,6 +91,13 @@ D1 error / missing shell / missing key                     → the 503 page (/da
   `Set-Cookie`. Access and the studio name are read fresh on every request (2 D1 rows on a hit);
   `content_version` (Phase 5) changes the key when the photos change. `X-Gallery-Cache: hit|miss`
   says which. Inert on `workers.dev`: every view reads D1 there.
+- **The client app** (`components/gallery/`, a client component in the static shell): the server and
+  the hydration render are a fixed placeholder; then `useGalleryView` reads the injected JSON and shows
+  the gate or the gallery (cover, sets, the justified/masonry/square grid laid out by the pure
+  `lib/gallery/layout.ts` from the known sizes, later pages from `/data` by cursor; `?preview=` is
+  stripped from the address bar and forwarded). The lightbox is a full-screen native `<dialog>` in the
+  `lightbox` palette (dark whatever the gallery's theme); the open photo is the hash `#p=<id>`
+  (`photoHash.ts`: the grid pushes it, moving replaces it, Back or Esc closes, a link opens it).
 - **Headers**: the gallery CSP profile (Turnstile kept for the gate, no beacon, no S3 endpoint, the media
   domain in `img-src`), `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`,
   `Cache-Control: private, no-store` for pages and `private, max-age=60` for `/data`.

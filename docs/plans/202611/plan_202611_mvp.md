@@ -29,7 +29,7 @@ the detail for one phase lives only in that phase's plan.
 | 3 | [Relay Worker and email](plan_202611_p03_relay_email.md) | `memoria-relay`, jobs, mail adapters (SMTP, Brevo, SES, Microsoft 365), Settings → Emails, security notices | 1, 2b | in-progress |
 | 4 | [Studio settings](plan_202611_p04_studio_settings.md) | M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks, the media CSP · M2 (after the first usable version): Branding and Galleries screens, logo, presets, client email text, time zone | 2, 2b, 3 | in-progress (M1 done) |
 | 5 | [Galleries and upload](plan_202611_p05_galleries_upload.md) | new gallery, browser image pipeline, gallery manager, sharing · M1–M3 for the first usable version; M4 after it; **M5 before Phase 8** (replace with edited, reprocess, processing switch) | 1, 3, 4 | in-progress (M1–M3 done 2026-11-20) |
-| 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | ready |
+| 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | in-progress (M1 done 2026-11-26) |
 | 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | placeholder |
 | 8 | [Review and delivery](plan_202611_p08_review_delivery.md) | selections screen, filename export, deliver edits | 5 (M5), 7 | placeholder |
 | 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | placeholder |
@@ -189,7 +189,9 @@ Kept from the boilerplate: `site_settings`, `audit_log`, `admin_sessions`, `rate
   `/robots.txt` median 6 (p95 14), `/admin/login` **median 26 ms (p95 37)**, a cold start 182 ms.
   All answered 200, but the free plan's limit is 10 ms per request. **Decided (2026-11-17):** the
   gallery is option B with gates S6.1–S6.4 (Phase 6); the admin side moves to Workers Paid only when
-  the tail shows `exceededCpu` (no code change).
+  the tail shows `exceededCpu` (no code change). **Galleries built that way** (Phase 6 M1, 2026-11-26;
+  S6.1 and S6.2 passed locally): S6.3's numbers (the gallery page, `/data`, a cold request) come with
+  the first deploy (Phase 6 Verification 4) (6).
 - Against the real bucket, from a browser with `apps/web/r2-cors.json` applied: a presigned PUT and
   GET, `response-content-disposition` honoured, and a PUT with another Content-Type refused (Phase 1,
   Verification 5) (5).

@@ -24,7 +24,7 @@ The project wiki. Conventions: [wiki-conventions.md](wiki-conventions.md).
   - [p03 Relay Worker and email](plans/202611/plan_202611_p03_relay_email.md) — `in-progress`
   - [p04 Studio settings](plans/202611/plan_202611_p04_studio_settings.md) — `in-progress`
   - [p05 Galleries and upload](plans/202611/plan_202611_p05_galleries_upload.md) — `in-progress` (M1–M3 done; M4, M5 next)
-  - [p06 Client gallery](plans/202611/plan_202611_p06_client_gallery.md) — `ready`
+  - [p06 Client gallery](plans/202611/plan_202611_p06_client_gallery.md) — `in-progress` (M1 done; M2 later)
   - [p07 Proofing](plans/202611/plan_202611_p07_proofing.md) — `placeholder`
   - [p08 Review and delivery](plans/202611/plan_202611_p08_review_delivery.md) — `placeholder`
   - [p09 Downloads](plans/202611/plan_202611_p09_downloads.md) — `placeholder`
