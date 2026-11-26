@@ -499,6 +499,44 @@ Decided by the owner (2026-11-17):
 5. **The M1 / M2 split** (D4.1): as proposed; the gallery header shows the studio name in the display
    font until the logo arrives in M2.
 
+Open for M2 (lane B, 2026-11-26, checked against master 5c5341e before coding; each with a
+recommendation):
+
+6. **T4.4, "about N KB a photo from a fixed table"**: no table exists and no sizes were measured
+   (Phase 5 V5 records them in production). **Recommendation: leave the line out of T4.4** and add it
+   once real sizes exist (from `photos.bytes` of the studio's own galleries, or V5's numbers), rather than
+   invent bytes-per-pixel figures that a photographer would trust.
+7. **T4.8, the logo**, which the plan leaves open:
+   a. *Files*: PNG or WebP (never SVG: AGENTS.md → Media), ≤ 1 MB, ≤ 2000 px, transparency kept;
+      `branding/logos/<uuid>.<ext>` through the watermark's mint → PUT → `head()` flow; without the public
+      media domain the card says so (D4.14). **Recommended.**
+   b. *Light and dark*: `light` = for light backgrounds, `dark` = for dark ones; **when only one is set it
+      is used on both**; emails (light) use `light`, else `dark`. Remove buttons; old objects are kept
+      (D4.11's rule).
+   c. *Live, not snapshotted*: the logo is the studio's identity, like its name (which the gallery
+      reads fresh on every request), so a gallery shows the **current** logo; D4.3 snapshots a gallery's
+      look, not the studio. The edge reads the `branding` row in the same statement as the `studio` row
+      (`WHERE key IN (…)`: one more row read per view). **Recommended.**
+   d. *Size*: the gallery header shows it at 32 px high (40 px from `sm`), at most 160 px wide, with the
+      studio name as `alt`; the cover keeps the title. Emails: at most 160 × 48 px.
+8. **T4.11, time zone and locale**, which the plan leaves open:
+   a. *What locale changes*: **dates only** (month and day names, order); every UI string stays in the
+      product's language (AGENTS.md). With `bg-BG` a gallery reads "14 септември 2026" in an English page.
+      One locale for the admin and the galleries. **Recommended** (a per-gallery language is a later
+      phase's).
+   b. *Which locales*: a curated list, one entry each to extend: `en-GB` (default), `en-US`, `bg-BG`,
+      `de-DE`, `fr-FR`, `es-ES`, `it-IT`, `nl-NL`, `pl-PL`, `pt-PT`, `ro-RO`, `el-GR`.
+   c. *How dates are formatted*: `@repo/ui/date` today formats with date-fns in the **viewer's** time
+      zone and English names. **Recommendation: `Intl.DateTimeFormat` with an explicit `timeZone` and
+      `locale`** on both sides (`lib/dates.ts` and `@repo/ui/date`, which gains named styles such as
+      `date`, `dateLong`, `dateTime` in place of date-fns patterns at its 5 call sites; `fromNow` through
+      `Intl.RelativeTimeFormat`). No new dependency and no date-fns locale bundles (Workers and browsers
+      ship full ICU). Calendar dates (`YYYY-MM-DD`, the shoot date) never shift by time zone.
+   d. *Time zone*: IANA, default `UTC` until saved; checked by `Intl.DateTimeFormat` (a `RangeError` →
+      400). The form offers `Intl.supportedValuesOf('timeZone')` (computed in the browser) and preselects
+      the browser's zone as a suggestion, never silently. Both fields live in **Settings → Studio**, next to
+      the name and the website address. **Recommended.**
+
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
 - Phase 4 row: "M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks,
