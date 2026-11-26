@@ -30,6 +30,24 @@ Galleries publish on schedule, warn the client before they expire and act on exp
 
 - Status stored, or derived from `publish_at` / `expires_at` at read time?
 
+## From Phase 3
+
+- **Scheduled jobs**: `upsertScheduledJobStatement` (`lib/db/queries/jobs/write.ts`) schedules a job
+  with a dedupe key, or moves it while still pending; `cancelPendingJobsStatement({ ref, kind, now,
+  when? })` cancels by `ref` (a gallery's jobs: `ref = gallery:<id>`, as `gallery.purge` does). A
+  reminder's dedupe key includes the expiry date, so a changed date schedules a new one instead of
+  colliding with the old key (held 30 days once finished).
+- Lifecycle jobs run at **priority 1** (after emails, priority 0).
+- **Emails** go only through the relay: a route puts `emailJobStatement(…)` in its batch, then
+  `nudgeRelay()` (docs/recipes.md → An email template). A template that needs data stores ids in its
+  parameters and reads the rest in its optional `load` step at send time (model:
+  `lib/email/templates/galleryReady.ts`, Phase 5 D5.20); a `JobError(code, { permanent: true })` there
+  needs a sentence in `lib/email/views.ts`.
+- **Emails a visitor triggers** follow D3.15 (AGENTS.md → Emails to visitors): capped per recipient
+  (2 a day, `rate_limits`) and overall (a daily cap); a name a visitor typed never in a subject or a
+  From/Reply-To header, stripped of control and bidi characters, ≤ 60 characters.
+- **Reminders carry `List-Unsubscribe`** (D3.15).
+
 ## To be written
 
 Design (modules, routes, migration SQL, query modules, components) · edge cases and limits (CPU,

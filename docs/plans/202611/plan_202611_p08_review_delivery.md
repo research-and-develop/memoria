@@ -36,6 +36,19 @@ The photographer reviews a submitted selection, exports filenames to Lightroom/C
 - The sidebar lists *Selections* as *Soon* (`components/admin/nav.ts`, `soonPhase: 8`): the commit that adds
   its page drops the flag (`nav.test.ts`). Pages start with `PageHeader`.
 
+## From Phase 3
+
+- **Emails** go only through the relay: a route puts `emailJobStatement(…)` in its batch, then
+  `nudgeRelay()` (docs/recipes.md → An email template). A template that needs data stores ids in its
+  parameters and reads the rest in its optional `load` step at send time (model:
+  `lib/email/templates/galleryReady.ts`, Phase 5 D5.20); a `JobError(code, { permanent: true })` there
+  needs a sentence in `lib/email/views.ts`.
+- **Emails a visitor triggers** follow D3.15 (AGENTS.md → Emails to visitors): capped per recipient
+  (2 a day, `rate_limits`) and overall (a daily cap); a name a visitor typed never in a subject or a
+  From/Reply-To header, stripped of control and bidi characters, ≤ 60 characters.
+- A delivery notice to the client is a template like `gallery.ready`: `params` hold ids only, never a
+  link that acts or a secret (a failed job keeps its params for 30 days).
+
 ## To be written
 
 Design (modules, routes, migration SQL, query modules, components) · edge cases and limits (CPU,

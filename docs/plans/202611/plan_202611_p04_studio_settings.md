@@ -110,6 +110,9 @@ studio time zone and locale replacing the constants in `lib/dates.ts`.
   paragraphs, action })`. The mail settings (`site_settings` row `mail`) already hold the **From name and
   reply-to** (D3.17), so the old T4.4 loses "test email" and "sender name and reply-to" as settings; what
   is left is the editable text of client emails and the From name in `EmailContext` for sign-offs (M2).
+- **From Phase 5** (2026-11-20): `EMAIL_TEMPLATES` also holds `gallery.ready` (`templates/galleryReady.ts`),
+  whose optional `load` step reads the gallery at send time; T4.10's editable client email text starts
+  from its wording (greeting, one paragraph per purpose, the password line, *Open the gallery*).
 - **Dates**: `lib/dates.ts` has `APP_LOCALE = 'en-GB'`, `APP_TIME_ZONE = 'UTC'` as constants (M2).
 - **Primitives available**: `Segmented`, `Toggle`, `Button`, the `@repo/ui/input` fields, `Dialog`. No
   radio-card or swatch primitive. The selectable `Chip`, `Tabs` and the `scrim` token arrive in Phase 5

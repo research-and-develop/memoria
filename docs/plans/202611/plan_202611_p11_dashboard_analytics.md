@@ -39,6 +39,14 @@ The studio dashboard shows what needs attention and how galleries are used; per-
 - The dashboard (`app/admin/(panel)/page.tsx`) already shows the recovery-codes banner
   (`RecoveryCodesBanner`); keep it above the new content.
 
+## From Phase 3
+
+- **IP expiry** is a step in the daily `housekeeping` job (`lib/jobs/housekeeping.ts`), not a new cron
+  (the free plan allows 5 Cron Triggers per account; the relay has one). Keep each step bounded (a
+  `LIMIT` per run; a backlog clears over the following days).
+- The dashboard's failed jobs: `jobs` rows with `status = 'failed'` (`last_error` holds the code and a
+  masked detail, admin only); purges log `purge_run` and fail as the runner's `job_failed` (Phase 5).
+
 ## To be written
 
 Design (modules, routes, migration SQL, query modules, components) · edge cases and limits (CPU,
