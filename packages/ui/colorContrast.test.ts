@@ -64,6 +64,16 @@ describe('gallery theme contrast', () => {
     expect(contrastRatio(text, surface, themes[theme])).toBeGreaterThanOrEqual(AA);
   });
 
+  // A form's error text and the invalid field's border (the gate, plan p06): `danger` on every gallery
+  // surface, the lightbox's included.
+  it.each((['light', 'dark', 'lightbox'] as const).flatMap((theme) => ['surface', 'ground', 'wash', 'danger-wash'].map((s) => [theme, s] as const)))(
+    '%s: danger on %s (AA)',
+    (theme, surface) => {
+      const colors = theme === 'lightbox' ? lightbox : themes[theme];
+      expect(contrastRatio('danger', surface, colors)).toBeGreaterThanOrEqual(AA);
+    },
+  );
+
   // The lightbox (T6.7): text roles on its panels; its own accent, its focus ring and the primary
   // button's text (`inverse`, the near-black under a light accent).
   it.each(['surface', 'ground', 'wash'].flatMap((s) => ['ink', 'ink-2', 'ink-muted', 'accent-ink'].map((t) => [t, s] as const)))(

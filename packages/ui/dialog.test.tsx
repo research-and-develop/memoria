@@ -26,6 +26,22 @@ function Harness({ onClose = () => {} }: { onClose?: () => void }) {
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
 
 describe('Dialog', () => {
+  it.each([
+    ['modal', ['m-auto', 'max-w-md', 'bg-surface'], 'p-6'],
+    ['drawer', ['mr-auto', 'w-drawer'], 'h-full'],
+    ['fullscreen', ['m-0', 'h-dvh', 'w-screen', 'max-w-none', 'max-h-none', 'bg-ground'], 'h-full'],
+  ] as const)('the %s variant', (variant, dialogClasses, contentClass) => {
+    render(
+      <Dialog open onClose={() => {}} variant={variant} aria-label="Example" className={variant === 'fullscreen' ? 'bg-ground' : undefined}>
+        x
+      </Dialog>,
+    );
+    expect(dialog()).toHaveClass(...dialogClasses);
+    // The owner's fill replaces the default one (twMerge), it is not added next to it.
+    if (variant === 'fullscreen') expect(dialog()).not.toHaveClass('bg-surface');
+    expect(dialog().firstElementChild).toHaveClass(contentClass);
+  });
+
   it('opens with the prop, locks the page scroll, and on close restores it and returns focus', () => {
     render(<Harness />);
     const opener = screen.getByRole('button', { name: 'Open' });

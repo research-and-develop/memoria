@@ -494,7 +494,7 @@ T6.9.
 - [x] T6.3 Gallery handler, injection, access, visitor cookie, headers, cache, `worker.ts`, dev routes
 - [x] T6.4 Gate route (IPv6 /64 keys, HMAC compare, daily notice), preview links, `Turnstile` `siteKey`
 - [x] T6.5 Client app: header, cover, sets, grids, gate, share, deterrent, mobile
-- [ ] T6.6 Lightbox
+- [x] T6.6 Lightbox
 - [x] T6.7 Lightbox map, photo text shadow, `scrim` button
 - [ ] Verification 1–3 (4–5 once deployed with the custom domain)
 - [ ] M2: T6.8 protected delivery · T6.9 compare, virtualised grid
@@ -697,10 +697,55 @@ Different from the design above:
   the `scrim-ink` rule (approved by lane A). The test views live in `lib/testing/galleryViews.ts` (colours
   through `tokenHex`, so no raw literals).
 - The gate route's fixed-window tests now run under `atFixedTime` (a slow run could cross a window edge).
-- **Not yet checked in a browser** (Verification 2, look): the Worker build was stopped for low memory.
-  Lane A moved the check to commit 6, one build for both.
+- **Not checked in a browser in this commit** (the Worker build was stopped for low memory); lane A moved
+  the check to commit 6, which covers both (see there).
 - Tests: `layout.test.ts` (29), `GalleryApp.test.tsx`, `Gate.test.tsx`, the guard, the contrast,
   accent and `cn` rows.
+
+**Commit 6 (T6.6), 2026-11-26, lane B.** As designed (D6.16), with these choices:
+
+- **The hash** (`components/gallery/photoHash.ts`): opening a photo from the grid `pushState`s `#p=<id>`
+  (marked in `history.state`), moving to another photo `replaceState`s it, so Back closes the lightbox
+  instead of stepping through every photo seen. Close and Esc go Back when the lightbox pushed the entry;
+  when a link opened it, the hash is dropped in place (Back would leave the gallery). The helpers announce
+  their own change (`pushState` fires no event); `usePhotoHash` listens to it, `hashchange` and `popstate`.
+- **A link to a photo not loaded yet**: the set's next pages are loaded to find it, at most
+  `SEEK_PAGES` (4, about 2,000 photos: each page is 500 rows read), then the other loaded sets; not found →
+  the hash is dropped.
+- **The dialog**: `@repo/ui/dialog` gains a `fullscreen` variant (the whole viewport, the owner paints
+  it); the lightbox sets `data-gallery-theme="lightbox"` on it, so it is dark whatever the gallery's theme.
+  The counter (`N of M`) is `aria-live`. Controls are `scrim` buttons; previous/next are absent at the ends.
+- **Images**: the display copy at `object-contain` fades in over its thumbnail once loaded; the next and
+  previous display copies are preloaded (`new Image()`). Within `LOAD_AHEAD` (5) photos of the end of what
+  is loaded, the next page is asked for; Next past the last loaded photo waits for it and moves on.
+- **Swipe**: pointer events on the stage (`touch-pan-y touch-pinch-zoom`, so pinch zoom and vertical
+  scroll stay the browser's); `lib/gallery/swipe.ts` (pure, table-tested): 50 px, more horizontal than
+  vertical.
+- **The filmstrip** (thumbnails, the current one ringed, `aria-current`) shows from `sm` up; a phone swipes
+  (the plan did not say; the strip would take a fifth of a phone's height).
+- The deterrent of selection galleries applies in the lightbox too.
+- Tests: `Lightbox.test.tsx` (open, ←/→, Next across a page, swipe, preload, filmstrip, Close, Back, Esc,
+  links to a photo on a later page or to an unknown one, the deterrent), `swipe.test.ts`, the dialog's
+  variant rows.
+- **`danger` on the dark grounds (found in the browser check)**: the gate's error text used the studio's
+  dark red, about 2.5:1 on a dark gallery. The `dark` and `lightbox` maps now carry `danger`
+  `#F2867A` (wash `#2A1715`); the light map keeps the studio's. Contrast rows: `danger` on surface, ground,
+  wash and its wash in all three maps.
+- **Browser check (Verification 2 look and 3 lightbox, T6.5 + T6.6), 2026-11-26**: `npm run build:worker`,
+  then the Worker under `wrangler dev` on a seeded local D1 (four galleries: 510 + 14 + 0 photos justified
+  light, 30 masonry dark, 9 square auto with no cover, a 4-photo password gallery), Chromium only:
+  - 1440 px: the cover with the Cyrillic title in the classic pairing, *View gallery* scrolls to the
+    grid, the welcome note as text, the set tabs with counts, the justified grid (no sideways scroll).
+  - The lightbox: dark whatever the theme, focus on Close, `2 of 510`; ←/→ replace the hash (history
+    length unchanged); Esc and Back close it, focus returns to the grid photo, scroll kept; Next from photo
+    498 crosses into page 2 with one `/data` request (asked ahead); a link to photo 505 loads page 2 and
+    opens it; Esc on a linked photo drops the hash and keeps the query.
+  - 360 px (touch emulation): 2-column masonry, the lightbox full-screen, swipe left/right moves, a short
+    or vertical one does not (synthetic pointer events; `touch-action: pan-y pinch-zoom`), no filmstrip.
+  - The password gallery at 360 px: Turnstile (test key) gives a token, a wrong password shows the
+    message and clears the field, the right one reloads into the gallery. Auto theme follows the OS (dark
+    emulated); no cover → the title. Console: only the wrong password's 401.
+  - Not covered here: Firefox, Safari and real phones (Verification 3, the owner).
 
 ## Review log
 

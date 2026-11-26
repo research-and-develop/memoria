@@ -11,7 +11,8 @@ import studio from './studio.mjs';
  * gallery), `wash` = the gallery surface, `ink` = fg, `ink-2` = `ink-muted` = muted (the design has one
  * secondary text colour), `line` = border. The accent roles here are Pine's (what a gallery without
  * `data-gallery-accent` shows); `galleryAccent.test.ts` checks they equal `galleryAccent('pine', …)`.
- * Roles a gallery does not use (`alert`, `danger`, the status pills) keep the studio's values.
+ * Roles a gallery does not use (`alert`, the status pills) keep the studio's values; `danger` (a form's
+ * error) is the studio's on the light map and a light red on the dark ones.
  *
  * `inverse` is the text on an ACCENT fill (computed per swatch). In the dark theme `ink` is light,
  * so `bg-ink text-inverse` (the `dark` Button variant) is not legible there: gallery screens use the
@@ -19,6 +20,13 @@ import studio from './studio.mjs';
  *
  * Plain data plus one import: the preset (Node), the tests and client components read it.
  */
+
+/**
+ * A form's error (the gate's wrong password; later the visitor forms) on a dark ground: the studio's
+ * dark red is about 2.5:1 on near-black, so the dark maps carry a light red (AA on ground, surface and
+ * wash; `colorContrast.test.ts`). The light map keeps the studio's.
+ */
+const DARK_DANGER = Object.freeze({ DEFAULT: '#F2867A', wash: '#2A1715' });
 
 /** Studio roles a gallery does not use, kept so both maps have exactly the studio's keys. */
 const unused = {
@@ -84,7 +92,7 @@ export const dark = {
   inverse: '#FFFFFF',
   /** Over a photo, like the studio's. */
   scrim: studio.colors.scrim,
-  ...unused,
+  ...unused,  danger: DARK_DANGER,
 };
 
 /**
@@ -121,6 +129,7 @@ export const lightbox = {
   inverse: '#16171A',
   scrim: studio.colors.scrim,
   ...unused,
+  danger: DARK_DANGER,
 };
 
 /**

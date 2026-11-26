@@ -11,15 +11,17 @@ import type { GalleryPageView } from '@/lib/edge/gallery/view';
 import { Cover } from './Cover';
 import { GalleryHeader } from './GalleryHeader';
 import { usePreviewToken } from './hooks';
+import { Lightbox } from './Lightbox';
 import { toPhotoRef } from './media';
+import { closePhoto, openPhoto, showPhoto, usePhotoHash } from './photoHash';
 import { PhotoGrid } from './PhotoGrid';
 import { SETS_ID, SetNav } from './SetNav';
 import { useSetPages } from './useSetPages';
 
 export const PHOTOS_ID = 'photos';
 
-/** The hash of an open photo (plan p06 D6.16: a link opens it, Back closes it; the lightbox, T6.6). */
-export const photoHash = (id: string) => `#p=${id}`;
+/** Pages a link to a photo may load while looking for it in its set (each page is 500 rows read). */
+export const SEEK_PAGES = 4;
 
 function scrollToPhotos() {
   const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,7 +31,8 @@ function scrollToPhotos() {
 /**
  * A gallery a visitor may see (plan p06 T6.5): the header (studio, Share, the sets), the cover, the
  * welcome note (plain text), and the selected set's photos in the gallery's grid; the next 500 load
- * as the visitor nears the end (or on *Show more photos*). Opening a photo puts it in the hash.
+ * as the visitor nears the end (or on *Show more photos*). The open photo is the hash (`#p=<id>`,
+ * `photoHash.ts`): opening one pushes it, the lightbox replaces it, Back or Esc closes it.
  */
 export function GalleryPage({ view }: { view: GalleryPageView }) {
   const { gallery, sets, media } = view;
@@ -61,8 +64,43 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
 
   const open = (index: number) => {
     const photo = photos[index];
-    if (photo) window.location.hash = photoHash(photo.id);
+    if (photo) openPhoto(photo.id);
   };
+
+  // The open photo. A link may name one not loaded yet: look a few pages further in this set, then in
+  // the other loaded sets; not found → the hash is dropped.
+  const openId = usePhotoHash();
+  const openIndex = openId ? photos.findIndex((p) => p.id === openId) : -1;
+  const sought = useRef<{ id: string; pages: number } | null>(null);
+  useEffect(() => {
+    if (!openId || openIndex >= 0 || !setId) return;
+    if (loading || (!current && failed !== setId)) return;
+    if (sought.current?.id !== openId) sought.current = { id: openId, pages: 0 };
+    if (current?.next && failed !== setId && sought.current.pages < SEEK_PAGES) {
+      sought.current.pages += 1;
+      loadMore();
+      return;
+    }
+    const other = Object.entries(pages).find(([id, page]) => id !== setId && page.photos.some(([pid]) => pid === openId));
+    if (other) setSetId(other[0]);
+    else closePhoto();
+  }, [openId, openIndex, setId, loading, current, failed, pages, loadMore]);
+
+  // Next past the last loaded photo: when the next page arrives, its first photo.
+  const advanceFrom = useRef<number | null>(null);
+  const nextPage = useCallback(() => {
+    advanceFrom.current = photos.length - 1;
+    loadMore();
+  }, [photos.length, loadMore]);
+  useEffect(() => {
+    const from = advanceFrom.current;
+    if (from === null) return;
+    const next = photos[from + 1];
+    if (next) {
+      advanceFrom.current = null;
+      showPhoto(next.id);
+    } else if (!current?.next || failed === setId) advanceFrom.current = null;
+  }, [photos, current?.next, failed, setId]);
 
   const grid = setId ? (
     <>
@@ -113,6 +151,24 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
           grid
         )}
       </section>
+      {openIndex >= 0 ? (
+        <Lightbox
+          photos={photos}
+          index={openIndex}
+          total={set?.count ?? photos.length}
+          hasMore={Boolean(current?.next)}
+          media={media}
+          galleryId={gallery.id}
+          protect={gallery.protect}
+          onShow={(i) => {
+            const p = photos[i];
+            if (p) showPhoto(p.id);
+          }}
+          onLoadMore={loadMore}
+          onNextPage={nextPage}
+          onClose={closePhoto}
+        />
+      ) : null}
     </main>
   );
 }

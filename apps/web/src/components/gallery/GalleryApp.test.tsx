@@ -89,11 +89,11 @@ describe('GalleryApp', () => {
   });
 
   it('strips ?preview= from the address bar (hash kept) and forwards it to /data on a set switch', async () => {
-    window.history.replaceState(null, '', '/g/maria-jonas-k2m4?preview=123.abc#p=x');
+    window.history.replaceState(null, '', '/g/maria-jonas-k2m4?preview=123.abc#welcome');
     mount(pageView());
     render(<GalleryApp />);
     expect(window.location.search).toBe('');
-    expect(window.location.hash).toBe('#p=x');
+    expect(window.location.hash).toBe('#welcome');
     fireEvent.click(screen.getByRole('tab', { name: /Party/ }));
     expect(await screen.findByRole('img', { name: 'Photo 1 of 2' })).toBeInTheDocument();
     expect(urls()).toEqual([`/g/maria-jonas-k2m4/data?set=${SET_B}&preview=123.abc`]);

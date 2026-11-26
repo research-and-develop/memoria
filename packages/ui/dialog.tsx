@@ -11,14 +11,16 @@ import { twMerge } from './cn';
  *
  *   <Dialog open={open} onClose={() => setOpen(false)} aria-labelledby="title">…</Dialog>
  *
- * `variant`: `modal` (centred panel) or `drawer` (full-height panel from the left). The first focus
+ * `variant`: `modal` (centred panel), `drawer` (full-height panel from the left) or `fullscreen` (the
+ * whole viewport: a photo viewer; the owner paints it, e.g. `bg-ground`). The first focus
  * goes to an element with `autoFocus` inside, else to the dialog's first focusable element.
  */
-export type DialogVariant = 'modal' | 'drawer';
+export type DialogVariant = 'modal' | 'drawer' | 'fullscreen';
 
 const VARIANT: Record<DialogVariant, { dialog: string; content: string }> = {
   modal: { dialog: 'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-panel', content: 'p-6' },
   drawer: { dialog: 'm-0 mr-auto h-full max-h-full w-drawer max-w-[85vw] motion-safe:animate-drawer-in', content: 'h-full' },
+  fullscreen: { dialog: 'm-0 h-dvh max-h-none w-screen max-w-none overflow-hidden', content: 'h-full' },
 };
 
 export type DialogProps = Omit<React.DialogHTMLAttributes<HTMLDialogElement>, 'open'> & {
