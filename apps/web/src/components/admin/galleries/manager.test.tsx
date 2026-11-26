@@ -111,6 +111,25 @@ describe('GalleryManager', () => {
     await waitFor(() => expect(bodyOf('POST', `/api/admin/galleries/${G}/photos/bulk`)).toEqual({ ids: ['p2'], action: 'move', setId: 's2' }));
   });
 
+  it('Shift-click selects the ready photos between; Select all and Clear act on the loaded photos', async () => {
+    const photo = (n: number, status = 'ready') => ({ ...PHOTOS[0]!, id: `p${n}`, filename: `IMG_${n}.jpg`, status });
+    routes[`GET /api/admin/galleries/${G}/photos`] = [{ status: 200, body: { data: [photo(1), photo(2), photo(3, 'uploading'), photo(4), photo(5)], next: null } }];
+    const user = userEvent.setup();
+    renderManager();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select IMG_1.jpg' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select IMG_4.jpg' }));
+    await user.keyboard('{/Shift}');
+    // The unfinished IMG_3 has no checkbox and is never selected.
+    expect(within(screen.getByRole('toolbar', { name: 'Selected photos' })).getByText('3 selected')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select IMG_5.jpg' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText('4 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select all' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
   it('reorders sets with the arrow buttons; the first cannot move up', async () => {
     renderManager();
     await userEvent.click(await screen.findByRole('button', { name: 'Move Ceremony up' }));

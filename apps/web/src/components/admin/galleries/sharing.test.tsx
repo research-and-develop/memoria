@@ -52,6 +52,38 @@ describe('SharingPanel', () => {
     expect(await screen.findByText('maple-river-42')).toBeInTheDocument();
   });
 
+  it('downloads the QR as an SVG and a PNG named after the slug; a browser without a canvas is told', async () => {
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:x');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const ctx = { fillStyle: '', fillRect: vi.fn() };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never);
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done: BlobCallback) {
+      done(new Blob(['png'], { type: 'image/png' }));
+    });
+    try {
+      renderPanel();
+      await userEvent.click(screen.getByRole('button', { name: 'Download SVG' }));
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('maria-jonas-abcdefghjk-qr.svg');
+      const svg = createObjectURL.mock.calls[0]![0];
+      expect(svg.type).toBe('image/svg+xml');
+      expect(await svg.text()).toContain('fill="#000000"');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download PNG' }));
+      await waitFor(() => expect((click.mock.contexts[1] as HTMLAnchorElement).download).toBe('maria-jonas-abcdefghjk-qr.png'));
+      expect(ctx.fillRect).toHaveBeenCalled();
+
+      getContext.mockImplementation((() => null) as never);
+      await userEvent.click(screen.getByRole('button', { name: 'Download PNG' }));
+      expect(await screen.findByText('This browser cannot make the PNG. Download the SVG instead.')).toBeInTheDocument();
+      expect(click).toHaveBeenCalledTimes(2);
+    } finally {
+      click.mockRestore();
+      getContext.mockRestore();
+      toBlob.mockRestore();
+    }
+  });
+
   it('New link asks first, then refreshes the page', async () => {
     renderPanel();
     await userEvent.click(screen.getByRole('button', { name: 'New link' }));

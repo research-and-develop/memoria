@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@repo/ui/button';
 import { twMerge } from '@repo/ui/cn';
 import { Caption, Text } from '@repo/ui/typography';
 
 import { adminFetch } from './adminFetch';
+import { clickSelection } from './selection';
 
 export type ManagerPhoto = {
   id: string;
@@ -22,7 +23,7 @@ export type ManagerPhoto = {
 /**
  * One set's photos (plan p05 → Screens, D5.14): pages of 200 from the API, thumbs at their aspect
  * ratio on the placeholder colour, lazily loaded; a checkbox per ready photo; *Cover* and *Hidden*
- * badges. `version` changes whenever the parent wants a reload (after a bulk action or an upload).
+ * badges; Shift-click selects a range, *Select all* / *Clear* the loaded photos (T5.13). `version` changes whenever the parent wants a reload (after a bulk action or an upload).
  */
 export function PhotoGrid({
   galleryId,
@@ -43,6 +44,8 @@ export function PhotoGrid({
   const [next, setNext] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The last plainly clicked photo: where a Shift-click range starts. */
+  const anchor = useRef<string | null>(null);
 
   const page = useCallback(
     (cursor: string | null, signal?: AbortSignal) =>
@@ -56,6 +59,7 @@ export function PhotoGrid({
     void page(null, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) {
+        anchor.current = null;
         setPhotos(result.data);
         setNext((result.body.next as string | null) ?? null);
         setError(null);
@@ -76,38 +80,50 @@ export function PhotoGrid({
     } else setError(result.error);
   }
 
-  const toggle = (id: string) => {
-    const nextSelected = new Set(selected);
-    if (nextSelected.has(id)) nextSelected.delete(id);
-    else nextSelected.add(id);
-    onSelectedChange(nextSelected);
+  const toggle = (id: string, shift: boolean) => {
+    const order = photos.map((p) => ({ id: p.id, selectable: p.status === 'ready' }));
+    onSelectedChange(clickSelection({ order, selected, anchor: anchor.current, id, shift }));
+    anchor.current = id;
   };
+  const ready = photos.filter((p) => p.status === 'ready');
 
   if (error) return <Text tone="danger">{error}</Text>;
   if (loaded && photos.length === 0) return <Caption>No photos in this set yet.</Caption>;
 
   return (
     <div className="flex flex-col gap-4">
+      {ready.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" size="sm" disabled={ready.every((p) => selected.has(p.id))} onClick={() => onSelectedChange(new Set([...selected, ...ready.map((p) => p.id)]))}>
+            Select all
+          </Button>
+          <Button variant="ghost" size="sm" disabled={selected.size === 0} onClick={() => onSelectedChange(new Set())}>
+            Clear
+          </Button>
+          <Caption>Shift-click selects a range.</Caption>
+        </div>
+      ) : null}
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {photos.map((photo) => {
           const isSelected = selected.has(photo.id);
-          const ready = photo.status === 'ready';
+          const isReady = photo.status === 'ready';
           return (
             <li key={photo.id}>
               <label
                 className={twMerge(
-                  'relative block overflow-hidden rounded-control ring-offset-2 ring-offset-ground',
-                  ready && 'cursor-pointer',
+                  'relative block select-none overflow-hidden rounded-control ring-offset-2 ring-offset-ground',
+                  isReady && 'cursor-pointer',
                   isSelected && 'ring-2 ring-focus',
                 )}
                 style={{ aspectRatio: `${photo.width} / ${photo.height}`, backgroundColor: photo.color }}
               >
                 {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.filename} loading="lazy" className={twMerge('size-full object-cover', photo.hidden && 'opacity-50')} /> : null}
-                {ready ? (
+                {isReady ? (
                   <input
                     type="checkbox"
                     checked={isSelected}
-                    onChange={() => toggle(photo.id)}
+                    // A checkbox's change comes from a click (mouse, or Space): its Shift key is the range's.
+                    onChange={(e) => toggle(photo.id, (e.nativeEvent as MouseEvent).shiftKey === true)}
                     aria-label={`Select ${photo.filename}`}
                     className="absolute left-2 top-2 size-5 accent-accent"
                   />

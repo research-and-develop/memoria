@@ -18,6 +18,7 @@ import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galle
 
 import { adminFetch } from './adminFetch';
 import { PublishButton } from './PublishButton';
+import { QrDownloads } from './QrDownloads';
 
 export type SharingGallery = {
   id: string;
@@ -142,7 +143,12 @@ function LinkSection({ gallery, siteUrl }: { gallery: SharingGallery; siteUrl: s
         <CopyButton value={url} />
       </div>
       {!gallery.published ? <Caption>The link works once the gallery is published.</Caption> : null}
-      {origin ? <QrCode value={url} label={`QR code for ${url}`} size={160} /> : null}
+      {origin ? (
+        <>
+          <QrCode value={url} label={`QR code for ${url}`} size={160} />
+          <QrDownloads url={url} slug={gallery.slug} />
+        </>
+      ) : null}
       <div>
         <Button variant="ghost" size="sm" onClick={() => setConfirm(true)}>
           New link

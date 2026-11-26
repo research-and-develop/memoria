@@ -1539,6 +1539,18 @@ lane A), plus:
   key, stale count, stale last time, the set cap, the parser's refusals, a foreign set, capture-times), the
   suggestion (5), the uploader (3).
 
+**Commit M4-3 (T5.13 e, f), 2026-11-26, lane B.** As decided (Open question 16e, f):
+
+- **Ranges**: `components/admin/galleries/selection.ts` (`clickSelection`, pure, table-tested): a click
+  selects or clears one photo and becomes the anchor; Shift-click gives every ready photo from the anchor
+  to it the clicked photo's new state. The grid gains *Select all* / *Clear* (the loaded photos) and a hint;
+  the tiles are `select-none`, so Shift-click selects no page text.
+- **QR download**: `lib/qr/qrImage.ts` (the module matrix, the path, the SVG file, the PNG drawn on a
+  canvas at whole pixels per module, about 1024 px); `QrCode` reuses it. `QrDownloads` in the Share
+  panel: *Download PNG* / *Download SVG*, `<slug>-qr.*`, black on white from `packages/ui/theme/qr.mjs`
+  (`QR_INKS`). A browser without a 2D canvas is told to take the SVG.
+- Tests: `clickSelection` (8), `qrImage` (7), the grid's range and *Select all* (1), the downloads (1).
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;
@@ -1677,8 +1689,8 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
          refused when the source set changed meanwhile, by comparing the count and the max `taken_key` the
          client sent in the statements' WHERE (nothing is read first).
        `splitByGaps` is pure (`lib/galleries/splitByGaps.ts`), table-tested.
-16. **T5.13, the manager parts** (lane B, 2026-11-26, checked against master 9513d12; lane C's draft and
-    resume are designed under T5.13 itself):
+16. **Answered (lane A, 2026-11-26): a–f as recommended, with the additions below.** **T5.13, the manager
+    parts** (lane B, checked against master 9513d12; lane C's draft and resume are designed under T5.13 itself):
     a. *Custom order*: a third sort value **`custom`** (*Custom* in Settings → Order, in presets too).
        - **Switching to it keeps the current order**: the resort renumbers each set from its current
          `sort_key` (`row_number() OVER (PARTITION BY set_id ORDER BY sort_key)`, one statement, the same
@@ -1726,6 +1738,14 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
        - The PNG is 1024 px, drawn on a canvas from the same module matrix (crisp, no rasterised SVG).
        - Files are named `<slug>-qr.png` / `.svg`. Offered while unpublished too (the caption already says
          the link works once published). **Recommended.**
+    *Lane A's additions*:
+    - **Key growth**: `keysBetween` returns null when the rank part would pass 120 characters. The route
+      then renumbers that set in the same batch: one set-based resort statement to fresh `c|<rank>|<id>`
+      keys, no id list. A table test drives 200 drops into the same gap; the keys stay valid and the
+      order holds.
+    - **The edge cache**: a route or handler test pins the `content_version` bump for a drop, for the
+      switch to Custom and for the switch back.
+    - The JSON parameter holds ≤ 90 entries, and every id is checked with `isUuid` before it goes in.
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
