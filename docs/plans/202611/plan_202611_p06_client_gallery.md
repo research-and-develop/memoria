@@ -518,7 +518,7 @@ T6.9.
 - [x] T6.7 Lightbox map, photo text shadow, `scrim` button
 - [ ] Verification 1–3 (4–5 once deployed with the custom domain): V1 passes; V2 in part and V3 in Chrome (see *Verification → Results*); **the rest of V2, V3 on other browsers and phones, and V4–V5 are the owner's**
 - [x] **M1 done** (2026-11-26, master 79fe998): Phase 6's part of the first usable version
-- [ ] M2: T6.8 protected delivery ✓ (2026-11-26, lane B; Built M2-1 to M2-3; the Worker check of the image route is still to do) · T6.9 compare, virtualised grid
+- [ ] M2: T6.8 protected delivery ✓ (2026-11-26, lane B; Built M2-1 to M2-3, checked in `worker.ts` under wrangler dev) · T6.9 compare, virtualised grid
 
 ## Built
 
@@ -836,6 +836,28 @@ Different from the design above:
 - Tests: Settings → Galleries (offered, its cost and its minute, saved), New gallery (the default, sent as
   chosen, a restored draft keeps Protected), the manager's card (locked with photos, a 409 shown),
   `adminThumbs` (3), the image route's hidden photo for a preview token.
+
+**T6.8 checked in `worker.ts`** (2026-11-26, lane B, master `a61eb57`; the owner approved the build):
+`npm run build:worker`, then `wrangler dev --local` on 8888 with its own D1 and R2 under the scratchpad
+(`--persist-to`; nothing remote). Seed: a published protected link gallery (4 visible photos and 1
+hidden), a published public one and a protected draft. Every derivative was put in `memoria-originals`
+only; the public gallery's too, so the route had an object it must still refuse.
+
+- **The image route from `worker.ts`**: 200 with the stored bytes, `image/webp`, `private,
+  max-age=86400`, the ETag, `nosniff`, `default-src 'none'; sandbox`, `no-referrer` and Content-Length.
+  A matching `If-None-Match` → 304; HEAD → 200 without a body; the display copy → 200.
+- **404** for the hidden photo, another rev, another extension, another gallery's photo, the **public
+  gallery** (its object exists in `originals`), the protected draft without a token, an unknown slug,
+  a POST and an upper-case id.
+- **The buckets**: `memoria-media` never existed in the local state; `memoria-originals` holds the
+  object (6,336 bytes, as served).
+- **The real shell in Chrome**: the cover and the 4 thumbnails through the route, none elsewhere; the
+  hidden photo absent; `og:image` the route's absolute URL. **The lightbox opens**: hash `#p=…`, the
+  display copy at 1600 px from the route, the filmstrip's thumbnails loaded, ArrowRight to the next
+  photo (its display loaded). The `next dev` host had not opened it: there Next's router serves `/g/`.
+- **Revocation in the real runtime**: after unpublishing in D1, the page is 404 at once; the image is
+  still 200 from the isolate's cached row, and 404 after 61 s. That is D6.23's accepted lag, granting
+  only.
 
 ## Review log
 
