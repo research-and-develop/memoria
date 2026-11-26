@@ -25,6 +25,8 @@ export type DraftFields = {
   slugBase: string | null;
   purpose: 'selection' | 'sharing';
   access: 'link' | 'password';
+  /** Kept (plan p06 D6.22): a restored draft must not fall back to public links behind the photographer's back. */
+  delivery: 'public' | 'protected';
   theme: GalleryTheme;
   accent: string;
   font: string;
@@ -63,11 +65,12 @@ const FIELDS: Record<keyof DraftFields, Check> = {
   slugBase: (v) => v === null || (typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v)),
   purpose: oneOf('selection', 'sharing'),
   access: oneOf('link', 'password'),
+  delivery: oneOf('public', 'protected'),
   theme: oneOf('light', 'dark', 'auto'),
   accent: text(64),
   font: text(64),
   grid: oneOf('masonry', 'justified', 'square'),
-  sort: oneOf('filename', 'taken'),
+  sort: oneOf('filename', 'taken', 'custom'),
   welcome: text(2000),
   presetId: text(64),
   watermarkOn: (v) => typeof v === 'boolean',

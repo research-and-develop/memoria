@@ -821,7 +821,8 @@ Different from the design above:
 - **Settings → Galleries**: the *Soon* line is gone; the default is a `RadioCards` choice, saved with the
   others (Phase 4 D4.13 lifted).
 - **New gallery**: an *Image delivery* card from the studio default ("fixed once the gallery has
-  photos"); sent as `delivery`. Not in presets, not in lane C's draft (its field list is fixed).
+  photos"); sent as `delivery`. Not in presets. **Kept in the New-gallery draft** (lane A: a restored
+  draft must not fall back to public links unasked); the draft's `sort` check also accepts `custom`.
 - **The manager's Settings tab**: `DeliveryCard`, disabled once the gallery has photos or unfinished
   uploads, with a caption saying why; the server's 409 `DELIVERY_LOCKED` is shown.
 - **The studio's own thumbnails** (`lib/galleries/adminImages.ts` `adminThumbs`): a protected gallery's
@@ -829,8 +830,8 @@ Different from the design above:
   public galleries are unchanged; no `SETTINGS_ENCRYPTION_KEY` → no URL. The image route serves a
   **hidden** photo only to a preview token (the manager lists hidden photos; a client's view never does).
 - Tests: Settings → Galleries (offered, its cost and its minute, saved), New gallery (the default, sent as
-  chosen), the manager's card (locked with photos, a 409 shown), `adminThumbs` (3), the image route's
-  hidden photo for a preview token.
+  chosen, a restored draft keeps Protected), the manager's card (locked with photos, a 409 shown),
+  `adminThumbs` (3), the image route's hidden photo for a preview token.
 
 ## Review log
 

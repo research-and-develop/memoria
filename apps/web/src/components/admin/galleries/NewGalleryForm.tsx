@@ -66,7 +66,7 @@ export function NewGalleryForm({
   const [slugBase, setSlugBase] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<Purpose>(defaults.purpose);
   const [access, setAccess] = useState<Access>(defaults.access);
-  // Not in presets (D6.22) nor in the draft (its field list is fixed): the studio default until changed here.
+  // Not in presets (D6.22); kept in the draft, so a restore never falls back to public links.
   const [delivery, setDelivery] = useState<DeliveryMode>(defaults.delivery);
   const [password, setPassword] = useState('');
   const [theme, setTheme] = useState<GalleryTheme>(branding.theme);
@@ -84,7 +84,7 @@ export function NewGalleryForm({
 
   // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
   // visit until the photographer restores it, discards it or starts typing (which replaces it).
-  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb };
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb };
   const fieldsJson = JSON.stringify(fields);
   const [initialJson] = useState(fieldsJson);
   const dirty = fieldsJson !== initialJson;
@@ -108,6 +108,7 @@ export function NewGalleryForm({
     if (f.slugBase !== undefined) setSlugBase(f.slugBase);
     if (f.purpose !== undefined) setPurpose(f.purpose);
     if (f.access !== undefined) setAccess(f.access);
+    if (f.delivery !== undefined) setDelivery(f.delivery);
     if (f.theme !== undefined) setTheme(f.theme);
     if (f.accent !== undefined) setAccent(f.accent);
     if (f.font !== undefined) setFont(f.font);

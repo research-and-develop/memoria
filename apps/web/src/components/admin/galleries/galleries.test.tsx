@@ -153,6 +153,16 @@ describe('NewGalleryForm: the draft (T5.13)', () => {
     expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   });
 
+  it('a restored draft keeps Protected delivery (never silently public); typing a choice saves it (D6.22)', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now() - 60_000, fields: { title: 'Party', delivery: 'protected' } }));
+    renderForm();
+    expect(screen.getByRole('radio', { name: /^Public links/ })).toBeChecked();
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(screen.getByRole('radio', { name: /^Protected/ })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: /^Public links/ }));
+    await waitFor(() => expect(saved()?.fields).toMatchObject({ title: 'Party', delivery: 'public' }));
+  });
+
   it('a restored watermark stays off without a studio watermark, and an unknown preset falls back to the defaults', async () => {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), fields: { title: 'A', presetId: 'gone', watermarkOn: true } }));
     renderForm('none');
