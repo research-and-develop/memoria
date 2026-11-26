@@ -22,33 +22,13 @@ import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galle
 import { slugBase as slugFromTitle, SUFFIX_LENGTH } from '@/lib/galleries/slug';
 import type { GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsInput';
 
+import { ACCESS, GRIDS, PURPOSES, THEMES } from './choices';
+
 type Branding = { theme: GalleryTheme; accent: string; font: string; grid: GalleryGrid };
 type Purpose = 'selection' | 'sharing';
 type Access = 'link' | 'password';
 type Created = { id: string; slug: string };
 
-const PURPOSES = [
-  {
-    value: 'selection',
-    label: 'Selection',
-    description: 'Your client chooses favourites. They see smaller, watermarked previews; full-size files can’t be downloaded. You deliver later.',
-  },
-  { value: 'sharing', label: 'Sharing', description: 'Final photos. Full-size downloads when downloads open.' },
-] as const;
-const ACCESS = [
-  { value: 'link', label: 'Anyone with the link' },
-  { value: 'password', label: 'Password' },
-] as const;
-const THEMES = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'auto', label: 'Auto' },
-] as const;
-const GRIDS = [
-  { value: 'masonry', label: 'Masonry' },
-  { value: 'justified', label: 'Justified' },
-  { value: 'square', label: 'Square' },
-] as const;
 const SORTS = [
   { value: 'filename', label: 'Filename' },
   { value: 'taken', label: 'Capture time' },

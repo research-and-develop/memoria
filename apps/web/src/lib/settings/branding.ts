@@ -1,6 +1,9 @@
 import 'server-only';
 
-import type { Options } from '@repo/db/client';
+import { batch, type Options } from '@repo/db/client';
+
+import { auditStatement } from '@/lib/db/queries/audit_log';
+import { upsertSiteSettingStatement } from '@/lib/db/queries/site_settings';
 
 import { BRANDING_DEFAULTS, parseBrandingInput, type Branding } from './parseBrandingInput';
 import { readSettingRow } from './readSettingRow';
@@ -12,9 +15,20 @@ export const BRANDING_SETTING_KEY = 'branding';
 
 /**
  * The studio's branding: the `branding` row, else the built-in default (no env default). Never
- * throws. In M1 nothing writes the row (Settings → Branding is M2), so this returns the defaults
- * unless a row was inserted by hand. React-free; server components use `getBranding()`.
+ * throws. Written by Settings → Branding (M2, `saveBranding`). React-free; server components use
+ * `getBranding()`.
  */
 export function readBranding(opts?: Options): Promise<Branding> {
   return readSettingRow(BRANDING_SETTING_KEY, (value) => parseBrandingInput(value, { stored: true }), () => ({ ...BRANDING_DEFAULTS }), opts);
+}
+
+/** Save the branding and its audit row (the changed field names only, D4.12) in one batch. */
+export async function saveBranding(value: Branding, fields: readonly string[], opts?: Options): Promise<void> {
+  await batch(
+    [
+      upsertSiteSettingStatement(BRANDING_SETTING_KEY, value),
+      auditStatement({ action: 'update', entity: 'site_settings', entityId: BRANDING_SETTING_KEY, summary: 'Changed the branding', details: { fields } }),
+    ],
+    opts,
+  );
 }

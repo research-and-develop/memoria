@@ -218,8 +218,8 @@ audit in one batch → `{ data }`).
   gallery header and grid in light and dark side by side, using the real attributes (D4.6).
 - **Settings → Galleries** (`/admin/settings/galleries`, M2): *Purpose* (`RadioCards` with Phase 5's
   copy: selection = smaller watermarked previews, no full-size downloads; sharing = final photos),
-  *Generated sizes* (per purpose: long edge and quality; the thumbnail; a line "about N KB a photo" from a
-  fixed table), *Watermark* (Toggle "Watermark selection galleries", disabled with a link to Watermarks
+  *Generated sizes* (per purpose: long edge and quality; the thumbnail; no size estimate until real sizes
+  exist: Open question 6), *Watermark* (Toggle "Watermark selection galleries", disabled with a link to Watermarks
   while it is `none`), *Access* (Segmented Link / Password), *Image delivery* (Public; Protected *Soon*).
 - `SETTINGS_SECTIONS`: in M1, Watermarks drops `soonPhase` (Studio, Security, Emails, Branding *Soon*,
   Watermarks); M2 adds Galleries after Branding and Branding drops `soonPhase` in the same commit as its
@@ -450,7 +450,12 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
 - [x] T4.3 `RadioCards`, `SwatchPicker`, branding and gallery-defaults readers
 - [x] T4.5 Settings → Watermarks, `applyWatermark`, upload helper, media CSP
 - [ ] Verification 1–3 (4 once the bucket and the public domain exist) — 1 done; 2 and 3 done except the owner's look and /admin/design at 360 px (see Review log → Built)
-- [ ] M2: T4.4 Branding and Galleries screens · T4.8 logo · T4.9 presets · T4.10 client email text · T4.11 time zone and locale
+- [ ] M2 (after the first usable version):
+  - [x] T4.4 Branding and Galleries screens, their write routes and nav entries
+  - [ ] T4.11 Time zone and locale
+  - [ ] T4.8 Logo
+  - [ ] T4.9 Presets (a migration: ask lane A first; `0008`, assigned by lane A)
+  - [ ] T4.10 Client email text and `senderName` (touches `gallery.ready`: ask lane A first)
 
 ## Review log
 
@@ -485,6 +490,27 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   1440 px, the swatch picker by keyboard; Settings → Watermarks at 360 and 1440 px: text and tiled
   saved and reloaded, a PNG uploaded through the dev route and saved. Still open: the owner's look at
   Watermarks (Verification 2), `/admin/design` at 360 px, Verification 4 (the real bucket and domain).
+- **Built (M2, T4.4, 2026-11-26, lane B, branch `feat/p04-m2`):** as designed, with these choices:
+  - **Routes**: `PATCH /api/admin/settings/branding` and `…/gallery-defaults` (the house pattern; parse →
+    upsert + audit in one batch; the audit names the changed fields only, `lib/settings/changedFields.ts`;
+    an unchanged save writes nothing). `saveBranding` / `saveGalleryDefaults` sit next to their readers.
+  - **The saved watermark choice is kept**: `readStoredGalleryDefaults` reads the row without the
+    reader's "off while no watermark" rule, so Settings → Galleries shows and saves the photographer's
+    choice; the toggle is off and disabled (with a link to Watermarks) while the watermark is `none`.
+  - **Branding**: accent (`SwatchPicker`, painted in the chosen theme, a note when the swatch is lightened
+    on dark), theme, typography (`RadioCards` with an editable sample title in each pairing's display font;
+    a Cyrillic sample marks the pairings without Cyrillic), grid (`RadioCards` with a small diagram), one
+    Save; the preview shows a light and a dark miniature (studio name, title, the accent button, the grid)
+    with the real `data-gallery-*` attributes. The logo card comes with T4.8.
+  - **Galleries**: purpose (Phase 5's copy), the three sizes (an empty field is refused in the form: JSON
+    would send `null`, which the parser reads as "missing", i.e. the default), watermarking, access, and
+    image delivery as a line (*Public*, protected "coming later": no control that does nothing, D4.13).
+  - The choice lists with their copy moved from New gallery to `components/admin/galleries/choices.ts`,
+    shared by the three screens. Nav: Branding drops `soonPhase`, Galleries follows it.
+  - Tests: both routes (401/403 first, saved and re-read, audit field names, no-op save, a 400 per field;
+    the kept watermark choice), the two screens (the PATCH body, the preview's attributes, the Cyrillic
+    marks, the lightened note, a field error on its card, the empty-size refusal, the disabled toggle).
+  - Not yet seen in a browser (360 / 1440 px): with T4.11 and T4.8, one dev-server look for the three.
 
 ## Open questions
 
@@ -502,7 +528,7 @@ Decided by the owner (2026-11-17):
 Open for M2 (lane B, 2026-11-26, checked against master 5c5341e before coding; each with a
 recommendation):
 
-6. **T4.4, "about N KB a photo from a fixed table"**: no table exists and no sizes were measured
+6. **Answered (lane A, 2026-11-26): as recommended.** **T4.4, "about N KB a photo from a fixed table"**: no table exists and no sizes were measured
    (Phase 5 V5 records them in production). **Recommendation: leave the line out of T4.4** and add it
    once real sizes exist (from `photos.bytes` of the studio's own galleries, or V5's numbers), rather than
    invent bytes-per-pixel figures that a photographer would trust.
