@@ -1224,6 +1224,36 @@ Answered (T5.14, 2026-11-26; numbered 15 because lane B's T5.10/T5.11 questions 
     photographer rarely uploads an animated file.
     **Answer (lane A, 2026-11-26): agreed, keep the animation.**
 
+Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a recommendation):
+
+13. **T5.10, presets in New gallery**:
+    a. *Where*: a "Start from" select at the top of New gallery: *Your defaults* (selected first), the
+       built-ins, then the studio's own (Phase 4 D4.19). **Recommended.**
+    b. *Choosing one*: the form is reset to the studio defaults, then the preset's non-null fields are laid
+       over them; fields the preset leaves null show the defaults. Edits after choosing are kept until another
+       preset is chosen. Title, date, client and password are never touched. **Recommended.**
+    c. *Sizes and watermark*: a preset's `display` size applies to its own purpose (or the form's purpose when
+       it has none); `watermark: true` while the studio has no watermark stays off and disabled, as today.
+       A password preset turns access to Password and the field asks for one (none is ever stored).
+    d. *"Save as preset" in the manager's Settings tab*: a name field and a button under the gallery's
+       settings; it saves the gallery's purpose, access mode, display and thumbnail sizes, whether it is
+       watermarked, theme, accent, font, grid, order and welcome note (never its password or watermark image),
+       through `POST /api/admin/presets`. **Recommended.**
+14. **T5.11, auto-split by capture-time gaps**:
+    a. *When*: **after the drop's uploads finish**, not before: the panel then knows every photo's id and
+       EXIF capture time, so upload start is not delayed by reading every file first, and the uploader
+       (lane C's) needs no change beyond reporting the finished batch. **Recommended.**
+    b. *When to suggest*: a drop without folders whose photos with a capture time split into **at least two
+       groups of at least 5 photos** at the gap; otherwise nothing is shown. Photos without a capture time stay
+       where they were dropped.
+    c. *The gap*: default **60 minutes**, adjustable in the suggestion (15–240), the groups recounted live.
+    d. *Names and placement*: the first group stays in the set the drop went to; each later group becomes a
+       new set named by its time span in the studio's locale (`14:05–15:20`; with the date when the shoot
+       crosses midnight), editable before confirming. At most the 50-set cap.
+    e. *How*: a new route `POST /api/admin/galleries/[id]/sets/split` (`{ groups: [{ name, photoIds }] }`)
+       creates the sets and moves the photos in **one batch**, so a split never half-happens. `splitByGaps` is
+       pure (`lib/galleries/splitByGaps.ts`), table-tested. **Recommended.**
+
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
 - Phases table: Phase 5 status `placeholder` → `ready`; **Depends on 1, 3, 4** (not 1, 4).
