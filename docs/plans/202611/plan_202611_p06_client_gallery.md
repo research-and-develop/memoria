@@ -804,6 +804,80 @@ Decided by the owner (2026-11-17):
 5. **Right-click deterrent** on selection galleries only (D6.17).
 6. **Turnstile on the password gate** (D6.10): yes.
 
+Open for M2 (lane B, 2026-11-26, checked against master `31d9edf`; each with a recommendation):
+
+7. **T6.8, protected delivery** (D6.19).
+   a. **Where a protected gallery's images live: the private bucket.** D6.19 routes the images through
+      `worker.ts`, but the objects would still sit in `media`, which the public media domain serves to anyone.
+      - The view hands every visitor the gallery id (`gallery.id`; the `mg_` cookie name carries part of
+        it too), each photo's id, `rev` and extension: exactly the public key
+        `galleries/<galleryId>/<photoId>/<rev>/thumb.<ext>`.
+      - So a former visitor rebuilds the public URL, and unpublishing, a new link or a new password stops
+        nothing.
+      - **Recommended**: a protected gallery's thumbnails and display copies are stored in the **`originals`**
+        bucket (already private, already bound as `ORIGINALS`, presigned PUTs and CORS already in place)
+        under the same keys. The public domain never has them.
+      - The uploader's register mints the derivative PUTs into the gallery's bucket; *complete*'s `head()`
+        reads that bucket; `media.purge` and `gallery.purge` delete from both buckets (idempotent, no extra
+        read).
+      - Lane C's M5 (replace, reprocess) follows the same rule.
+      - *Else*: unguessable keys in `media` (an HMAC suffix only the server knows). Weaker: it rests on a
+        secret staying secret, and it changes every key builder.
+   b. **When the choice can change.** Moving objects between buckets is a copy and a delete per object.
+      - **Recommended for M2**: chosen in New gallery (from the studio default), changeable in the manager's
+        Settings tab **while the gallery has no photos** (`photo_count = 0` in the write's WHERE; else 409
+        `DELIVERY_LOCKED`, with a caption that says why).
+      - *Later, if the owner wants it*: a relay job `gallery.delivery` that moves the objects in bounded
+        runs and flips the column when done, the manager showing "Switching… n of N".
+      - The change bumps `content_version` (the gallery PATCH already does).
+   c. **Stored in the existing column `galleries.delivery`** (`public | protected`,
+      `ck_galleries_delivery`, migration 0006, already selected by `galleryBySlugStatement`), not in the
+      settings JSON: no migration, a CHECK in the schema, one source.
+      - The studio default stays `gallery_defaults.delivery` (Phase 4 D4.13): the parser accepts `protected`
+        from now on.
+      - Presets do not carry it (Phase 4 D4.19's fields unchanged). **Recommended.**
+   d. **The URL and the view.** `/g/<slug>/i/<photoId>/<rev>/<thumb|display>.<webp|jpg>`.
+      - The view gains `gallery.delivery`; `components/gallery/media.ts` builds these same-origin URLs when
+        it is `protected` (grid, cover, lightbox, filmstrip), else the media domain as today.
+      - A **preview** (`?preview=` on a draft) adds the same `preview` parameter to each image URL, verified
+        like the page's (one HMAC, about 0.05 ms).
+      - `og:image`: the protected URL, absolute, for link galleries (it needs no cookie); none for password
+        galleries (as D6.14). **Recommended.**
+   e. **The image request in `worker.ts`** (`routeEdge`, before Next).
+      - The route, then the gallery row from an **isolate cache on `globalThis`**: 60 s, keyed by slug, at
+        most 200 entries with the oldest dropped. It holds only id, status, access, `password_version` and
+        delivery.
+      - Access as the page decides it: published (or a valid preview token); a password gallery needs a
+        valid `mg_` cookie for the current `password_version`; `delivery = 'protected'`. A public gallery's
+        images are not served here (404), so this path never doubles as a second way in.
+      - Then **one bounded read**: `SELECT derivative_ext FROM photos WHERE id = ? AND gallery_id = ? AND
+        rev = ? AND status = 'ready' AND hidden = 0` (primary key, 1 row), batched with the gallery read on
+        a cache miss. So a hidden or deleted photo stops at once.
+      - Then `env.ORIGINALS.get(key, { onlyIf: request.headers })`, its body **streamed** (no buffering, no
+        CPU per byte). Response headers:
+        - `Content-Type` from the extension (`image/webp` / `image/jpeg`), never from stored metadata;
+        - `Cache-Control: private, max-age=86400` (D6.19);
+        - the object's `ETag`, `X-Content-Type-Options: nosniff`;
+        - **304** on a matching `If-None-Match`; HEAD without a body.
+      - Every refusal is the same **404** (it reveals nothing); a D1 error is 503. Logs carry no slug or id.
+      - **Revocation latency** is up to 60 s on a warm isolate (the cached row), as D6.19 accepted; a hidden
+        or deleted photo is immediate. **Recommended.**
+   f. **Development**: a Next route `app/g/[slug]/i/[photoId]/[rev]/[file]/route.ts` runs the same handler.
+      Its media reader is `getPlatform().blobs('originals')` (the `BlobStore` port's `get` fits the
+      structural type the edge handler takes). `worker.ts` passes `env.ORIGINALS`.
+   g. **The studio's own screens**: the manager's thumbnails and the galleries list's covers of a protected
+      gallery cannot use the public domain.
+      - **Recommended**: those lists append a **preview token** (`?preview=`, minted per gallery per list
+        request, valid 1 h) to the same `/g/…/i/…` URLs. The image route accepts a valid preview token for
+        any status (as the page does for drafts), so the admin needs no second image path.
+      - Browsers re-fetch those thumbnails hourly (the token changes): accepted.
+   h. **What the photographer is told** (Settings → Galleries and New gallery; lifts D4.13 / D5.21's *Soon*):
+      *Public links* — "Fast and free: photos load from the media domain. Someone who kept a photo's
+      address can still open it after you unpublish." *Protected* — "Every photo is checked against the
+      gallery's access before it is sent, so unpublishing, a new link or a new password also stops photos
+      already shared. Each photo viewed costs about 2 Worker requests (the free plan allows 100,000 a
+      day): a 300-photo gallery browsed in full uses about 600." **Recommended.**
+
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
 - *To verify → the pages' CPU*: the gallery's answer is option B with gates S6.1–S6.4; the admin side's
