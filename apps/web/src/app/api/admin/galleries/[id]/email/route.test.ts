@@ -6,6 +6,7 @@ import { resetTestPlatform, useTestPlatform } from '@repo/platform/testing/platf
 
 import { hashPassword } from '@/lib/auth/password';
 import { insertGalleryStatement } from '@/lib/db/queries/galleries';
+import { upsertSiteSettingStatement } from '@/lib/db/queries/site_settings';
 import { at, galleryInsert, uuid } from '@/lib/db/queries/galleries/testFixtures';
 import { insertSetStatement } from '@/lib/db/queries/photo_sets';
 import { setPublished } from '@/lib/galleries/galleries';
@@ -142,6 +143,15 @@ describe('GET /api/admin/galleries/[id]/email-preview', () => {
     const without = await body(await get(PREVIEW, `/api/admin/galleries/${g.id}/email-preview`, g.id));
     expect(without.data!.text).not.toContain(PASSWORD_PLAIN);
     expect(without.data!.text).toContain('Hello,');
+  });
+
+  it('shows the photographer’s saved words exactly as the relay would send them (plan p04 T4.10)', async () => {
+    const g = await gallery({ access: 'password' });
+    await batch([upsertSiteSettingStatement('email_texts', { 'gallery.ready': { subject: 'Photos: {gallery}', intro: 'Dear {client},\n\nEnjoy.', signOff: 'Niko' } })], db());
+    const preview = await body(await get(PREVIEW, `/api/admin/galleries/${g.id}/email-preview?name=Maria`, g.id));
+    expect(preview.data).toMatchObject({ subject: 'Photos: Maria & Jonas' });
+    expect(preview.data!.text).toContain('Dear Maria,\n\nEnjoy.');
+    expect(preview.data!.text).toContain('Niko');
   });
 
   it('answers the same 409 as the send for a draft', async () => {

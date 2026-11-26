@@ -95,3 +95,49 @@ describe('gallery.ready', () => {
     expect(() => renderEmail('gallery.ready', { galleryId: uuid('1'), includePassword: false }, CTX)).toThrow(/load step/);
   });
 });
+
+describe('the photographer’s words (plan p04 T4.10)', () => {
+  const VALUE = { galleryTitle: 'Maria & Jonas', purpose: 'selection' as const, clientName: 'Maria', path: '/g/maria-jonas', password: null };
+  const withTexts = (texts: { subject?: string | null; intro?: string | null; signOff?: string | null }, senderName?: string) =>
+    emailContext(
+      { name: 'North Light', siteUrl: 'https://photos.example.com' },
+      { senderName: senderName ?? null, texts: { 'gallery.ready': { subject: null, intro: null, signOff: null, ...texts } } },
+    );
+
+  it('built-in words: the sign-off is the sender name (the mail From name, else the studio)', () => {
+    const email = galleryReadyTemplate.render(VALUE, withTexts({}, 'Niko Petrov'));
+    expect(email.subject).toBe('Maria & Jonas — your photos are ready');
+    expect(email.text).toContain('Hello Maria,\n\nYour photos from "Maria & Jonas" are ready.');
+    expect(email.text).toContain('Niko Petrov');
+    expect(galleryReadyTemplate.render(VALUE, withTexts({})).text).toContain('\nNorth Light\n');
+  });
+
+  it('custom words with placeholders, as plain text: markup is escaped, never HTML', () => {
+    const email = galleryReadyTemplate.render(
+      VALUE,
+      withTexts({ subject: 'Photos: {gallery} · {studio}', intro: 'Dear {client},\n\n<b>Enjoy</b> "{gallery}"!', signOff: 'Warmly,\nNiko' }),
+    );
+    expect(email.subject).toBe('Photos: Maria & Jonas · North Light');
+    expect(email.html).toContain('Dear Maria,');
+    expect(email.html).toContain('&lt;b&gt;Enjoy&lt;/b&gt; &quot;Maria &amp; Jonas&quot;!');
+    expect(email.html).not.toContain('<b>Enjoy');
+    expect(email.html).toContain('Warmly,\nNiko');
+    expect(email.html).toContain('href="https://photos.example.com/g/maria-jonas"');
+  });
+
+  it('the client name never reaches the subject, even from a stored text', () => {
+    // A stored subject cannot hold {client} (the parser), and the subject is filled without a client.
+    const email = galleryReadyTemplate.render(VALUE, withTexts({ subject: '{client}: {gallery}' }));
+    expect(email.subject).not.toContain('Maria:');
+    expect(email.subject).toBe(': Maria & Jonas');
+  });
+
+  it('the password line stays the template’s, after the custom message', () => {
+    const email = galleryReadyTemplate.render({ ...VALUE, password: 'river-stone-42' }, withTexts({ intro: 'Hi.' }));
+    expect(email.text).toMatch(/Hi\.\n\nThe gallery is protected by a password: river-stone-42\n\nNorth Light/);
+  });
+
+  it('no client name: the greeting loses the placeholder without a stray space', () => {
+    expect(galleryReadyTemplate.render({ ...VALUE, clientName: null }, withTexts({})).text).toContain('Hello,\n');
+  });
+});

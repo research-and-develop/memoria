@@ -144,6 +144,7 @@ studio time zone and locale replacing the constants in `lib/dates.ts`.
 | D4.15 | **The CSP learns the media origins here.** `next.config.mjs` reads `MEDIA_PUBLIC_BASE_URL` and `MEDIA_S3_ENDPOINT` from `apps/web/wrangler.jsonc` `vars` at build time (JSONC parsed with `typescript`'s `parseConfigFileTextToJson`, as guard `wrangler-config` does). `headers.mjs` takes a profile: **`securityHeaders({ dev, profile: 'studio' \| 'gallery', media })`** and `contentSecurityPolicy({ dev, profile, media })`, `media = { publicBaseUrl, s3Endpoint }`. **studio** (applied by `next.config.mjs`): today's policy plus the media domain in `img-src` and `connect-src` and the S3 endpoint in `connect-src`. **gallery** (Phase 6's `worker.ts` responses; D6.13 cites it by this name): the studio policy **minus** the Cloudflare beacon and the S3 endpoint, **keeping** Turnstile in `script-src` and `frame-src` (the password gate) and `'unsafe-inline'` scripts (Next's inlined RSC payload; a static shell cannot carry a nonce); `img-src` gains the media domain. `headers.test.ts` gains rows for both; guard `wrangler-config` checks both vars are origins (scheme + host, no path) or empty. Phase 5 adds no origin (both buckets share the S3 endpoint). **The values are baked at `next build`**: changing either var needs a rebuild and deploy (deployment.md → Media, Phase 5's owner checklist). | The watermark is the first presigned PUT and the first public-domain image the browser loads: without this, production blocks both (development works only because the dev routes are same-origin). Client pages never need the upload endpoint or the beacon. |
 | D4.16 | **Dates in the studio's locale and time zone** (T4.11; Open question 8, answered by lane A 2026-11-26). The `studio` row gains `locale` (a curated `DATE_LOCALES` list: month and day names and their order only; the UI's words stay English) and `timeZone` (IANA, default `UTC`), edited in Settings → Studio without a code. **`@repo/core/dates` is the only module that builds a date formatter** (`Intl.DateTimeFormat` / `RelativeTimeFormat`, cached per locale, zone and style on `globalThis`; guard `no-host-locale-date`): named styles (`date`, `dateLong`, `dateTime`, `dayTime`, `time`) instead of date-fns patterns; a calendar date (`YYYY-MM-DD`) never shifts. The server (`lib/dates.ts`, emails through `EmailContext.zone`), the admin (`AppProvider` → `DateZoneProvider`) and the gallery (`view.studio` → `DateZoneProvider`) all read the studio's zone. A workerd test proves the Workers' ICU data has the month names and zones. | One date reads the same for the photographer, a client and an email, wherever each is; the Workers' 10 ms budget is not spent rebuilding formatters. |
 | D4.17 | **The logo** (T4.8; Open question 7, answered by lane A 2026-11-26). `branding.logo = { light, dark }`, each a PNG or WebP ≤ 1 MB and ≤ 2000 px under `branding/logos/<uuid>.<ext>` (mint → PUT → `head()`, the watermark's flow; never SVG); one alone is used on both backgrounds (`logoFor`). **Live, never snapshotted**: the edge reads the `branding` row with the `studio` row in one statement (`key IN (…)`, one more row per view) and puts the URLs in the view's `studio.logo`, never in the cached photo JSON. Gallery header: 32 px high (40 from `sm`), ≤ 160 px wide, the studio name as `alt`; `auto` uses a `<picture>` with a dark-scheme source. Emails: the light logo (else the dark), fitted into 160 × 48 with `width`/`height`, built with `blobUrls(config).publicUrl` in the relay, which gains `MEDIA_PUBLIC_BASE_URL` (= the app's; guard `wrangler-config`); no media domain → the studio name. | The logo is the studio's identity, like its name; a client sees the current one. |
+| D4.18 | **Client email text** (T4.10; lane A, 2026-11-26). `site_settings` row `email_texts`: per client template (`gallery.ready` today) an optional subject (one line, ≤ 150), message (≤ 2000; a blank line starts a paragraph) and sign-off (≤ 300); empty = the built-in words. Placeholders `{client}`, `{gallery}`, `{studio}`, filled as plain text and escaped by the layout like every value; an unknown one is refused, and `{client}` is refused in a subject (D3.15). The password line and the button stay the template's (links only through `ctx.link`). `EmailContext` gains `senderName` (the mail From name, else the studio name: the default sign-off) and `texts`; `readEmailContext()` gives the relay's job and the sharing preview the same ones. Settings → Emails gains *Client emails*: the fields with the built-in words as placeholders and a server-rendered preview of the draft. | The photographer's own voice to the client, without a way to inject markup or a link. |
 
 ## Design
 
@@ -457,7 +458,7 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   - [x] T4.11 Time zone and locale (D4.16)
   - [x] T4.8 Logo (D4.17)
   - [ ] T4.9 Presets (a migration: ask lane A first; `0008`, assigned by lane A)
-  - [ ] T4.10 Client email text and `senderName` (touches `gallery.ready`: ask lane A first)
+  - [x] T4.10 Client email text and `senderName` (D4.18)
 
 ## Review log
 
@@ -570,6 +571,22 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
   - Tests: `parseLogo` (key shapes, types, sizes, the fallback, the URL), the branding route (upload
     checks, removal, the 409, the mint), the Branding screen (upload, refusal, Remove, the disabled state),
     the view and handler rows, the gallery header per theme, `emailLogo` and the layout header, the guard.
+- **Built (M2, T4.10, 2026-11-26, lane B):** as decided (D4.18), with these choices:
+  - **`lib/settings/parseEmailTexts.ts`** (pure): limits, invisible characters, the placeholder checks,
+    `fillPlaceholders` (plain text; a space left before punctuation by an empty `{client}` is dropped:
+    "Hello {client}," → "Hello,"). A stored text that no longer passes reads as the built-in one.
+  - **`gallery.ready`**: its `load` step and ids-only parameters unchanged. The built-in words are now
+    texts with placeholders (`DEFAULT_SUBJECT`, `DEFAULT_INTRO` per purpose), so a default email reads as
+    before (the existing tests pass unchanged). The subject is filled with an empty `{client}` whatever is
+    stored. The layout's paragraphs keep single line breaks (`white-space: pre-line`).
+  - **Routes**: `PATCH /api/admin/settings/email-texts` (audited as `gallery.ready.subject` etc., never the
+    words) and `POST …/email-texts/preview` (the draft with `SAMPLE_GALLERY_READY`, rendered by the
+    template with `readEmailContext(…, { texts, siteUrl })`: this site's address for links while no website
+    address is set; a preview only).
+  - **Settings → Emails → Client emails**: subject, message and sign-off (the built-in words as
+    placeholders), Save, and the preview in a sandboxed frame, 400 ms after typing.
+  - Tests: the parser (14), the template's words (escaping, placeholders, no client in the subject, the
+    password line, no name), both routes, the sharing panel's preview showing saved words, the card.
 
 ## Open questions
 

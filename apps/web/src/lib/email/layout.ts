@@ -35,7 +35,7 @@ export function renderLayout(ctx: EmailContext, body: EmailBody): { text: string
   };
   const footer = ctx.siteUrl ? `${ctx.studioName} · ${ctx.siteUrl}` : ctx.studioName;
   const paragraphs = body.paragraphs
-    .map((p) => `<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:${c.ink2};">${escapeHtml(p)}</p>`)
+    .map((p) => `<p style="margin:0 0 16px;font-size:16px;line-height:24px;color:${c.ink2};white-space:pre-line;">${escapeHtml(p)}</p>`)
     .join('');
   const action = body.action
     ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;"><tr><td style="border-radius:8px;background:${c.accent};"><a href="${escapeHtml(body.action.href)}" style="display:inline-block;padding:12px 20px;font-size:16px;font-weight:600;color:${c.inverse};text-decoration:none;">${escapeHtml(body.action.label)}</a></td></tr></table>`

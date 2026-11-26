@@ -1,4 +1,6 @@
 import type { DateZone } from '@repo/core/dates';
+
+import type { EmailTexts } from '@/lib/settings/parseEmailTexts';
 import type { Options } from '@repo/db/client';
 import type { MailAddress } from '@repo/platform/ports';
 
@@ -17,6 +19,10 @@ export type EmailContext = {
   zone: DateZone;
   /** The studio's logo for the header (plan p04 T4.8), or null: the studio name is shown. */
   logo: EmailLogo | null;
+  /** Who signs client emails (plan p04 T4.10): the mail settings' From name, else the studio name. */
+  senderName: string;
+  /** The photographer's words in client emails (null fields: the built-in text). */
+  texts: EmailTexts;
 };
 
 /** A logo image in an email: its public URL and the size it is drawn at. */
