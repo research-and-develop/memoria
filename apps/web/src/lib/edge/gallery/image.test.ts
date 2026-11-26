@@ -204,6 +204,16 @@ describe('handleImageRequest', () => {
     expect((await get(deps, path(), { cookie: `${name}=${stale}` })).status).toBe(404);
   });
 
+  it('the cached row only grants: a draft cached by the manager’s thumbnails, then published, serves its first client at once; so does a new password’s cookie', async () => {
+    const { deps, g, path } = await world({ publish: false, access: 'password', passwordSealed: 'v1:x' });
+    const token = await signPreviewToken(keys.preview, { galleryId: g.id, now: NOW });
+    expect((await get(deps, `${path()}?preview=${token}`)).status).toBe(200); // the manager caches the draft row
+    await run(publishStatement({ id: g.id, now: at(2) }), opts());
+    await run(statement('UPDATE galleries SET password_version = password_version + 1 WHERE id = ?', [g.id]), opts());
+    const fresh = await signAccessCookie(keys.access, { galleryId: g.id, passwordVersion: 2, now: NOW });
+    expect((await get(deps, path(), { cookie: `${accessCookieName(g.id)}=${fresh}` })).status).toBe(200);
+  });
+
   it('a valid preview token opens a draft, and a published password gallery (the studio’s own lists); a foreign or expired one does not', async () => {
     const draft = await world({ publish: false });
     const ok = await signPreviewToken(keys.preview, { galleryId: draft.g.id, now: NOW });

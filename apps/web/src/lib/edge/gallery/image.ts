@@ -64,6 +64,10 @@ async function readRows(route: ImageRoute, deps: EdgeGalleryDeps): Promise<{ gal
   const now = deps.now().getTime();
   const hit = rowCache().get(route.slug);
   if (hit && now - hit.at < ROW_TTL_MS) return { gallery: hit.row, photo: undefined };
+  return readFresh(route, deps, now);
+}
+
+async function readFresh(route: ImageRoute, deps: EdgeGalleryDeps, now: number): Promise<{ gallery: CachedGallery | null; photo: PublicImageRow | null | undefined }> {
   try {
     const [galleryResult, photoResult] = await deps.db.batch<Record<string, unknown>>([
       galleryBySlugStatement(route.slug),
@@ -86,10 +90,23 @@ async function readRows(route: ImageRoute, deps: EdgeGalleryDeps): Promise<{ gal
 export async function handleImageRequest(request: Request, route: ImageRoute, deps: EdgeGalleryDeps): Promise<Response> {
   const head = request.method === 'HEAD';
   try {
-    const { gallery, photo: batched } = await readRows(route, deps);
-    if (!gallery || gallery.delivery !== 'protected') return notFound(head);
-    const preview = await imagePreviewOpens(request, gallery.id, deps);
-    if (!preview && (await decideAccess(request, gallery, deps)) !== 'open') return notFound(head);
+    /** Null = refused; else whether a preview token opened it (it alone may see a hidden photo). */
+    const decide = async (row: CachedGallery | null): Promise<{ preview: boolean } | null> => {
+      if (!row || row.delivery !== 'protected') return null;
+      if (await imagePreviewOpens(request, row.id, deps)) return { preview: true };
+      return (await decideAccess(request, row, deps)) === 'open' ? { preview: false } : null;
+    };
+    let { gallery, photo: batched } = await readRows(route, deps);
+    let access = await decide(gallery);
+    // The cached row may only GRANT (its 60 s is the accepted revocation lag, D6.23). A refusal from it is
+    // decided again on a fresh read: a gallery just published, or a password just changed (a new cookie),
+    // must not show broken images for a minute because the manager's thumbnails cached the old row.
+    if (!access && batched === undefined) {
+      ({ gallery, photo: batched } = await readFresh(route, deps, deps.now().getTime()));
+      access = await decide(gallery);
+    }
+    if (!gallery || !access) return notFound(head);
+    const preview = access.preview;
 
     let photo = batched;
     if (photo === undefined) {
