@@ -9,11 +9,14 @@ import { Text } from '@repo/ui/typography';
 import { ConfirmDialog } from '@/components/admin/security/ConfirmDialog';
 
 import { adminFetch } from './adminFetch';
+import type { Placement } from './dropTarget';
 import type { ManagerSet } from './SetsRail';
 
 /**
  * The actions on the selected photos (plan p05 → Screens): move to another set, hide, show, set as
- * cover (exactly one), delete (after a confirm). ≤ 90 at a time, the API's limit.
+ * cover (exactly one), delete (after a confirm). ≤ 90 at a time, the API's limit. `moves` (T5.13, the
+ * keyboard path of dragging; absent under a filter): *Earlier* / *Later* by one place, as a block,
+ * *To start* / *To end*, each through `onPlace`.
  */
 export function BulkBar({
   galleryId,
@@ -22,6 +25,8 @@ export function BulkBar({
   currentSet,
   onDone,
   onError,
+  moves,
+  onPlace,
 }: {
   galleryId: string;
   selected: readonly string[];
@@ -29,6 +34,8 @@ export function BulkBar({
   currentSet: string;
   onDone: () => void;
   onError: (message: string | null) => void;
+  moves?: Record<'earlier' | 'later' | 'start' | 'end', Placement | null>;
+  onPlace?: (placement: Placement) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -65,6 +72,37 @@ export function BulkBar({
           <Button variant="secondary" size="sm" disabled={busy || tooMany || !target} onClick={() => void bulk({ action: 'move', setId: target })}>
             Move
           </Button>
+        </span>
+      ) : null}
+      {moves && onPlace ? (
+        <span role="group" aria-label="Order" className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              ['earlier', 'Earlier', 'Move one place earlier'],
+              ['later', 'Later', 'Move one place later'],
+              ['start', 'To start', 'Move to the start of the set'],
+              ['end', 'To end', 'Move to the end of the set'],
+            ] as const
+          ).map(([key, label, title]) => {
+            const placement = moves[key];
+            return (
+              <Button
+                key={key}
+                variant="secondary"
+                size="sm"
+                title={title}
+                disabled={busy || tooMany || placement === null}
+                onClick={async () => {
+                  if (!placement) return;
+                  setBusy(true);
+                  await onPlace(placement);
+                  setBusy(false);
+                }}
+              >
+                {label}
+              </Button>
+            );
+          })}
         </span>
       ) : null}
       <Button variant="secondary" size="sm" disabled={busy || tooMany} onClick={() => void bulk({ action: 'hide' })}>

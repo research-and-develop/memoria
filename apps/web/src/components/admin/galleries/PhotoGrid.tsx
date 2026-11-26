@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@repo/ui/button';
 import { twMerge } from '@repo/ui/cn';
 import { Caption, Text } from '@repo/ui/typography';
 
 import { adminFetch } from './adminFetch';
+import type { Placement } from './dropTarget';
 import { clickSelection } from './selection';
+import { usePhotoDrag } from './usePhotoDrag';
 
 export type ManagerPhoto = {
   id: string;
@@ -23,7 +25,10 @@ export type ManagerPhoto = {
 /**
  * One set's photos (plan p05 → Screens, D5.14): pages of 200 from the API, thumbs at their aspect
  * ratio on the placeholder colour, lazily loaded; a checkbox per ready photo; *Cover* and *Hidden*
- * badges; Shift-click selects a range, *Select all* / *Clear* the loaded photos (T5.13). `version` changes whenever the parent wants a reload (after a bulk action or an upload).
+ * badges. T5.13: Shift-click selects a range, *Select all* / *Clear* the loaded photos; `hiddenOnly`
+ * lists the hidden ones; with `onDrop` the ready photos can be dragged into place (`usePhotoDrag`), a
+ * bar marking where they would land. `onLoaded` reports the loaded order (the bulk bar's moves).
+ * `version` changes whenever the parent wants a reload (after a bulk action or an upload).
  */
 export function PhotoGrid({
   galleryId,
@@ -32,6 +37,9 @@ export function PhotoGrid({
   version,
   selected,
   onSelectedChange,
+  hiddenOnly = false,
+  onDrop,
+  onLoaded,
 }: {
   galleryId: string;
   setId: string;
@@ -39,6 +47,10 @@ export function PhotoGrid({
   version: number;
   selected: ReadonlySet<string>;
   onSelectedChange: (next: Set<string>) => void;
+  hiddenOnly?: boolean;
+  /** Present when the photos can be reordered (not under a filter). */
+  onDrop?: (placement: Placement) => void;
+  onLoaded?: (order: string[], more: boolean) => void;
 }) {
   const [photos, setPhotos] = useState<ManagerPhoto[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -49,8 +61,11 @@ export function PhotoGrid({
 
   const page = useCallback(
     (cursor: string | null, signal?: AbortSignal) =>
-      adminFetch<ManagerPhoto[]>(`/api/admin/galleries/${galleryId}/photos?${new URLSearchParams({ set_id: setId, ...(cursor ? { cursor } : {}) })}`, { signal }),
-    [galleryId, setId],
+      adminFetch<ManagerPhoto[]>(
+        `/api/admin/galleries/${galleryId}/photos?${new URLSearchParams({ set_id: setId, ...(hiddenOnly ? { hidden: '1' } : {}), ...(cursor ? { cursor } : {}) })}`,
+        { signal },
+      ),
+    [galleryId, setId, hiddenOnly],
   );
 
   useEffect(() => {
@@ -86,9 +101,13 @@ export function PhotoGrid({
     anchor.current = id;
   };
   const ready = photos.filter((p) => p.status === 'ready');
+  const order = useMemo(() => photos.map((p) => p.id), [photos]);
+  const movable = useMemo(() => new Set(ready.map((p) => p.id)), [ready]);
+  useEffect(() => onLoaded?.(order, next !== null), [order, next, onLoaded]);
+  const { drag, onPointerDown, onClickCapture } = usePhotoDrag({ enabled: onDrop !== undefined, order, movable, selected, more: next !== null, onDrop: (p) => onDrop?.(p) });
 
   if (error) return <Text tone="danger">{error}</Text>;
-  if (loaded && photos.length === 0) return <Caption>No photos in this set yet.</Caption>;
+  if (loaded && photos.length === 0) return <Caption>{hiddenOnly ? 'No hidden photos in this set.' : 'No photos in this set yet.'}</Caption>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -100,24 +119,33 @@ export function PhotoGrid({
           <Button variant="ghost" size="sm" disabled={selected.size === 0} onClick={() => onSelectedChange(new Set())}>
             Clear
           </Button>
-          <Caption>Shift-click selects a range.</Caption>
+          <Caption>Shift-click selects a range.{onDrop ? ' Drag photos to reorder them (on touch, press and hold first).' : ''}</Caption>
         </div>
       ) : null}
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {photos.map((photo) => {
+        {photos.map((photo, index) => {
           const isSelected = selected.has(photo.id);
           const isReady = photo.status === 'ready';
           return (
-            <li key={photo.id}>
+            <li
+              key={photo.id}
+              data-photo-id={photo.id}
+              className="relative"
+              onPointerDown={(e) => onPointerDown(e, photo.id)}
+              onClickCapture={onClickCapture}
+            >
+              {drag?.gap === index ? <DropMark side="left" /> : null}
+              {drag?.gap === photos.length && index === photos.length - 1 ? <DropMark side="right" /> : null}
               <label
                 className={twMerge(
-                  'relative block select-none overflow-hidden rounded-control ring-offset-2 ring-offset-ground',
+                  'relative block select-none overflow-hidden rounded-control ring-offset-2 ring-offset-ground [-webkit-touch-callout:none]',
                   isReady && 'cursor-pointer',
                   isSelected && 'ring-2 ring-focus',
+                  drag?.moving.has(photo.id) && 'opacity-40',
                 )}
                 style={{ aspectRatio: `${photo.width} / ${photo.height}`, backgroundColor: photo.color }}
               >
-                {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.filename} loading="lazy" className={twMerge('size-full object-cover', photo.hidden && 'opacity-50')} /> : null}
+                {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.filename} loading="lazy" draggable={false} className={twMerge('size-full object-cover', photo.hidden && 'opacity-50')} /> : null}
                 {isReady ? (
                   <input
                     type="checkbox"
@@ -138,6 +166,15 @@ export function PhotoGrid({
           );
         })}
       </ul>
+      {drag ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none fixed z-20 rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink"
+          style={{ left: drag.x + 14, top: drag.y + 14 }}
+        >
+          {drag.moving.size === 1 ? '1 photo' : `${drag.moving.size} photos`}
+        </span>
+      ) : null}
       {next ? (
         <Button variant="secondary" className="self-center" onClick={() => void more()}>
           Load more
@@ -145,6 +182,11 @@ export function PhotoGrid({
       ) : null}
     </div>
   );
+}
+
+/** Where a drag would put the photos: a bar in the gap before (or after) this tile. */
+function DropMark({ side }: { side: 'left' | 'right' }) {
+  return <span aria-hidden="true" className={twMerge('absolute inset-y-0 z-10 w-1 rounded-full bg-accent', side === 'left' ? '-left-1.5' : '-right-1.5')} />;
 }
 
 function Badge({ children }: { children: React.ReactNode }) {

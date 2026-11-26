@@ -82,6 +82,15 @@ describe('POST /api/admin/galleries/[id]/photos/order', () => {
     expect(await order(setId)).toEqual(expected(p));
   });
 
+  it('toEnd: after the set’s last photo, found by the server (the screen may not have loaded it)', async () => {
+    const { id, setId, p } = await fiveInOrder('custom');
+    expect((await drop(id, { setId, ids: [p[1], p[0]], toEnd: true })).status).toBe(200);
+    expect(await order(setId)).toEqual([p[2], p[3], p[4], p[1], p[0]]);
+    // Already at the end: nothing between the last photo and "the end", so it simply stays.
+    expect((await drop(id, { setId, ids: [p[0]], toEnd: true })).status).toBe(200);
+    expect(await order(setId)).toEqual([p[2], p[3], p[4], p[1], p[0]]);
+  });
+
   it('Custom: a drop at the end stays before photos uploaded later; new uploads go to the end, by filename', async () => {
     const { id, setId, p } = await fiveInOrder('custom');
     await drop(id, { setId, ids: [p[0]], after: p[4], before: null });
@@ -165,6 +174,8 @@ describe('POST /api/admin/galleries/[id]/photos/order', () => {
     [{ ids: Array.from({ length: 91 }, () => crypto.randomUUID()) }, 'ids'],
     [{ after: 'x' }, 'after'],
     [{ moveAfterOneself: true }, 'after'],
+    [{ toEnd: true }, 'toEnd'],
+    [{ toEnd: 'yes', after: null, before: null }, 'toEnd'],
   ])('%j → 400 on %s', async (over, field) => {
     const { id, setId, p } = await fiveInOrder('custom');
     const body: Record<string, unknown> = { setId, ids: [p[1]], after: p[0], before: p[2], ...over };

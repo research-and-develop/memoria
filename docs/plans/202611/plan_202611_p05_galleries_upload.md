@@ -1123,7 +1123,7 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [ ] M4 (after the first usable version):
   - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
   - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
-  - [ ] T5.13 Filters, drag order, ranges, QR download (lane B) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; checked in Chrome and Firefox, see Built)
+  - [x] T5.13 Filters, drag order, ranges, QR download ✓ (2026-11-26, lane B; see Built M4-3 to M4-5) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; checked in Chrome and Firefox, see Built)
   - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; decode checked in Chrome and Firefox; Safari is the owner's)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
 
@@ -1576,6 +1576,28 @@ with lane A's additions):
   renumber; three stale drops in both orders (nothing written, the cache key unmoved); foreign
   neighbour or set; the parser. **`content_version` moves by one** for a drop, the switch and the
   switch back.
+
+**Commit M4-5 (T5.13 c, d: dragging, the keyboard path, the Hidden filter), 2026-11-26, lane B.** As decided
+(Open question 16c, d):
+
+- **Dragging** (`components/admin/galleries/usePhotoDrag.ts`): pointer events, so mouse, pen and touch
+  work. A mouse drag starts after 6 px; touch after a still 400 ms press, so a swipe still scrolls.
+  While dragging, a non-passive `touchmove` listener (registered up front) holds the page, and the
+  window scrolls within 64 px of its edges. Escape cancels; the click that ends a drag selects nothing.
+  A selected tile drags the whole selection. A bar marks the gap and a badge counts the photos. The drop
+  is `dropAt` (`dropTarget.ts`, pure: the block gathered, null when nothing changes or when the gap is
+  past the last loaded photo while more pages exist).
+- **The keyboard path**: the bulk bar's *Order* group: *Earlier* / *Later* (one place, as a block),
+  *To start* / *To end* (`keyboardMoves`). *To end* with more pages sends **`toEnd: true`**: the server
+  finds the set's last photo (`lastListedPhoto`, ix_photos_set_order walked backwards). After a move
+  the selection stays, so a button can be pressed again.
+- **The status line**: a first drop in Filename or Capture time says "The order is now Custom. Settings
+  → Order switches it back." Leaving Custom in Settings asks first ("Replace your custom order?").
+- **Hidden filter**: *All · Hidden* above the grid; `GET …/photos?set_id=&hidden=1` (any other value
+  400). Under it the drag hint, dragging and the *Order* group are off.
+- Tests: `dropTarget` (15), the order route's `toEnd` (3 more), the photos route's filter (1), the
+  manager's ordering (5: Later and the switch notice with the selection kept, To end, the filter, leaving
+  Custom with Cancel and Re-sort, a mouse drag on a laid-out grid).
 
 ## Review log
 

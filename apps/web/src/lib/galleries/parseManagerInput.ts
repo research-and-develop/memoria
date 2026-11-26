@@ -50,7 +50,7 @@ export function parsePhotoId(body: unknown): Parsed<string> {
 /**
  * A drop (plan p05 T5.13, Open question 16b): the set, the moved photos in their new order (1–90
  * distinct UUIDs: they reach SQL inside one JSON parameter, so each is checked here), and the
- * neighbours they go between (null: the start or the end), neither of them moved.
+ * neighbours they go between (null: the start or the end), neither of them moved; or `toEnd`.
  */
 export function parseDrop(body: unknown): Parsed<DropInput> {
   const input = record(body);
@@ -69,6 +69,11 @@ export function parseDrop(body: unknown): Parsed<DropInput> {
     if (value === undefined || (value !== null && ids.includes(value))) return { ok: false, field, message: 'Drop the photos next to a photo that is not moving.' };
   }
   if (after !== null && after === before) return { ok: false, field: 'before', message: 'Drop the photos between two different photos.' };
+  if (input.toEnd !== undefined && input.toEnd !== true) return { ok: false, field: 'toEnd', message: 'Send toEnd: true, or leave it out.' };
+  if (input.toEnd === true) {
+    if (after !== null || before !== null) return { ok: false, field: 'toEnd', message: 'Move to the end, or between two photos: not both.' };
+    return { ok: true, value: { setId: input.setId, ids, after: null, before: null, toEnd: true } };
+  }
   return { ok: true, value: { setId: input.setId, ids, after: after ?? null, before: before ?? null } };
 }
 

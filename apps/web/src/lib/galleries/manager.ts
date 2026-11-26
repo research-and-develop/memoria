@@ -13,6 +13,7 @@ import {
   bulkHideStatement,
   bulkMoveStatement,
   getPhotos,
+  lastListedPhoto,
   listSetPhotos,
   moveTakenRangeStatement,
   placePhotosStatement,
@@ -98,12 +99,12 @@ export type ManagerPhoto = {
 
 export async function listManagerPhotos(
   galleryId: string,
-  input: { setId: string; after: string | null },
+  input: { setId: string; after: string | null; hiddenOnly?: boolean },
   opts?: Options,
 ): Promise<{ photos: ManagerPhoto[]; next: string | null }> {
   const gallery = await requireGallery(galleryId, opts);
   if (!gallery.sets.some((s) => s.id === input.setId)) throw refused('NOT_FOUND', 404, 'This set does not exist.');
-  const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after }, opts);
+  const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after, hiddenOnly: input.hiddenOnly }, opts);
   const urls = blobUrls(getPlatform().config());
   const thumbUrl = async (p: PhotoRow) => {
     if (p.status !== 'ready') return null;
@@ -209,7 +210,8 @@ export async function splitSet(galleryId: string, input: SplitInput, opts?: Opti
   return sets.map(({ id, name }) => ({ id, name }));
 }
 
-export type DropInput = { setId: string; ids: string[]; after: string | null; before: string | null };
+/** `toEnd`: after the set's last photo, wherever it is (the screen may not have loaded it); then `after` and `before` are null. */
+export type DropInput = { setId: string; ids: string[]; after: string | null; before: string | null; toEnd?: boolean };
 
 /**
  * A drop in the grid (plan p05 T5.13, Open question 16a–c): ≤ 90 ready photos of one set placed together
@@ -225,6 +227,7 @@ export async function dropPhotos(galleryId: string, input: DropInput, opts?: Opt
   const gallery = await requireGallery(galleryId, opts);
   if (!gallery.sets.some((s) => s.id === input.setId)) throw refused('NOT_FOUND', 404, 'This set does not exist.');
   const stale = () => refused('ORDER_STALE', 409, 'The photos changed while you were moving them. Look again and move them once more.');
+  if (input.toEnd) input = { ...input, after: (await lastListedPhoto({ galleryId, setId: input.setId, exclude: input.ids }, opts))?.id ?? null, before: null };
   const neighbourIds = [input.after, input.before].filter((id): id is string => id !== null);
   const neighbours = await getPhotos({ galleryId, ids: neighbourIds }, opts);
   const keyOf = (id: string | null) => (id === null ? null : neighbours.find((p) => p.id === id && p.set_id === input.setId)?.sort_key);

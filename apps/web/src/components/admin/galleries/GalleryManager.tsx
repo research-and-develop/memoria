@@ -8,12 +8,14 @@ import { TabPanel, Tabs } from '@repo/ui/tabs';
 import { Caption } from '@repo/ui/typography';
 
 import { FormNote } from '@/components/admin/login/StepHeading';
-import type { GallerySort } from '@/lib/galleries/gallerySettings';
+import { ConfirmDialog } from '@/components/admin/security/ConfirmDialog';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
+import type { GallerySort } from '@/lib/galleries/gallerySettings';
 
 import { adminFetch } from './adminFetch';
 import { BulkBar } from './BulkBar';
 import { DeleteGalleryCard } from './DeleteGalleryCard';
+import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
 import { SaveAsPresetCard } from './SaveAsPresetCard';
 import { SetsRail, type ManagerSet } from './SetsRail';
@@ -40,6 +42,12 @@ const SORTS = [
   { value: 'taken', label: 'Capture time' },
   { value: 'custom', label: 'Custom' },
 ] as const;
+const SORT_NAMES: Record<GallerySort, string> = { filename: 'filename', taken: 'capture time', custom: 'your custom order' };
+type Filter = 'all' | 'hidden';
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'hidden', label: 'Hidden' },
+] as const;
 
 type GalleryResponse = UploadProfile & {
   cover_photo_id: string | null;
@@ -61,11 +69,17 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** T5.13: the grid's filter, its loaded order (the bulk bar's moves), the status of the last drop. */
+  const [filter, setFilter] = useState<Filter>('all');
+  const [loaded, setLoaded] = useState<{ order: string[]; more: boolean }>({ order: [], more: false });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [leaveCustom, setLeaveCustom] = useState<GallerySort | null>(null);
   const router = useRouter();
   /** Where focus goes after a bulk action: the bar it was in is gone with the selection. */
   const photosRef = useRef<HTMLDivElement>(null);
 
-  const reload = useCallback(async () => {
+  /** `keepSelection`: after a move the same photos stay selected, so *Earlier* can be pressed again. */
+  const reload = useCallback(async (keepSelection = false) => {
     const result = await adminFetch<GalleryResponse>(`/api/admin/galleries/${initial.id}`);
     if (!result.ok) {
       setError(result.error);
@@ -83,7 +97,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
       unfinishedUploads: result.data.unfinishedUploads ?? 0,
     });
     setSetId((current) => (sets.some((s) => s.id === current) ? current : (sets[0]?.id ?? '')));
-    setSelected(new Set());
+    if (!keepSelection) setSelected(new Set());
     setVersion((v) => v + 1);
     // The header (server-rendered: counts, status) follows the change.
     router.refresh();
@@ -94,6 +108,19 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
     setError(result.ok ? null : result.error);
     if (result.ok) await reload();
   }
+
+  /** A drop or a keyboard move (T5.13): in Filename or Capture-time order it switches the gallery to Custom. */
+  const place = useCallback(
+    async (placement: Placement) => {
+      const result = await adminFetch<{ switched: boolean }>(`/api/admin/galleries/${initial.id}/photos/order`, { method: 'POST', body: { setId, ...placement } });
+      setError(result.ok ? null : result.error);
+      setNotice(result.ok && result.data.switched ? 'The order is now Custom. Settings → Order switches it back.' : null);
+      await reload(true);
+    },
+    [initial.id, setId, reload],
+  );
+  const onLoaded = useCallback((order: string[], more: boolean) => setLoaded({ order, more }), []);
+  const ordering = filter === 'all';
 
   return (
     <div className="flex flex-col gap-5">
@@ -108,6 +135,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
             onSelect={(id) => {
               setSetId(id);
               setSelected(new Set());
+              setNotice(null);
             }}
             onChanged={() => void reload()}
             onError={setError}
@@ -122,7 +150,32 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
               onPhotosReady={() => void reload()}
               onSetsChanged={() => void reload()}
             />
-            {setId ? <PhotoGrid galleryId={gallery.id} setId={setId} coverId={gallery.coverPhotoId} version={version} selected={selected} onSelectedChange={setSelected} /> : null}
+            {setId ? (
+              <div className="flex flex-col gap-3">
+                <Segmented
+                  options={FILTERS}
+                  value={filter}
+                  onValueChange={(next) => {
+                    setFilter(next);
+                    setSelected(new Set());
+                  }}
+                  aria-label="Show photos"
+                  className="self-start"
+                />
+                {notice ? <Caption role="status">{notice}</Caption> : null}
+                <PhotoGrid
+                  galleryId={gallery.id}
+                  setId={setId}
+                  coverId={gallery.coverPhotoId}
+                  version={version}
+                  selected={selected}
+                  onSelectedChange={setSelected}
+                  hiddenOnly={filter === 'hidden'}
+                  onDrop={ordering ? (placement) => void place(placement) : undefined}
+                  onLoaded={onLoaded}
+                />
+              </div>
+            ) : null}
             {selected.size > 0 ? (
               <BulkBar
                 galleryId={gallery.id}
@@ -131,6 +184,8 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
                 currentSet={setId}
                 onDone={() => void reload().then(() => photosRef.current?.focus())}
                 onError={setError}
+                moves={ordering ? keyboardMoves(loaded.order, selected, loaded.more) : undefined}
+                onPlace={place}
               />
             ) : null}
           </div>
@@ -139,8 +194,25 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
       <TabPanel id={tabsId} value="settings" selected={tab === 'settings'}>
         <div className="flex flex-col gap-6">
           <SettingsCard id="order" title="Order" description="How photos are ordered in every set, for you and your client.">
-            <Segmented options={SORTS} value={gallery.sort} onValueChange={(sort) => void changeSort(sort)} aria-label="Photo order" />
-            <Caption>Changing the order re-sorts every photo in the gallery.</Caption>
+            <Segmented
+              options={SORTS}
+              value={gallery.sort}
+              onValueChange={(sort) => (gallery.sort === 'custom' && sort !== 'custom' ? setLeaveCustom(sort) : void changeSort(sort))}
+              aria-label="Photo order"
+            />
+            <Caption>Changing the order re-sorts every photo in the gallery. Custom keeps the current order; drag photos to change it.</Caption>
+            <ConfirmDialog
+              open={leaveCustom !== null}
+              title="Replace your custom order?"
+              body={`Every set is re-sorted by ${leaveCustom ? SORT_NAMES[leaveCustom] : ''}. Your custom order cannot be brought back.`}
+              confirmLabel="Re-sort"
+              onCancel={() => setLeaveCustom(null)}
+              onConfirm={async () => {
+                const sort = leaveCustom;
+                setLeaveCustom(null);
+                if (sort) await changeSort(sort);
+              }}
+            />
           </SettingsCard>
           <SaveAsPresetCard galleryId={gallery.id} />
           <DeleteGalleryCard galleryId={gallery.id} title={title} />

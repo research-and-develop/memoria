@@ -85,8 +85,9 @@ describe('GalleryManager', () => {
   it('shows the first set with Cover and Hidden badges; selecting a photo opens the bulk bar', async () => {
     renderManager();
     const first = await screen.findByRole('checkbox', { name: 'Select IMG_1.jpg' });
-    expect(screen.getByText('Cover')).toBeInTheDocument();
-    expect(screen.getByText('Hidden')).toBeInTheDocument();
+    const grid = first.closest('ul')!;
+    expect(within(grid).getByText('Cover')).toBeInTheDocument();
+    expect(within(grid).getByText('Hidden')).toBeInTheDocument();
     expect(screen.queryByRole('toolbar')).toBeNull();
     await userEvent.click(first);
     const bar = screen.getByRole('toolbar', { name: 'Selected photos' });

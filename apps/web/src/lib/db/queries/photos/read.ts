@@ -8,9 +8,11 @@ const ids = (n: number) => Array.from({ length: n }, () => '?').join(', ');
  * A manager page of one set (D5.14): ready and uploading photos, hidden included, in `sort_key`
  * order through ix_photos_set_order. `after` = the last `sort_key` of the previous page (the route
  * decodes the cursor). A set of another gallery returns nothing. `limit` is clamped to 1–200.
+ * `hiddenOnly` (T5.13's *Hidden* filter): the same index walk, the hidden ones kept; it may read up to
+ * the set's size for one page (admin only, no count).
  */
 export function listSetPhotos(
-  input: { galleryId: string; setId: string; after?: string | null; limit?: number },
+  input: { galleryId: string; setId: string; after?: string | null; limit?: number; hiddenOnly?: boolean },
   opts?: Options,
 ): Promise<PhotoRow[]> {
   const limit = Math.max(1, Math.min(input.limit ?? MAX_PHOTO_PAGE, MAX_PHOTO_PAGE));
@@ -18,11 +20,27 @@ export function listSetPhotos(
   return allRows<PhotoDbRow, PhotoRow>(
     statement(
       `SELECT ${PHOTO_COLUMNS} FROM photos
-  WHERE set_id = ?${after} AND gallery_id = ? AND status IN ('uploading', 'ready')
+  WHERE set_id = ?${after} AND gallery_id = ? AND status IN ('uploading', 'ready')${input.hiddenOnly ? ' AND hidden = 1' : ''}
   ORDER BY sort_key LIMIT ?`,
       [input.setId, ...(input.after ? [input.after] : []), input.galleryId, limit],
     ),
     toPhotoRow,
+    opts,
+  );
+}
+
+/**
+ * The last photo the manager lists in a set, the moving ones aside (T5.13's *To end* when later pages
+ * are not loaded): ix_photos_set_order walked backwards, so it reads at most the moved photos plus one.
+ */
+export function lastListedPhoto(input: { galleryId: string; setId: string; exclude: readonly string[] }, opts?: Options): Promise<{ id: string; sort_key: string } | null> {
+  return first<{ id: string; sort_key: string }>(
+    statement(
+      `SELECT id, sort_key FROM photos
+  WHERE set_id = ? AND gallery_id = ? AND status IN ('uploading', 'ready') AND id NOT IN (SELECT value FROM json_each(?))
+  ORDER BY sort_key DESC LIMIT 1`,
+      [input.setId, input.galleryId, JSON.stringify(input.exclude)],
+    ),
     opts,
   );
 }

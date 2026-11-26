@@ -88,6 +88,19 @@ describe('photos', () => {
     expect((await list(`set_id=${other.setId}`)).status).toBe(404);
     expect((await list(`set_id=${g.setId}&cursor=${'a'.repeat(701)}`)).status).toBe(400);
   });
+
+  it('hidden=1 lists only the hidden photos, in order; any other value is 400', async () => {
+    const g = await makeGallery(testDb.db);
+    const ids = await makeReadyPhotos(testDb.db, g.id, g.setId, 4);
+    await bulk(g.id, { action: 'hide', ids: [ids[3], ids[1]] });
+    const list = (query: string) => photosRoute.GET(jsonRequest(`/api/admin/galleries/${g.id}/photos?${query}`, undefined, { cookie }), params({ id: g.id }));
+    const page = await json(await list(`set_id=${g.setId}&hidden=1`));
+    expect((page.data as { id: string; hidden: boolean }[]).map((p) => [p.id, p.hidden])).toEqual([
+      [ids[1], true],
+      [ids[3], true],
+    ]);
+    expect((await list(`set_id=${g.setId}&hidden=0`)).status).toBe(400);
+  });
 });
 
 describe('bulk', () => {
