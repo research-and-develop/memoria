@@ -7,7 +7,7 @@ import { logger } from '@repo/logger';
 
 import { noStore } from '@/lib/auth/codeStep';
 import { requireAdmin } from '@/lib/auth/requireAdmin';
-import { parseCheckInput } from '@/lib/galleries/parseUploadInput';
+import { CHECK_RATE_RULE, parseCheckInput } from '@/lib/galleries/parseUploadInput';
 import { checkUploads } from '@/lib/galleries/uploads';
 import { hitRateLimits } from '@/lib/security/rateLimit';
 
@@ -16,8 +16,6 @@ export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ id: string }> };
 
-/** Check requests per hour: 10,800 files, far above a real re-drop, a ceiling for a stolen session. */
-const CHECKS_PER_HOUR = 120;
 
 /**
  * Before processing (plan p05 T5.13): which of up to 90 content hashes the gallery already holds,
@@ -31,7 +29,7 @@ export const POST = withErrorHandling(
     if (!isUuid(id)) return notFoundError();
     const parsed = parseCheckInput(await req.json().catch(() => ({})));
     if (!parsed.ok) return noStore(invalidParamsError(parsed.message, parsed.field));
-    const limit = await hitRateLimits([{ bucket: 'upload_check', limit: CHECKS_PER_HOUR, windowSeconds: 3600 }]);
+    const limit = await hitRateLimits([CHECK_RATE_RULE]);
     if (limit.limited) return noStore(tooManyRequestsError(limit.retryAfterSeconds, 'Too many uploads in an hour. Try again later.'));
     const result = await checkUploads(id, parsed.value.sha256);
     logger.info({ event: 'uploads_checked', galleryId: id, files: parsed.value.sha256.length, ready: result.ready.length, uploading: result.uploading.length });

@@ -12,7 +12,8 @@ import { getPhotos, MAX_BULK_PHOTOS } from '@/lib/db/queries/photos';
 import { createGallery } from '@/lib/galleries/galleries';
 import { photoKeys } from '@/lib/galleries/keys';
 import { parseGalleryInput } from '@/lib/galleries/parseGalleryInput';
-import { CHECK_BATCH } from '@/lib/galleries/parseUploadInput';
+import { CHECK_BATCH, CHECK_RATE_RULE } from '@/lib/galleries/parseUploadInput';
+import { windowStart } from '@/lib/security/rateLimit';
 import { BRANDING_DEFAULTS } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS } from '@/lib/settings/parseGalleryDefaultsInput';
 import { adminCookie, atFixedTime, jsonRequest, params } from '@/lib/testing/routeHarness';
@@ -131,12 +132,21 @@ describe('POST …/uploads/check', () => {
     expect((await request(id, { sha256: [hash()] })).status).toBe(404);
   });
 
-  it('429 after 120 checks in an hour', async () => {
+  it('the limit is 120 checks an hour', () => {
+    expect(CHECK_RATE_RULE).toEqual({ bucket: 'upload_check', limit: 120, windowSeconds: 3600 });
+  });
+
+  it('the 120th check in an hour passes, the 121st is 429', async () => {
     const { id } = await newGallery();
     const h = hash();
     await atFixedTime(async () => {
-      for (let i = 0; i < 120; i++) expect((await request(id, { sha256: [h] })).status).toBe(200);
-      expect((await request(id, { sha256: [h] })).status).toBe(429);
+      // 119 checks already counted in this window: one statement instead of 119 requests.
+      const window = windowStart(new Date(), CHECK_RATE_RULE.windowSeconds);
+      await run(statement('INSERT INTO rate_limits (bucket, window_start, count) VALUES (?, ?, ?)', [CHECK_RATE_RULE.bucket, window, CHECK_RATE_RULE.limit - 1]), db());
+      expect((await request(id, { sha256: [h] })).status).toBe(200);
+      const res = await request(id, { sha256: [h] });
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toMatch(/^\d+$/);
     });
   });
 });

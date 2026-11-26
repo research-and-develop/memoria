@@ -18,6 +18,11 @@ export const COMPLETE_BATCH = 8;
  * allows 100 parameters, so this equals `MAX_BULK_PHOTOS` (pinned in the route test).
  */
 export const CHECK_BATCH = 90;
+/**
+ * The check route's limit: 120 requests an hour (10,800 files), far above a real re-drop, a ceiling
+ * for a stolen session. Here, not in the route file: a Next route exports only its handlers.
+ */
+export const CHECK_RATE_RULE = { bucket: 'upload_check', limit: 120, windowSeconds: 3600 } as const;
 /** A derivative (thumbnail or display copy) is never larger than this. */
 export const MAX_DERIVATIVE_BYTES = 10 * 1024 * 1024;
 /** = the pipeline's refusal (D5.5): more pixels than this is refused before decoding. */
