@@ -163,7 +163,12 @@ processing switch Phase 8's delivery calls (D5.26).
 | D5.23 | **Photo order is one indexed key per photo, composed in SQL.** Computed in code at registration: `name_key` = the filename lower-cased, NFKD, digit runs zero-padded to 10 (natural order: `IMG_9` before `IMG_10`), **then truncated to 120 characters** (after padding, so a digit-heavy name cannot grow it: `sort_key` ≤ ~180 characters, its cursor ≤ ~240); `taken_key` = `taken_at` or `~`. **In the register INSERT and in `remintPhotoStatement` the CASE uses the bound `name_key`, `taken_key` and `id` parameters (repeated), never the columns** (an INSERT…SELECT has no new-row columns to read, and an UPDATE's right-hand side sees the old row); only `resortStatement` reads the columns. **`sort_key` is composed in SQL from the gallery row in the same statement**: `CASE json_extract(g.settings, '$.sort') WHEN 'taken' THEN taken_key \|\| '\|' \|\| name_key \|\| '\|' \|\| id ELSE name_key \|\| '\|' \|\| taken_key \|\| '\|' \|\| id END` — in the register `INSERT … SELECT … FROM galleries g` and in the resort `UPDATE` — so a sort change and a registration cannot interleave into a stale key. Unique per photo (the id), so a cursor is the base64url of the last `sort_key`, **capped at 700 characters** (Phase 6 uses the same cap). Default sort: **filename** (Lightroom exports are numbered in shooting order; open question 10). | One index `(set_id, sort_key)` serves every sort for the manager and the client gallery; no page-local sorting; no `max(position)` scan at registration; no read-then-write of the sort. |
 | D5.24 | **Hooks for Phase 7**: `lib/galleries/photoDependents.ts` exports `PHOTO_DEPENDENT_DELETES: ((photoIds: string[]) => Statement)[]` (empty here), run before every photo-row DELETE in the purges, and `photoChangeGuard(galleryId, photoIds, action)` (a no-op here) that bulk move/hide/delete call first. Phase 7 registers its tables (`favorites`, `photo_comments`, `retouch_requests`) and makes the guard refuse (409) a photo in a submitted, locked selection. | Phase 7 adds rows that reference photos: without the hook the purge would fail on the FK forever, or "lock after submit" would be bypassable from the manager. |
 | D5.25 | **Signing is cached.** `blobUrls` passes one aws4fetch `cache` `Map` (kept on `globalThis`, keyed by the access key id) to every `AwsV4Signer`, so the signing key is derived once a day per isolate instead of once per URL. | Registration signs up to 30 URLs inside a Next route that already costs ~6 ms. |
-| D5.26 | **M5, before Phase 8**: *Replace with edited version* (T5.12) and *reprocess* (T5.13b) share the pipeline; Phase 8's deliver calls `switchProcessingStatement(galleryId, sharingProfile)` (changes `purpose` and `settings.processing` in one statement, bumps `content_version`). Replacement keeps the photo id (favourites and comments stay), mints a new `rev`, and the complete request deletes the previous derivative keys (and the previous original when its extension changed) after the new ones pass `head()`. | Delivered edits must not carry the proof watermark or the 1600 px size (Phase 8 T8.4). |
+| D5.26 | **M5, before Phase 8**: *Replace with edited version* (T5.12) and *reprocess* (T5.13b) share the pipeline; Phase 8's deliver calls `switchProcessingStatement(galleryId, sharingProfile)` (changes `purpose` and `settings.processing` in one statement, bumps `content_version`). Replacement keeps the photo id (favourites and comments stay), mints a new `rev`, and the complete request deletes the previous derivative keys (and the previous original when its extension changed) after the new ones pass `head()`. | Delivered edits must not carry the proof watermark or the 1600 px size (Phase 8 T8.4). Refined by D5.27–D5.31 (M5 design, 2026-11-26): the old objects are deleted by the purge an hour after the swap, not by the complete request, and a replaced original always gets a new key. |
+| D5.27 | **One revision table for replace and reprocess** (migration `NNNN_photo_revisions`, the next free number). `photo_revisions` holds a photo's **pending** revision (the new `rev`, what the browser declared, the keys it will write; at most one per photo) and **retired** revisions (the keys a swap made obsolete). The `photos` row is untouched until the new objects pass `head()`. Then **one guarded `UPDATE`** swaps every field at once: `WHERE rev = ?baseRev`, so a concurrent replace and reprocess cannot both win. The same batch turns the pending row into a retired one holding the old keys. `media.purge` deletes, row by row, pending revisions older than 24 h and retired ones older than 1 h. | The client never sees a half-replaced photo. No read-check-write. Deletion stays row-driven, with no bucket listing (D5.17). An hour's grace keeps open client pages and the CDN serving the old copies until the new view JSON reaches them. |
+| D5.28 | **A replaced original gets a new key**: `galleries/<galleryId>/<photoId>/<originalRev>/original.<ext>`. A nullable `photos.original_rev` column (`ALTER TABLE ADD COLUMN`) is NULL for every original uploaded before M5, which keeps today's key. `originalKey` takes it. | Overwriting the original in place would change the bytes before `head()` and the swap. An abandoned replace would then leave a new original under old derivatives and an old row. Existing originals never move. |
+| D5.29 | **The edit replaces the proof; the photo keeps its place.** From the edit: the pixels (original and derivatives), the content type, the sizes, the dimensions, the colour, the camera `meta`, `sha256` and `processing` (the gallery's **current** profile). Kept: the id, `filename`, `name_key`, `taken_at`, `taken_key`, `sort_key`, the set, `hidden`, the cover, and everything that references the photo (Phase 7's favourites, notes and retouch requests). `replaced_at` (new column) records it. The swap's `UPDATE` refuses, with 0 changes, an edit whose hash another photo of the gallery already holds (`AND NOT EXISTS …`), so `uq_photos_gallery_sha256` never fails a whole batch. | The client's list and Phase 8's filename export stay in Lightroom's names. Order and selection do not move. The proof's original is the photographer's to keep in Lightroom (open question 17). |
+| D5.30 | **Reprocess runs in the browser from the originals.** An admin route mints **presigned GETs** of up to 10 originals at a time (600 s): the one exception to "presigned GETs are for downloads only", stated in AGENTS.md → Media rules by its commit. The browser runs `processFile` with the gallery's current profile and registers a `reprocess` revision (thumb and display only, under a new `rev`). Then come the same PUTs and complete as a replace. Only photos made with another profile are offered: the profile gets an `id` (8 of `[a-z2-9]`) that each upload copies into `photos.processing`. | No Worker CPU on images (D5.5). The originals bucket's CORS already allows `GET` from the app's origin. The id makes "which photos are stale" one string comparison per row (`json_extract(processing, '$.id') IS NOT ?`) in a single pass over the gallery's photos, instead of comparing JSON texts whose key order may differ. |
+| D5.31 | **`switchProcessingStatement(galleryId, profile, purpose?)`** (T5.15, `lib/galleries/switchProcessing.ts`). One statement: `UPDATE galleries SET settings = json_set(settings, '$.processing', json(?)), purpose = coalesce(?, purpose), content_version = content_version + 1, updated_at = ? WHERE id = ? AND deleted_at IS NULL`. The profile carries a new `id`, plus an audit `update { event: 'processing' }`. It is a builder that joins its caller's batch (Phase 8's deliver, the Processing card). It changes nothing that was already made: the manager then offers *Reprocess*. | The switch is instant and atomic. The slow part runs in the browser, can resume, and is visible; a gallery may mix profiles meanwhile (D5.4). |
 
 ## Design
 
@@ -554,6 +559,217 @@ Phase 6 uses all three.
 `upload_completed { galleryId, count }`, `purge_run`, `gallery_settings_invalid { galleryId, fields }`;
 never a filename, a password or an address.
 
+### M5: replace, reprocess and the processing switch (design, 2026-11-26, lane C; status draft)
+
+Decisions D5.27–D5.31; open questions 17–22. Starting point: master `309c087`. `photos` (0006) has
+`rev`, `derivative_ext`, `processing` and `sha256`. The original's key has no `rev`. `blobUrls.readUrl`
+signs GETs for either bucket. `r2-cors-originals.json` allows `GET`. Phase 7 (draft) locks hide and
+delete only (D7.11).
+
+**Data** (one migration, `NNNN_photo_revisions.sql`, the next free number; forward-only, safe for the
+code still running):
+
+```sql
+ALTER TABLE photos ADD COLUMN original_rev TEXT
+  CONSTRAINT ck_photos_original_rev CHECK (original_rev IS NULL OR (length(original_rev) = 8 AND original_rev NOT GLOB '*[^a-z2-9]*'));
+ALTER TABLE photos ADD COLUMN replaced_at TEXT;   -- the last replace (the manager's "Edited" badge)
+
+CREATE TABLE photo_revisions (
+  photo_id    TEXT NOT NULL,
+  rev         TEXT NOT NULL,                     -- pending: the new rev; retired: the old one
+  gallery_id  TEXT NOT NULL,                     -- the purges find a gallery's rows by it
+  state       TEXT NOT NULL,                     -- pending | retired
+  kind        TEXT NOT NULL,                     -- replace | reprocess
+  base_rev    TEXT,                              -- pending: the photo's rev it replaces (the swap requires it)
+  declared    TEXT,                              -- pending: what the browser declared (JSON, ≤ 2048)
+  keys        TEXT NOT NULL,                     -- JSON { media: [...], originals: [...] }: what to delete if abandoned or retired
+  created_at  TEXT NOT NULL,
+  CONSTRAINT pk_photo_revisions PRIMARY KEY (photo_id, rev),
+  CONSTRAINT fk_photo_revisions_photo FOREIGN KEY (photo_id) REFERENCES photos (id),
+  CONSTRAINT ck_photo_revisions_state CHECK (state IN ('pending', 'retired')),
+  CONSTRAINT ck_photo_revisions_kind CHECK (kind IN ('replace', 'reprocess')),
+  CONSTRAINT ck_photo_revisions_pending CHECK (state = 'retired' OR (base_rev IS NOT NULL AND declared IS NOT NULL)),
+  CONSTRAINT ck_photo_revisions_json CHECK (json_valid(keys) AND (declared IS NULL OR (json_valid(declared) AND length(declared) <= 2048)))
+);
+CREATE UNIQUE INDEX uq_photo_revisions_pending ON photo_revisions (photo_id) WHERE state = 'pending';
+CREATE INDEX ix_photo_revisions_sweep ON photo_revisions (state, created_at);
+CREATE INDEX ix_photo_revisions_gallery ON photo_revisions (gallery_id);
+```
+
+- **Keys stay server-generated** (`keys.ts`): `originalKey(galleryId, photoId, type, originalRev)`.
+  The `keys` JSON is written by server code from those builders, never from input.
+  - New uploads keep `original_rev` NULL (today's key). Only a replace sets it.
+  - `photoKeys` reads the column, so every caller (the purges, and later Phase 9's downloads and
+    `worker.ts` if it ever serves originals) follows it without its own rule.
+- **The profile id** goes into `settings.processing.id` and is copied into each upload's
+  `photos.processing`. Galleries made before M5 have none: their photos and profile both read as NULL,
+  so nothing is stale until a switch writes an id.
+- **Query module** `lib/db/queries/photo_revisions/`:
+  - `upsertPendingStatement`: `INSERT … SELECT … FROM photos WHERE id = ? AND gallery_id = ? AND status = 'ready' ON CONFLICT (photo_id) WHERE state = 'pending' DO UPDATE SET kind = excluded.kind, base_rev = excluded.base_rev, declared = excluded.declared, keys = …, created_at = excluded.created_at`.
+    The conflict target names the partial index, and the update keeps the pending `rev`, so a retried
+    registration re-mints the same keys (as D5.9 does).
+  - `retireStatement`, `listSweepable`, `deleteRevisionsStatement`, and `pendingRevisions(galleryId, photoIds)`.
+- **`photoDependents.ts`**: `PHOTO_DEPENDENT_DELETES` gains the revisions builder, so a purged photo
+  takes its revision rows. The purge deletes their keys first, through the same list.
+
+**Routes** (admin; `requireAdmin` first, `isUuid`, parse, rate limit, then the work; envelope as usual):
+
+| Route | Body → answer | Limits |
+| --- | --- | --- |
+| `POST …/[id]/revisions/match` | `{ names: 1–500 filenames }` → per name `{ name, photoId? , candidates?: [{ photoId, filename, setId }] }` | reads the gallery's photos once (`id, filename, set_id`, ≤ the gallery's size); 120 an hour |
+| `GET …/[id]/revisions/stale` | → `{ profileId, photoIds: [...] }`: ready photos whose `processing.id` differs from the gallery's | one pass over the gallery's photos; 120 an hour |
+| `POST …/[id]/revisions/sources` | `{ photoIds: 1–10 }` → per photo `{ photoId, baseRev, contentType, url }`: a presigned GET of the original, 600 s | 10 signatures; 120 an hour (1,200 photos); a photo not `ready` or not in the gallery is left out |
+| `POST …/[id]/revisions` | `{ kind: 'replace' \| 'reprocess', photos: 1–10 × { photoId, baseRev, …declared } }` → per photo `{ photoId, status: 'new' \| 'resume' \| 'unchanged' \| 'duplicate' \| 'stale' \| 'gone', uploads? }` | as register (D5.8): ≤ 10, 3 PUTs (replace) or 2 (reprocess), 600 s; 600 an hour |
+| `POST …/[id]/revisions/complete` | `{ photoIds: 1–8 }` → `{ done, failed: [{ id, reason }] }` | as complete: ≤ 24 `head()`s + ≈ 5 D1 calls |
+| `PATCH …/[id]/processing` | `{ display?, thumb?, watermark?: 'studio' \| 'none' }` → the gallery | only if open question 19 is accepted; `switchProcessingStatement` + audit; 30 an hour |
+
+- **Statuses in `revisions`:**
+  - `unchanged`: a replace whose hash equals the photo's own. Nothing to do.
+  - `duplicate`: another photo of the gallery already holds that hash.
+  - `stale`: `baseRev` is no longer the photo's rev; the browser starts that photo again.
+  - `gone`: the photo is no longer `ready` (deleted, or still uploading).
+- **The swap** (complete, per photo whose objects pass `head()`, in one batch):
+  - `UPDATE photos SET rev = ?, original_rev = ?, content_type = ?, … , replaced_at = ?, updated_at = ? WHERE id = ? AND gallery_id = ? AND status = 'ready' AND rev = ?baseRev AND NOT EXISTS (SELECT 1 FROM photos WHERE gallery_id = ? AND sha256 = ? AND id != ?)`.
+    A reprocess leaves `original_rev`, `content_type`, `sha256` and `replaced_at` alone.
+  - Then the old keys are retired: `INSERT INTO photo_revisions (…) SELECT ?, ?, … WHERE changes() > 0`,
+    right after the `UPDATE`.
+    - **Its keys are bound values**, computed by `keys.ts` from the photo as complete read it before
+      the batch. That row had `rev = baseRev`, which the swap requires, so they are exactly the keys
+      being replaced.
+    - Never an `INSERT … SELECT … FROM photos`: after the `UPDATE` that would read the **new** keys,
+      and the purge would delete the live objects.
+  - Then the pending row is deleted (`WHERE … AND changes() > 0`, right after that `INSERT`). Each
+    step is chained on the statement before it, like an audit row.
+  - One guarded `bumpContentStatement` for the batch, and an audit `update { event: 'replace' | 'reprocess', count }`.
+  - A swap with 0 changes reports `stale` or `duplicate`, and its pending objects go to the purge.
+- **Not guarded by Phase 7's lock**: replace and reprocess keep the id, so a submitted selection keeps
+  its photos. D7.11 locks hide and delete only. Phase 7's plan gets a line saying so.
+
+**The browser** (`lib/images/`):
+
+- **One uploader, three modes.** The queue (`uploader.ts`) gains a target `mode`:
+  - `upload`: today's mode.
+  - `replace`: a file and its `photoId`.
+  - `reprocess`: a `photoId`, with no file; the source is fetched from the presigned GET.
+- **Every mode runs the same processing** (`processFile`, the worker pool, `MAX_HELD`, ≤ 80 MP in
+  flight).
+- **Replace and reprocess skip the T5.13 hash check** (the target is known). They register through
+  `revisions` and complete through `revisions/complete`. The panel says "Replacing" or "Reprocessing"
+  instead of "Uploading".
+- **Reprocess, in batches:**
+  - It asks for `sources` 10 at a time, only when the queue has room (the same `MAX_HELD` rule), so
+    no presigned URL waits long.
+  - Each original is fetched as a `Blob` (CORS `GET`) and handed to the pool like a dropped file.
+  - A source that 403s (expired) is asked for once more.
+  - Reprocess does not hash or clean an original again: it was cleaned when it was stored. The worker
+    gets a flag to skip `stripMetadata`, and decoding stays the check.
+- **The matcher** (`lib/galleries/editMatch.ts`, pure, import-free):
+  - `editKey(filename)`: lower case, extension removed, then a trailing `-edit`, `-edited`, `_edit`,
+    `_edited`, ` edit` or ` edited` removed. Unicode NFC. No other changes.
+  - `matchEdits(names, photos)`: `{ name, photoId }` when exactly one photo has the same key.
+    Otherwise `candidates` for several, or none.
+  - The route uses it, and the dialog shows its answer. Open question 20 covers Lightroom's `-2`
+    virtual copies.
+
+**Screens** (manager):
+
+- **Photos tab: "Replace with edited…"** (secondary button by the drop zone) opens a `Dialog`:
+  - A drop zone for the edits.
+  - A table of each file, its matched photo (thumbnail, filename, set), and a status: matched,
+    *pick one* (a `Select` of the candidates), or *no match* (left out).
+  - The table works at 360 px as a stacked list.
+  - **Replace N photos** queues them. The upload panel shows the progress; replaced tiles show
+    **Edited**.
+- **Photo tile menu: "Replace…"**: a file picker for that one photo (the manual pick).
+- **Settings tab: a "Processing" card.** It shows the current profile (display size and quality,
+  thumbnail size, watermark).
+  - When `stale` is not empty: "N photos were made with an older profile", with **Reprocess N photos**.
+  - With open question 19 accepted: an edit form, saved with `switchProcessingStatement`, followed by
+    the same offer.
+  - The New gallery watermark text ("Changing it later means a new gallery") changes to "You can
+    change it later and reprocess".
+- **Leaving** while a replace or reprocess runs asks first, as an upload does. Coming back: the card
+  still counts the stale photos, and Reprocess resumes them. A pending revision is re-registered with
+  the same `rev`.
+
+**Phase 8** (T8.4, deliver) is then three steps on these parts:
+
+1. `switchProcessingStatement(sharing profile, purpose 'sharing')`.
+2. *Replace with edited*: the edits are made with the sharing profile at once.
+3. *Reprocess* for the rest.
+
+Phase 8's plan gets these as "From Phase 5". The watermark and 1600 px proofs disappear photo by
+photo, each swap bumping `content_version`.
+
+**Budgets** (free plan):
+
+| Operation | Rows written | Rows read | CPU / subrequests |
+| --- | --- | --- | --- |
+| `revisions` (10 photos) | ≈ 4 per photo (row, PK, `uq_photo_revisions_pending`, sweep index) | ≈ 10 + the hash check (≤ 10) | 20–30 presign HMACs (the D5.25 cached key); no subrequest |
+| `revisions/complete` (8 photos) | ≈ 2 per photo (photos row; `original_rev` and `replaced_at` are not indexed) + ≈ 4 (retire) + ≈ 3 (pending row out) + bump and audit | ≈ 8 + the guards' `EXISTS` | ≤ 24 `head()`s + ≈ 5 D1 calls < 50 |
+| Purge of a retired revision | ≈ 3 (row, PK, sweep index) | ≈ 1 | ≤ 90 rows per run, one `delete(keys)` per bucket |
+| **Reprocess 800 photos** | **≈ 10,000** (≈ 12 per photo) | ≈ 3,000 (the stale list once + per batch) | 80 `sources` + 80 `revisions` + 100 `complete` requests |
+| `revisions/match` (500 names) | 0 | ≤ the gallery's size, once | pure matching, ≈ O(names + photos) |
+
+- **Ceilings.** A full reprocess of 800 photos takes about a tenth of the 100k rows a day. Phase 8's
+  deliver of one gallery (switch + 50 replaced + 750 reprocessed) costs about the same.
+- **Downloads.** R2 egress to the browser is free. The GETs are Class B operations: 800 per gallery
+  against 10M a month.
+- **CPU.** Every route stays far below 10 ms: no images or hashing on the Worker. Verification
+  measures `revisions/complete` with `measure:cpu` once deployed.
+
+**Tests:**
+
+- `editMatch.test.ts`: the key table, with the suffixes, case, NFC, extensions, near misses, and two
+  photos with one key.
+- `photo_revisions.test.ts` on D1: the constraints, at most one pending per photo, a retired row
+  survives the pending one, and the sweep order.
+- `keys.test.ts`: `original_rev` NULL and set.
+- `switchProcessing.test.ts`: one statement; the id changes; a deleted gallery gives 0 changes; the
+  audit has no profile values.
+- Route tests: the house pattern (401/403/404/400/429), each `revisions` status, and the swap's
+  guards:
+  - the same base rev twice, where the second is `stale`;
+  - two photos replaced with one file, where the second is `duplicate` and the batch does not fail;
+  - a swap that loses (`stale`) retires nothing: the live keys are never in a retired row;
+  - a deleted photo is `gone`;
+  - an abandoned pending revision is purged after 24 h;
+  - retired keys are purged after 1 h;
+  - the gallery purge takes the revisions;
+  - `sources` only for this gallery's ready photos, with a 600 s expiry in the token;
+  - `stale` lists only other-profile photos;
+  - `content_version` is bumped once per complete.
+- `uploader.test.ts`: the replace and reprocess modes:
+  - the order of events;
+  - batches of 10 and 8;
+  - `stale` restarts the photo;
+  - an expired source is asked for once more;
+  - cancel.
+- Components: the match table (each status, 360 px), the Edited badge, the Processing card.
+- **Browser look** (Chrome, Firefox; Safari is the owner's):
+  - 6 proofs; replace 3 with "-edit" files. The ids are kept, the thumbnails change, the old keys
+    disappear after the purge, and the favourites set on them in Phase 7 remain (once Phase 7 is
+    there).
+  - Switch the profile, then reprocess all, with a reload in the middle.
+
+**Commits** (each with its tests, its checklist rows and its Built notes):
+
+1. `feat(galleries): photo revisions and the processing switch`: the migration, `photo_revisions`,
+   `original_rev` in `keys.ts`, the purges (D5.27), the profile id and `switchProcessingStatement`
+   (T5.15, D5.31). Phase 8 can build on this one alone.
+2. `feat(galleries): replace with an edited version`: the matcher, `revisions/match`, `revisions` and
+   `revisions/complete` (kind `replace`), the uploader's replace mode, the dialog, the tile menu, the
+   badge (T5.12).
+3. `feat(galleries): reprocess from the originals`: `revisions/stale`, `revisions/sources` (the
+   presigned-GET exception: AGENTS.md text proposed to lane A), the reprocess mode, the Processing
+   card (T5.13b).
+4. `docs: Phase 5 M5 done`: the browser look, the Phase 7, 8 and 9 "From Phase 5" lines (Phase 9: an
+   original's key comes from `photoKeys`, which knows `original_rev`), and architecture.md → Media.
+
+The relay needs no new job kind: `media.purge` grows a step, which runs in the relay. Deploy the relay
+with commit 1 (relay first, D3.14). In the other order nothing breaks: abandoned and retired revisions
+just wait for the new relay, and the old objects keep serving.
+
 ## Workstreams
 
 ### A. Storage (M1)
@@ -663,6 +879,8 @@ never a filename, a password or an address.
   presigned GETs minted by an admin route — the one exception to "downloads only", documented in
   AGENTS.md then) with the current profile.
 - **T5.15** `switchProcessingStatement` for Phase 8's deliver.
+- Design: *M5: replace, reprocess and the processing switch* (under Design), D5.27–D5.31, open
+  questions 17–22. Commits M5-1 to M5-4 there.
 
 ### G. Docs (each in its commit)
 
@@ -882,7 +1100,8 @@ carrying the real files); a real OS drag cannot be scripted here.
 Milestones: **M1** = commits 1–3 (galleries exist), **M2** = commits 4–5 (photos upload end to end),
 **M3** = commits 6–9 (managed, shared, deletable: Phase 5's part of the first usable version), **M4**
 (after the first usable version) = T5.10, T5.11, T5.13, T5.14, **M5** (before Phase 8) = T5.12, T5.13b,
-T5.15.
+T5.15, in four commits listed under Design → *M5* (the revisions table and the switch first, so Phase 8
+can start on it).
 
 Migration `0006` ships with the first deploy after commit 2 and is forward-only from then; the relay
 must be deployed with the purge kinds and the `gallery.ready` template before the app enqueues them
@@ -1382,6 +1601,40 @@ Answered (T5.14, 2026-11-26; numbered 15 because lane B's T5.10/T5.11 questions 
     carry no metadata. Dropping frames would be a silent edit beyond "location removed", and a
     photographer rarely uploads an animated file.
     **Answer (lane A, 2026-11-26): agreed, keep the animation.**
+
+Open for M5 (lane C, 2026-11-26, against master `309c087`; numbered from 17, since lane B uses 16;
+each with a recommendation):
+
+17. **What happens to the proof's original when an edit replaces it?** a. **The edit becomes the
+    original; the proof's original is deleted an hour after the swap (D5.27, D5.29).** b. Keep the
+    proof as a hidden previous version, restorable. **Recommendation: a.** Downloads (Phase 9) must give
+    the client the edit. The proof is the photographer's in Lightroom. Versions would double the
+    originals storage for a feature nobody asked for. A wrong replace is undone by replacing again.
+18. **What a replaced photo keeps** (D5.29): the id, the filename, the capture time, the place in its
+    set, hidden, the cover, and Phase 7's favourites, notes and retouch requests. From the edit: the
+    pixels, sizes, type, camera details and hash. **Recommendation: as listed.** The client's list,
+    Phase 8's filename export and the order stay as the client chose them. An edit's new capture time
+    (rare: Lightroom keeps it) would move a photo the client already picked.
+19. **A Processing card that changes an existing gallery's profile?** The card would offer the display
+    size and quality, the thumbnail size, and the watermark (the studio's current one, or none). It
+    saves with `switchProcessingStatement` and then offers Reprocess. Without it, M5's reprocess only
+    serves Phase 8's switch. **Recommendation: yes, in commit M5-3.** It is the only way to fix a wrong
+    watermark or size without re-creating the gallery (open question 5's "until reprocess"). It costs
+    one small route and a card on the same switch.
+20. **Matching edits to proofs** (T5.12): `editKey` = lower case, no extension, and no trailing
+    `-edit`, `-edited`, `_edit`, `_edited`, ` edit` or ` edited`. **Lightroom's virtual copies (`-2`,
+    `-3`) are not matched automatically**; they go to *pick one* or *no match*.
+    **Recommendation: as listed.** A `-2` can be a different shot in some cameras' numbering, and a wrong
+    automatic match silently replaces the wrong photo. The manual pick covers the rest.
+21. **When the replaced or reprocessed objects are deleted**: **an hour after the swap, by the purge
+    (D5.27)**, rather than in the complete request (D5.26's first wording). **Recommendation: an
+    hour.** A client page opened before the swap still shows the old URLs until it reloads. An
+    immediate delete would break its images, and the CDN may still hold them. An hour of extra storage
+    costs nothing.
+22. **Does the client see that a photo was edited?** **Recommendation: no, manager only** (the
+    *Edited* badge from `replaced_at`). The client sees the better photo. Phase 8's delivery email can
+    say the edits are in. A badge in the client gallery would also invite questions about the photos
+    without one.
 
 Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a recommendation):
 
