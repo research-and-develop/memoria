@@ -107,7 +107,7 @@ const CHECKS: { [K in PresetField]: { valid: (value: unknown) => boolean; messag
   accent: { valid: oneOf(SWATCHES.map((s) => s.id)), message: 'Choose one of the accent colours.' },
   font: { valid: oneOf(PAIRINGS.map((p) => p.id)), message: 'Choose one of the typography pairings.' },
   grid: { valid: oneOf(GALLERY_GRIDS), message: 'Choose masonry, justified or square.' },
-  sort: { valid: oneOf(GALLERY_SORTS), message: 'Choose filename or capture time.' },
+  sort: { valid: oneOf(GALLERY_SORTS), message: 'Choose filename, capture time or custom order.' },
   welcome: { valid: isWelcome, message: `Keep the welcome note to ${WELCOME_MAX} characters of plain text.` },
 };
 
@@ -134,7 +134,7 @@ const LABELS: { [K in PresetField]?: (value: NonNullable<PresetSettings[K]>) => 
   watermark: (v) => (v ? 'Watermarked' : 'No watermark'),
   theme: (v) => ({ light: 'Light', dark: 'Dark', auto: 'Auto theme' })[v],
   grid: (v) => ({ masonry: 'Masonry', justified: 'Justified', square: 'Square' })[v],
-  sort: (v) => (v === 'taken' ? 'Capture-time order' : 'Filename order'),
+  sort: (v) => (v === 'taken' ? 'Capture-time order' : v === 'custom' ? 'Custom order' : 'Filename order'),
 };
 
 /** A short summary for a list ("Selection · Password · Watermarked · Masonry"); unset fields are not named. */

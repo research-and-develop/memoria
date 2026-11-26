@@ -18,11 +18,13 @@ function checkIds(name: string, list: readonly string[]): void {
 /**
  * The `sort_key` (D5.23) from BOUND keys and id (never the columns: an INSERT…SELECT has no new row to
  * read and an UPDATE's right-hand side sees the old one), in the order of `sortSql`'s current value.
+ * In a `custom` gallery a new photo goes to the end of its set: `d|…` sorts after every `c|…` key
+ * (`lib/galleries/orderKeys.ts`), the new photos in filename order among themselves.
  */
 function composedSortKey(sortSql: string, p: { nameKey: string; takenKey: string; id: string }): { sql: string; params: SqlValue[] } {
   return {
-    sql: `CASE ${sortSql} WHEN 'taken' THEN ? || '|' || ? || '|' || ? ELSE ? || '|' || ? || '|' || ? END`,
-    params: [p.takenKey, p.nameKey, p.id, p.nameKey, p.takenKey, p.id],
+    sql: `CASE ${sortSql} WHEN 'taken' THEN ? || '|' || ? || '|' || ? WHEN 'custom' THEN 'd|' || ? || '|' || ? || '|' || ? ELSE ? || '|' || ? || '|' || ? END`,
+    params: [p.takenKey, p.nameKey, p.id, p.nameKey, p.takenKey, p.id, p.nameKey, p.takenKey, p.id],
   };
 }
 
@@ -144,15 +146,20 @@ export function bulkDeleteStatement(input: { galleryId: string; ids: readonly st
 
 /**
  * Re-sort a gallery (D5.23), in the same batch AFTER the settings write that stores the new sort: one
- * statement that reads the committed sort and rewrites every key from the columns.
+ * statement that reads the committed sort and rewrites every key from the columns. **Custom** (T5.13)
+ * keeps each set's current order, renumbered `c|<place>|<id>` (`renumberedKey`): the window runs in
+ * the FROM subquery, over the keys as they were before this statement.
  */
 export function resortStatement(galleryId: string): Statement {
   return statement(
-    `UPDATE photos SET sort_key = CASE (SELECT json_extract(settings, '$.sort') FROM galleries WHERE id = ?)
-    WHEN 'taken' THEN taken_key || '|' || name_key || '|' || id
-    ELSE name_key || '|' || taken_key || '|' || id END
-  WHERE gallery_id = ?`,
-    [galleryId, galleryId],
+    `UPDATE photos SET sort_key = CASE g.sort
+    WHEN 'custom' THEN 'c|' || printf('%06d', r.place) || '|' || photos.id
+    WHEN 'taken' THEN photos.taken_key || '|' || photos.name_key || '|' || photos.id
+    ELSE photos.name_key || '|' || photos.taken_key || '|' || photos.id END
+  FROM (SELECT json_extract(settings, '$.sort') AS sort FROM galleries WHERE id = ?) AS g,
+    (SELECT id, row_number() OVER (PARTITION BY set_id ORDER BY sort_key) AS place FROM photos WHERE gallery_id = ?) AS r
+  WHERE photos.id = r.id AND photos.gallery_id = ?`,
+    [galleryId, galleryId, galleryId],
   );
 }
 

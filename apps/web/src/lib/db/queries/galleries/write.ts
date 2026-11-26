@@ -53,6 +53,19 @@ export function updateGalleryStatement(input: { id: string; patch: GalleryPatch;
   return statement(`UPDATE galleries SET ${sets.join(', ')} WHERE id = ? AND deleted_at IS NULL`, [...params, input.id]);
 }
 
+/**
+ * A drop in Filename or Capture-time order switches the gallery to Custom (plan p05 T5.13, Open
+ * question 16c), only when `when` holds (the drop moved something). Runs BEFORE `resortStatement`,
+ * which then renumbers the other sets in their current order.
+ */
+export function switchToCustomSortStatement(input: { id: string; now: string; when: Condition }): Statement {
+  return statement(
+    `UPDATE galleries SET settings = json_set(settings, '$.sort', 'custom'), updated_at = ?
+  WHERE id = ? AND deleted_at IS NULL AND json_extract(settings, '$.sort') IS NOT 'custom' AND ${input.when.sql}`,
+    [input.now, input.id, ...input.when.params],
+  );
+}
+
 /** "Some photo of the gallery was written in this batch" (`updated_at = ?batchNow`, D5.12). */
 export function photosChangedAt(galleryId: string, batchNow: string): Condition {
   return { sql: 'EXISTS (SELECT 1 FROM photos WHERE gallery_id = ? AND updated_at = ?)', params: [galleryId, batchNow] };

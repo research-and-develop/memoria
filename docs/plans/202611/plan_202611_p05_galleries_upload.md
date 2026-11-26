@@ -1551,6 +1551,32 @@ lane A), plus:
   (`QR_INKS`). A browser without a 2D canvas is told to take the SVG.
 - Tests: `clickSelection` (8), `qrImage` (7), the grid's range and *Select all* (1), the downloads (1).
 
+**Commit M4-4 (T5.13 a, b: custom order, the server), 2026-11-26, lane B.** As decided (Open question 16a, b,
+with lane A's additions):
+
+- **`custom`** is a third sort (`GALLERY_SORTS`; Settings → Order, New gallery and presets offer it).
+  `resortStatement` renumbers each set `c|<place>|<id>` in its current order (a window in the FROM
+  subquery); the register composes `d|<name_key>|<taken_key>|<id>` in Custom, so uploads land at the end.
+- **`lib/galleries/orderKeys.ts`** (pure): `keysBetween(prev, next, ids)` (the middle photo first, then
+  each half; keys compare by code point, as SQLite's BINARY does; null past `RANK_MAX` = 120),
+  `endBound` (a drop at the end stays below `d|` when it can), `renumberedKey`. Tests: tables, 2000
+  fuzzed neighbour pairs (spaces, separators, `~`, Cyrillic, emoji), 200 drops into one gap (no
+  renumber), 1000 (a few renumbers, the order kept).
+- **`queries/photos/order.ts`**: `placePhotosStatement` (`UPDATE … FROM json_each(?)`: one JSON
+  parameter for ≤ 90 ids; the neighbours' keys pinned) and `renumberWithDropStatement` (the set
+  renumbered with the drop applied; places and guard computed in the FROM subquery, before any row
+  changes). Both carry the **guard**: the neighbours are in the set and in that order, and no listed
+  photo other than the moved ones sits between them. `switchToCustomSortStatement` (galleries) writes the
+  sort only when the drop moved something.
+- **`dropPhotos`** (manager) and **`POST /api/admin/galleries/[id]/photos/order`** (`parseDrop`: every id
+  a UUID, none a neighbour). In Filename or Capture time: renumber with the drop, switch, resort the
+  other sets, in one batch. `{ data: { switched } }`; a stale screen → 409 `ORDER_STALE`, nothing written.
+- Tests on D1 (17): only the moved keys change in Custom; start and end; uploads after a drop at the end;
+  the switch from Filename (other sets kept, every key `c|`); Settings Custom and back; the long-key
+  renumber; three stale drops in both orders (nothing written, the cache key unmoved); foreign
+  neighbour or set; the parser. **`content_version` moves by one** for a drop, the switch and the
+  switch back.
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;

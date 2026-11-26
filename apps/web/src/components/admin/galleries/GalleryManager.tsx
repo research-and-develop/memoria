@@ -8,6 +8,7 @@ import { TabPanel, Tabs } from '@repo/ui/tabs';
 import { Caption } from '@repo/ui/typography';
 
 import { FormNote } from '@/components/admin/login/StepHeading';
+import type { GallerySort } from '@/lib/galleries/gallerySettings';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
 
 import { adminFetch } from './adminFetch';
@@ -21,7 +22,7 @@ import { GalleryUploader, type UploadProfile } from './upload/GalleryUploader';
 export type ManagerGallery = {
   id: string;
   coverPhotoId: string | null;
-  sort: 'filename' | 'taken';
+  sort: GallerySort;
   sets: ManagerSet[];
   /** The processing snapshot and watermark URL the uploader draws with. */
   upload: UploadProfile;
@@ -37,11 +38,12 @@ const TABS = [
 const SORTS = [
   { value: 'filename', label: 'Filename' },
   { value: 'taken', label: 'Capture time' },
+  { value: 'custom', label: 'Custom' },
 ] as const;
 
 type GalleryResponse = UploadProfile & {
   cover_photo_id: string | null;
-  settings: { sort: 'filename' | 'taken' };
+  settings: { sort: GallerySort };
   sets: ManagerSet[];
   unfinishedUploads?: number;
 };
@@ -87,7 +89,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
     router.refresh();
   }, [initial.id, router]);
 
-  async function changeSort(sort: 'filename' | 'taken') {
+  async function changeSort(sort: GallerySort) {
     const result = await adminFetch(`/api/admin/galleries/${initial.id}`, { method: 'PATCH', body: { sort } });
     setError(result.ok ? null : result.error);
     if (result.ok) await reload();

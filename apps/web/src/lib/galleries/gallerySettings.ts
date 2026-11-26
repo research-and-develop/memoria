@@ -13,7 +13,8 @@
 
 export type GalleryTheme = 'light' | 'dark' | 'auto';
 export type GalleryGrid = 'masonry' | 'justified' | 'square';
-export type GallerySort = 'filename' | 'taken';
+/** `custom`: the photographer's own order, by drag (plan p05 T5.13; keys in `orderKeys.ts`). */
+export type GallerySort = 'filename' | 'taken' | 'custom';
 export type ProcessingSize = { longEdge: number; quality: number };
 
 /**
@@ -45,7 +46,7 @@ export type GallerySettings = {
 
 export const GALLERY_THEME_IDS: readonly GalleryTheme[] = ['light', 'dark', 'auto'];
 export const GALLERY_GRIDS: readonly GalleryGrid[] = ['masonry', 'justified', 'square'];
-export const GALLERY_SORTS: readonly GallerySort[] = ['filename', 'taken'];
+export const GALLERY_SORTS: readonly GallerySort[] = ['filename', 'taken', 'custom'];
 export const WELCOME_MAX = 1000;
 /** Phase 4's bounds of a generated size (LONG_EDGE_MIN/MAX, QUALITY_MIN/MAX): pinned by the test. */
 export const SIZE_BOUNDS = { longEdge: [400, 4096], quality: [40, 95] } as const;

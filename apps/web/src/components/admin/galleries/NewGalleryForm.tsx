@@ -36,6 +36,7 @@ type Created = { id: string; slug: string };
 const SORTS = [
   { value: 'filename', label: 'Filename' },
   { value: 'taken', label: 'Capture time' },
+  { value: 'custom', label: 'Custom' },
 ] as const;
 
 /**

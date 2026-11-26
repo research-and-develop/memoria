@@ -6,15 +6,27 @@ import { blobUrls } from '@repo/platform/blobUrls';
 import { getPlatform } from '@repo/platform/current';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
-import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement } from '@/lib/db/queries/galleries';
+import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement, switchToCustomSortStatement } from '@/lib/db/queries/galleries';
 import { deleteSetStatement, insertSetStatement, insertSplitSetStatement, recountSetsStatement, requireSplitSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
-import { bulkDeleteStatement, bulkHideStatement, bulkMoveStatement, getPhotos, listSetPhotos, moveTakenRangeStatement, type PhotoRow } from '@/lib/db/queries/photos';
+import {
+  bulkDeleteStatement,
+  bulkHideStatement,
+  bulkMoveStatement,
+  getPhotos,
+  listSetPhotos,
+  moveTakenRangeStatement,
+  placePhotosStatement,
+  renumberWithDropStatement,
+  resortStatement,
+  type PhotoRow,
+} from '@/lib/db/queries/photos';
 import { nudgeRelay } from '@/lib/jobs/enqueue';
 
 import { requireGallery } from './galleries';
 import { thumbKey } from './keys';
 import { photoChangeGuard, type PhotoChange } from './photoDependents';
 import { mediaPurgeJobStatement } from './purge';
+import { endBound, keysBetween } from './orderKeys';
 import type { SplitInput } from './parseManagerInput';
 import { encodeCursor, NO_TAKEN } from './sortKey';
 
@@ -195,4 +207,47 @@ export async function splitSet(galleryId: string, input: SplitInput, opts?: Opti
     throw refused('SPLIT_STALE', 409, 'The set changed while you were choosing. Look at the photos again before splitting.');
   }
   return sets.map(({ id, name }) => ({ id, name }));
+}
+
+export type DropInput = { setId: string; ids: string[]; after: string | null; before: string | null };
+
+/**
+ * A drop in the grid (plan p05 T5.13, Open question 16a–c): ≤ 90 ready photos of one set placed together
+ * between two neighbours, in ONE batch with its cache bump and audit.
+ * - In Custom order only the moved photos' keys change (`keysBetween`); when no short key fits, the set
+ *   is renumbered with the drop applied.
+ * - In Filename or Capture-time order the drop switches the gallery to Custom: the set is renumbered with
+ *   the drop applied, the sort written, then every other set renumbered in its current order.
+ * A drop made on a stale screen (the neighbours moved, or a photo arrived between them) writes nothing:
+ * 409 `ORDER_STALE`. Returns whether the gallery switched to Custom.
+ */
+export async function dropPhotos(galleryId: string, input: DropInput, opts?: Options): Promise<{ switched: boolean }> {
+  const gallery = await requireGallery(galleryId, opts);
+  if (!gallery.sets.some((s) => s.id === input.setId)) throw refused('NOT_FOUND', 404, 'This set does not exist.');
+  const stale = () => refused('ORDER_STALE', 409, 'The photos changed while you were moving them. Look again and move them once more.');
+  const neighbourIds = [input.after, input.before].filter((id): id is string => id !== null);
+  const neighbours = await getPhotos({ galleryId, ids: neighbourIds }, opts);
+  const keyOf = (id: string | null) => (id === null ? null : neighbours.find((p) => p.id === id && p.set_id === input.setId)?.sort_key);
+  const afterKey = keyOf(input.after);
+  const beforeKey = keyOf(input.before);
+  if (afterKey === undefined || beforeKey === undefined) throw stale();
+
+  const now = new Date().toISOString();
+  const drop = { galleryId, setId: input.setId, ids: input.ids, after: input.after, before: input.before, batchNow: now };
+  const custom = gallery.settingsParsed.sort === 'custom';
+  const keys = custom ? keysBetween(afterKey, input.before === null ? endBound(afterKey) : beforeKey, input.ids) : null;
+  const moved = photosChangedAt(galleryId, now);
+  const statements: Statement[] = [
+    keys ? placePhotosStatement({ ...drop, keys, afterKey, beforeKey }) : renumberWithDropStatement(drop),
+    ...(custom ? [] : [switchToCustomSortStatement({ id: galleryId, now, when: moved }), resortStatement(galleryId)]),
+    bumpContentStatement({ id: galleryId, now, when: moved }),
+    conditionalAuditStatement(
+      { action: 'update', entity: 'galleries', entityId: galleryId, summary: 'Moved photos', details: { event: 'photos.order', count: input.ids.length, switched: !custom } },
+      moved.sql,
+      [...moved.params],
+    ),
+  ];
+  const [result] = await batch(statements, opts);
+  if ((result?.changes ?? 0) === 0) throw stale();
+  return { switched: !custom };
 }

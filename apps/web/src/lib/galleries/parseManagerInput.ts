@@ -1,6 +1,6 @@
 import { isUuid } from '@repo/core/validation';
 
-import type { BulkAction } from './manager';
+import type { BulkAction, DropInput } from './manager';
 import { cleanText } from './parseGalleryInput';
 import { SPLIT_MAX_GROUPS, TAKEN_AT_RE } from './splitByGaps';
 import { MAX_BULK_PHOTOS } from '@/lib/db/queries/photos/types';
@@ -45,6 +45,31 @@ export function parseBulk(body: unknown): Parsed<{ ids: string[]; bulk: BulkActi
 export function parsePhotoId(body: unknown): Parsed<string> {
   const id = record(body).photoId;
   return typeof id === 'string' && isUuid(id) ? { ok: true, value: id } : { ok: false, field: 'photoId', message: 'Choose a photo.' };
+}
+
+/**
+ * A drop (plan p05 T5.13, Open question 16b): the set, the moved photos in their new order (1–90
+ * distinct UUIDs: they reach SQL inside one JSON parameter, so each is checked here), and the
+ * neighbours they go between (null: the start or the end), neither of them moved.
+ */
+export function parseDrop(body: unknown): Parsed<DropInput> {
+  const input = record(body);
+  if (typeof input.setId !== 'string' || !isUuid(input.setId)) return { ok: false, field: 'setId', message: 'Choose the set.' };
+  if (!uuids(input.ids, MAX_BULK_PHOTOS) || new Set(input.ids).size !== input.ids.length) {
+    return { ok: false, field: 'ids', message: `Move 1–${MAX_BULK_PHOTOS} photos at a time.` };
+  }
+  const neighbour = (v: unknown) => (v === null || v === undefined ? null : typeof v === 'string' && isUuid(v) ? v : undefined);
+  const after = neighbour(input.after);
+  const before = neighbour(input.before);
+  const ids = input.ids;
+  for (const [field, value] of [
+    ['after', after],
+    ['before', before],
+  ] as const) {
+    if (value === undefined || (value !== null && ids.includes(value))) return { ok: false, field, message: 'Drop the photos next to a photo that is not moving.' };
+  }
+  if (after !== null && after === before) return { ok: false, field: 'before', message: 'Drop the photos between two different photos.' };
+  return { ok: true, value: { setId: input.setId, ids, after: after ?? null, before: before ?? null } };
 }
 
 /** An auto-split (plan p05 T5.11, Open question 14e): the source set, what it held when grouped, and the new sets. */

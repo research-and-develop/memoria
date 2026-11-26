@@ -146,7 +146,7 @@ function look(input: Record<string, unknown>, fallback: { theme: GalleryTheme; a
     value.grid = input.grid;
   }
   if (input.sort !== undefined) {
-    if (!oneOf(GALLERY_SORTS, input.sort)) return fail('sort', 'Order by filename or capture time.');
+    if (!oneOf(GALLERY_SORTS, input.sort)) return fail('sort', 'Order by filename, capture time or your own order.');
     value.sort = input.sort;
   }
   if (input.welcome !== undefined) {
