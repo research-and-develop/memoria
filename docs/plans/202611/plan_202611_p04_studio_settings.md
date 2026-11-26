@@ -639,6 +639,32 @@ recommendation):
       the browser's zone as a suggestion, never silently. Both fields live in **Settings → Studio**, next to
       the name and the website address. **Recommended.**
 
+9. **T4.9, presets** (lane B, 2026-11-26), which the plan leaves open; each with a recommendation:
+   a. *What a preset holds*: the choices New gallery makes that are not the gallery's identity:
+      purpose, access mode (never a password), the display and thumbnail sizes, whether to watermark
+      (not the watermark itself: a new gallery snapshots the studio's current one, D4.3), theme, accent,
+      font, grid, photo order and the welcome note. Never a title, date, client, password or slug.
+      **Each field may be null = "the studio's default at creation"** (Settings → Branding / → Galleries),
+      so a preset changes only what it is about. **Recommended.**
+   b. *The built-ins* (seeded by the migration; null = the studio default):
+      - Wedding: selection, link, watermark on, justified, filename order.
+      - Portrait: selection, password, watermark on, masonry.
+      - Event: sharing, link, watermark off, justified, capture-time order.
+      - Newborn: selection, password, watermark on, masonry, theme light.
+      - Commercial: sharing, password, watermark off, square, theme light.
+      - Blank: every field null (exactly the studio defaults).
+      Sizes stay null in all (the per-purpose defaults apply). No colour or font is imposed. **Recommended.**
+   c. *Copy-on-edit*: saving a built-in creates the studio's copy named "<name> (custom)" unless renamed;
+      the built-in stays as shipped and both stay listed. Built-ins cannot be renamed or deleted; the
+      studio's own can. Order: built-ins first (seed order), then the studio's by creation. No drag order
+      in M2. **Recommended.**
+   d. *Where in M2*: the data layer (migration `0007_presets.sql` with the seeds, the query module, a pure
+      `parsePresetSettings`, admin routes to list, create, update with copy-on-edit, rename and delete) and
+      a **Presets card in Settings → Galleries**: the list (built-ins marked), each preset's choices shown
+      as a short summary, rename and delete for the studio's own, and "New preset from these defaults"
+      (the screen's current values). Choosing a preset in New gallery and "Save as preset" from a gallery
+      stay Phase 5 T5.10 (M4), which calls these routes. **Recommended.**
+
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
 - Phase 4 row: "M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks,
