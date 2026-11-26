@@ -1,9 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@repo/ui/button';
+import { DateText } from '@repo/ui/date';
 import { useApi } from '@repo/ui/hooks/useApi';
 import { FormField, Input, Select } from '@repo/ui/input';
 import { RadioCards } from '@repo/ui/radioCards';
@@ -25,6 +26,7 @@ import type { GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsI
 import { presetSummary, type PresetSettings } from '@/lib/settings/presets';
 
 import { ACCESS, GRIDS, PURPOSES, THEMES } from './choices';
+import { browserStorage, clearDraft, DRAFT_SAVE_DELAY_MS, readDraft, writeDraft, type DraftFields, type NewGalleryDraft } from './newGalleryDraft';
 
 type Branding = { theme: GalleryTheme; accent: string; font: string; grid: GalleryGrid };
 type Purpose = 'selection' | 'sharing';
@@ -76,6 +78,49 @@ export function NewGalleryForm({
   const [display, setDisplay] = useState<Record<Purpose, Size>>(defaults.display);
   const [thumb, setThumb] = useState<Size>(defaults.thumb);
   const { execute, loading, error } = useApi<Created>('/api/admin/galleries', { method: 'POST' });
+
+  // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
+  // visit until the photographer restores it, discards it or starts typing (which replaces it).
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb };
+  const fieldsJson = JSON.stringify(fields);
+  const [initialJson] = useState(fieldsJson);
+  const dirty = fieldsJson !== initialJson;
+  const [offer, setOffer] = useState<NewGalleryDraft | null>(null);
+  const created = useRef(false);
+  useEffect(() => setOffer(readDraft(browserStorage(), Date.now())), []);
+  useEffect(() => {
+    if (!dirty) return;
+    const timer = setTimeout(() => {
+      if (!created.current) writeDraft(browserStorage(), JSON.parse(fieldsJson) as DraftFields, Date.now());
+    }, DRAFT_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [fieldsJson, dirty]);
+
+  const restore = (draft: NewGalleryDraft) => {
+    const f = draft.fields;
+    if (f.title !== undefined) setTitle(f.title);
+    if (f.shootDate !== undefined) setShootDate(f.shootDate);
+    if (f.clientName !== undefined) setClientName(f.clientName);
+    if (f.clientEmail !== undefined) setClientEmail(f.clientEmail);
+    if (f.slugBase !== undefined) setSlugBase(f.slugBase);
+    if (f.purpose !== undefined) setPurpose(f.purpose);
+    if (f.access !== undefined) setAccess(f.access);
+    if (f.theme !== undefined) setTheme(f.theme);
+    if (f.accent !== undefined) setAccent(f.accent);
+    if (f.font !== undefined) setFont(f.font);
+    if (f.grid !== undefined) setGrid(f.grid);
+    if (f.sort !== undefined) setSort(f.sort);
+    if (f.welcome !== undefined) setWelcome(f.welcome);
+    if (f.presetId !== undefined) setPresetId(presets.some((p) => p.id === f.presetId) ? f.presetId : '');
+    if (f.watermarkOn !== undefined) setWatermarkOn(hasWatermark && f.watermarkOn);
+    if (f.display !== undefined) setDisplay(f.display);
+    if (f.thumb !== undefined) setThumb(f.thumb);
+    setOffer(null);
+  };
+  const discard = () => {
+    clearDraft(browserStorage());
+    setOffer(null);
+  };
 
   const details = error?.details as { field?: string; message?: string } | undefined;
   const field = details?.field;
@@ -131,12 +176,33 @@ export function NewGalleryForm({
       sort,
       ...(welcome ? { welcome } : {}),
     });
-    if (result.data) router.push(`/admin/galleries/${result.data.id}`);
+    if (result.data) {
+      created.current = true;
+      clearDraft(browserStorage());
+      router.push(`/admin/galleries/${result.data.id}`);
+    }
   }
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="flex min-w-0 flex-col gap-6">
+        {offer && !dirty ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-3">
+            <Text as="p" size="body-sm">
+              You have an unsaved gallery{offer.fields.title ? <> “{offer.fields.title}”</> : null} from <DateText value={offer.savedAt} style="dateTime" />.
+              {offer.fields.access === 'password' ? ' Its password was not saved.' : null}
+            </Text>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={discard}>
+                Discard
+              </Button>
+              <Button type="button" size="sm" onClick={() => restore(offer)}>
+                Restore
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         {presets.length > 0 ? (
           <SettingsCard id="start" title="Start from" description="A preset sets some choices below; you can still change any of them.">
             <FormField label="Preset" hint={chosen ? presetSummary(chosen.settings) : 'Your defaults from Settings → Galleries and → Branding.'}>

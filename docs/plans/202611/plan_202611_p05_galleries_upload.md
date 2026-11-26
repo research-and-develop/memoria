@@ -600,6 +600,56 @@ never a filename, a password or an address.
   confirmed by the photographer).
 - **T5.13** Smart filters (hidden; favourites and comments with Phase 7), custom drag order (a new sort
   value writing `sort_key`), Shift-click ranges, a downloadable QR, draft autosave, IndexedDB resume.
+  Lane B builds the manager parts; lane C builds the draft and the resume. The design of lane C's
+  parts was agreed with lane A on 2026-11-26:
+  - **Draft autosave** (New gallery).
+    - The form is kept in this browser's localStorage (`memoria:new-gallery-draft:v1`), 500 ms after
+      the last change, only while it differs from how it opened.
+    - It is offered back on the next visit ("You have an unsaved gallery … Restore / Discard"), never
+      restored unasked: the defaults or presets may have changed since.
+    - **The password is never stored.** The draft copies a fixed list of fields, and the password is
+      not one of them.
+    - Invalid fields are left out on the way back; an unknown preset falls back to the defaults.
+    - Dropped after 7 days, on Create and on Discard; replaced when the photographer starts typing
+      instead.
+    - Every storage access is wrapped, so blocked storage simply means no draft.
+  - **Why the resume needs the server.** After a reload, the queue has lost at most `MAX_HELD` = 20
+    processed photos; the rest are `ready` or never started. The waste is re-processing the ready ones
+    (decode, resize, watermark, encode) only to hear `duplicate`. The browser cannot know which are
+    ready: register needs the processed fields, and deleting a photo releases its hash (D5.9).
+  - **R1, a hash check before processing.**
+    - `POST /api/admin/galleries/[id]/uploads/check`: `{ sha256: 1–90 × 64 lowercase hex }` →
+      `{ data: { ready, uploading } }`.
+    - Admin (`requireAdmin` first), `isUuid`, its own rate limit (`upload_check`, 120 an hour).
+    - It reads through `findPhotosByHash`: at most 90 hashes (`MAX_BULK_PHOTOS`), since D1 allows
+      100 bound parameters and the gallery id is one. A deleted photo has `sha256 = NULL` and never
+      matches, so it uploads again.
+    - When the gallery already holds photos (any set's count, or unfinished uploads), each dropped
+      file is hashed first, **in the worker pool** (weight = its bytes as megapixel-equivalents, never
+      on the page thread). Hashes are checked 90 at a time; ready files become `duplicate` without
+      processing, and the rest are processed as before (register still decides new, resume or
+      duplicate).
+    - A first drop into an empty gallery skips the check and reads each file once, as before.
+    - If the check fails, the files are processed as before.
+  - **R2, IndexedDB holds the hash only.**
+    - Database `memoria-uploads`, store `hashes`. Key: `<galleryId>|<size>|<lastModified>|<name>`;
+      value: `{ sha256, savedAt }`, about 200 bytes.
+    - It is written whenever a file's hash becomes known (hashed or processed) and kept after
+      `ready`: that is what lets a re-drop skip reading and hashing its ready files.
+    - Bounded: at most 20,000 entries, entries older than 30 days ignored, and both enforced when
+      the store opens (expired and oldest deleted).
+    - A gallery's entries are cleared when it is deleted from this browser's manager (best effort;
+      the 30-day expiry covers the rest).
+    - **Never stored**: the original's bytes, the derivatives, the probe, EXIF. Derivatives would
+      save the processing of at most about 20 photos per reload, at the cost of writing and deleting
+      about 350 KB per photo.
+    - **The key holds filenames**: the photographer's own data, in their own browser. Accepted.
+    - No IndexedDB (a private window, blocked storage, an open that fails): a cache that knows
+      nothing. Files are then hashed in the workers, and R1 still applies.
+  - **R3, trust.** A cached file the server reports as ready is skipped without being read. A
+    different file with the same name, size and modified time, in the same gallery, within 30 days,
+    would wrongly show as "already in the gallery"; accepted as negligible. Any processed file is
+    hashed again by the worker, and its entry is overwritten with that hash.
 - **T5.14** The PNG and WebP metadata editors (`eXIf`/`EXIF` edited; XMP, text and raw-profile chunks
   dropped; CRCs, RIFF sizes, VP8X flags, odd-size padding).
 

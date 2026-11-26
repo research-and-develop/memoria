@@ -7,6 +7,7 @@ import { GALLERY_DEFAULTS } from '@/lib/settings/parseGalleryDefaultsInput';
 import { BUILTIN_PRESETS, EMPTY_PRESET } from '@/lib/settings/presets';
 
 import { GalleriesList } from './GalleriesList';
+import { DRAFT_KEY, DRAFT_SAVE_DELAY_MS } from './newGalleryDraft';
 import { NewGalleryForm } from './NewGalleryForm';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -26,6 +27,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('fetch', fetchMock);
   router.push.mockReset();
+  localStorage.clear(); // the New gallery draft (T5.13)
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -106,6 +108,102 @@ describe('NewGalleryForm: Start from a preset (T5.10)', () => {
   it('no presets → no Start from card', () => {
     renderForm('text', []);
     expect(screen.queryByLabelText('Preset')).toBeNull();
+  });
+});
+
+describe('NewGalleryForm: the draft (T5.13)', () => {
+  const saved = () => JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null') as { fields: Record<string, unknown> } | null;
+
+  it('an untouched form saves nothing; typing saves a draft without the password', async () => {
+    renderForm();
+    await new Promise((r) => setTimeout(r, DRAFT_SAVE_DELAY_MS + 50));
+    expect(saved()).toBeNull();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Maria & Jonas');
+    await userEvent.click(screen.getByRole('radio', { name: 'Password' }));
+    await userEvent.type(screen.getByLabelText('Password'), 'river-stone-42');
+    await waitFor(() => expect(saved()?.fields).toMatchObject({ title: 'Maria & Jonas', access: 'password' }));
+    expect(localStorage.getItem(DRAFT_KEY)).not.toContain('river-stone-42');
+  });
+
+  it('a saved draft is offered; Restore fills the form and says the password was not kept', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now() - 60_000, fields: { title: 'Maria & Jonas', clientName: 'Maria', access: 'password', presetId: OWN.id, accent: 'plum', purpose: 'sharing', watermarkOn: true } }));
+    renderForm();
+    expect(await screen.findByText(/You have an unsaved gallery “Maria & Jonas” from/)).toHaveTextContent('Its password was not saved.');
+    expect(screen.getByLabelText('Gallery name')).toHaveValue(''); // never restored unasked
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(screen.getByLabelText('Gallery name')).toHaveValue('Maria & Jonas');
+    expect(screen.getByLabelText('Client name')).toHaveValue('Maria');
+    expect(screen.getByRole('radio', { name: 'Password' })).toBeChecked();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Preset')).toHaveValue(OWN.id);
+    expect(screen.getByRole('radio', { name: 'Plum' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Sharing/ })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Watermark the previews' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  });
+
+  it('a restored watermark stays off without a studio watermark, and an unknown preset falls back to the defaults', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), fields: { title: 'A', presetId: 'gone', watermarkOn: true } }));
+    renderForm('none');
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(screen.getByLabelText('Preset')).toHaveValue('');
+    expect(screen.getByRole('switch', { name: 'Watermark the previews' })).not.toBeChecked();
+  });
+
+  it('Discard forgets it; typing instead replaces it', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), fields: { title: 'Old one' } }));
+    const { unmount } = renderForm();
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(screen.queryByText(/unsaved gallery/)).toBeNull();
+    unmount();
+
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), fields: { title: 'Old one' } }));
+    renderForm();
+    await screen.findByText(/unsaved gallery “Old one”/);
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'New one');
+    expect(screen.queryByText(/unsaved gallery/)).toBeNull();
+    await waitFor(() => expect(saved()?.fields.title).toBe('New one'));
+  });
+
+  it('Create clears the draft, and a save still pending does not bring it back', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Maria & Jonas');
+    await waitFor(() => expect(saved()).not.toBeNull());
+    await userEvent.type(screen.getByLabelText('Client name'), 'M'); // a save is pending
+    replies.push({ status: 201, body: { data: { id: 'g1', slug: 'maria-jonas-abcdefghij' } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/admin/galleries/g1'));
+    await new Promise((r) => setTimeout(r, DRAFT_SAVE_DELAY_MS + 50));
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('a failed create keeps the draft', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'A');
+    replies.push({ status: 500, body: { error: 'Internal error', errorCode: 'INTERNAL' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    await waitFor(() => expect(saved()?.fields.title).toBe('A'));
+  });
+
+  it('blocked storage: the form works without a draft', async () => {
+    const own = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      renderForm();
+      await userEvent.type(screen.getByLabelText('Gallery name'), 'A');
+      replies.push({ status: 201, body: { data: { id: 'g1', slug: 'a-abcdefghij' } } });
+      await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith('/admin/galleries/g1'));
+    } finally {
+      if (own) Object.defineProperty(window, 'localStorage', own);
+      else delete (window as { localStorage?: Storage }).localStorage;
+    }
   });
 });
 
