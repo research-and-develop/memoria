@@ -904,8 +904,8 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [ ] M4 (after the first usable version):
   - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
   - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
-  - [ ] T5.13 Filters, drag order, ranges, QR download (lane B) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; browser check to do, see Built)
-  - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; a browser check is still to do, see Built)
+  - [ ] T5.13 Filters, drag order, ranges, QR download (lane B) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; checked in Chrome and Firefox, see Built)
+  - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; decode checked in Chrome and Firefox; Safari is the owner's)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
 
 ## Built
@@ -1251,9 +1251,31 @@ lane A), plus:
     once, a cache hit not hashed, the cache per gallery, a failed check or hash, resume, cancel while
     hashing.
   - `upload.test.tsx` (+3): when the check is on.
-- **Still to do**: the browser look, which has a free slot now. It covers the IndexedDB adapter and
-  the worker hash in Chrome and Firefox, a reload and re-drop that skips the finished photos, a private
-  window (no IndexedDB) that still skips them, and T5.14's PNG/WebP decode.
+- **Browser look** (2026-11-26, lane C, `next dev` on 8898). Chromium through the Playwright MCP
+  (the chrome-devtools profile was held by another instance) and Firefox 161 headless over BiDi.
+  Fixtures were 10 ffmpeg JPEGs, plus a real ffmpeg PNG and WebP given GPS EXIF, XMP and text with
+  the test builders.
+  - **Draft** (Chromium): a filled form with a password, then a reload, offered "You have an unsaved
+    gallery “…” from 26 Nov 2026, 13:10. Its password was not saved."
+    - The stored fields were the 17 listed; there was no password.
+    - Restore filled the form, password empty.
+    - At 360 px the offer fits with no horizontal scroll.
+    - Create cleared the draft.
+  - **Resume**, the same in Chromium and Firefox:
+    - Six photos dropped into the empty gallery: one register, one complete, no check. IndexedDB then
+      held six `{ sha256, savedAt }` entries, and the hash matched `sha256sum` of the file.
+    - After a reload, all 12 files dropped: one `check 12` (6 ready), then **one register of only
+      the six new files**, then one complete. The panel read "6 photos uploaded · 6 duplicates
+      skipped", all 12 photos were ready, and Firefox logged nothing.
+  - **No IndexedDB** (Chromium, `indexedDB` hidden by an init script): four workers hashed the 12 files
+    and one `check 12` made them all duplicates. Nothing was registered; it took about 1 s.
+  - **Deleting the gallery** in the manager removed its 12 entries; another gallery's entry stayed.
+  - **T5.14 in both browsers**: the cleaned PNG and WebP decoded and uploaded (display copies made),
+    with the capture time and camera read from their EXIF. The stored originals, read from local R2:
+    - PNG: chunks `IHDR, eXIf, pHYs, IDAT, IEND`.
+    - WebP: chunks `VP8X, VP8 , EXIF`, VP8X flags `0x08`.
+    - Both: exifr finds no GPS, Canon EOS R5 kept, and none of the fixture's place strings remain.
+  - Safari is the owner's (Verification 3).
 
 **Commit M4-1 (T5.10), 2026-11-26, lane B.** As decided (Open question 13), with these choices:
 
