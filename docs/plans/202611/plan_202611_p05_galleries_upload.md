@@ -1120,7 +1120,7 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [x] T5.8 Soft delete, restore, purge jobs
 - [ ] Verification 1–3, 6 (4–5 once the buckets, the domain and a deploy exist): V1, V2, V6 pass; V3 passes in Chrome and Firefox, **Safari is the owner's**
 - [x] **M1–M3 done** (2026-11-20, master 6c90704): Phase 5's part of the first usable version
-- [ ] M4 (after the first usable version):
+- [x] **M4 done** (2026-11-26, master bcb56da; Safari and real phones are the owner's):
   - [x] T5.10 Presets in New gallery and "Save as preset" (Open question 13)
   - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
   - [x] T5.13 Filters, drag order, ranges, QR download ✓ (2026-11-26, lane B; see Built M4-3 to M4-5) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; checked in Chrome and Firefox, see Built)
