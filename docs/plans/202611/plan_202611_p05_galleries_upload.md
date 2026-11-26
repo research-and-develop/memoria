@@ -1677,6 +1677,55 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
          refused when the source set changed meanwhile, by comparing the count and the max `taken_key` the
          client sent in the statements' WHERE (nothing is read first).
        `splitByGaps` is pure (`lib/galleries/splitByGaps.ts`), table-tested.
+16. **T5.13, the manager parts** (lane B, 2026-11-26, checked against master 9513d12; lane C's draft and
+    resume are designed under T5.13 itself):
+    a. *Custom order*: a third sort value **`custom`** (*Custom* in Settings → Order, in presets too).
+       - **Switching to it keeps the current order**: the resort renumbers each set from its current
+         `sort_key` (`row_number() OVER (PARTITION BY set_id ORDER BY sort_key)`, one statement, the same
+         rows a sort change already writes) into `c|<rank>|<id>`.
+       - **A drop writes only the moved photos' keys**: keys between the two neighbours, from a pure
+         `keysBetween(prev, next, n)` (fractional, table-tested). The id suffix keeps every key unique for
+         the cursor.
+       - When a key would pass 120 characters, the set is renumbered in the same batch (rare).
+       - **New uploads go to the end of their set**, in filename order among themselves: in `custom` the
+         register composes `d|<name_key>|<taken_key>|<id>`, after every `c|` key. No `max()` read.
+       - Leaving Custom for Filename or Capture time re-sorts as today and loses the custom order, after a
+         confirm. **Recommended.**
+    b. *The drop request*: `POST /api/admin/galleries/[id]/photos/order`, `{ setId, ids (1–90, in their
+       new order), after: id | null, before: id | null }` (null = the start or the end of the set).
+       - The server reads the two neighbours' keys, by id, 2 rows. One `UPDATE … FROM json_each(?)` then
+         writes every new key: one JSON parameter, so 90 ids stay under 100 parameters.
+       - Guard: the WHERE requires both neighbours to still hold the keys read; otherwise 409
+         `ORDER_STALE` and the grid reloads.
+       - The same batch bumps `content_version` and writes the audit row. **Recommended.**
+    c. *Dragging, and the keyboard path*: drag works in **any** order.
+       - A drop in Filename or Capture time switches the gallery to Custom in the same batch, and a status
+         line says so: dragging means "I want this order".
+       - Dragging a selected photo moves the whole selection, as a block, in its current order.
+       - Pointer events, so mouse and touch work: a mouse drag starts after 6 px; on touch a long press
+         (400 ms), so scrolling still scrolls. The grid scrolls near the window's edges. **No new
+         dependency** (about 150 lines of our own, unlike dnd-kit).
+       - **Keyboard** (as the sets' ↑/↓): with a selection, the bulk bar gains *Move earlier* / *Move
+         later* (one place, as a block) and *To start* / *To end*. They use the same request.
+       - Drops land only between loaded photos of the set shown; *To end* works without loading the rest.
+         Moving to another set stays the bulk bar's *Move*. **Recommended.**
+    d. *Smart filters*: a row above the grid, **All · Hidden**, for the set shown.
+       - `GET …/photos?set_id=&hidden=1`, on `ix_photos_set_order` with the filter on the row. It reads
+         up to the set's size per page (admin only, ≤ 5000), with no count.
+       - *Favourites* and *Commented* join the row in Phase 7.
+       - Under a filter, dragging and *Move earlier/later* are off (the neighbours are not on screen).
+         **Recommended.**
+    e. *Shift-click ranges*: a click selects or clears one photo and sets the anchor; Shift-click applies
+       the clicked photo's new state to every **ready** photo between the anchor and it, in the loaded
+       order. The bulk bar's 90-at-a-time limit is unchanged. **Recommended.**
+       - Also a *Select all* / *Clear* pair above the grid (the loaded photos), which ranges make obvious.
+         **Recommended**, small.
+    f. *QR download* (Share panel): *Download PNG* and *Download SVG* under the QR.
+       - Both are **black on white** with the 4-module quiet zone, whatever the screen theme: scanners and
+         print need it. The two values are a `qr` role in `studio.mjs`, never a literal.
+       - The PNG is 1024 px, drawn on a canvas from the same module matrix (crisp, no rasterised SVG).
+       - Files are named `<slug>-qr.png` / `.svg`. Offered while unpublished too (the caption already says
+         the link works once published). **Recommended.**
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
