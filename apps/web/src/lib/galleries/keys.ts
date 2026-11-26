@@ -20,6 +20,15 @@ export function originalKey(galleryId: string, photoId: string, contentType: Ori
   return `galleries/${galleryId}/${photoId}/original.${ORIGINAL_EXT[contentType]}`;
 }
 
+/**
+ * Where a gallery's thumbnails and display copies are stored (plan p06 D6.21): the public `media`
+ * bucket, or for a protected gallery the private `originals` one, served only by `worker.ts`'s image
+ * route. Deletes go to both buckets (`deleteDerivatives` in purge.ts).
+ */
+export function derivativeBucket(delivery: 'public' | 'protected'): 'media' | 'originals' {
+  return delivery === 'protected' ? 'originals' : 'media';
+}
+
 export function thumbKey(galleryId: string, photoId: string, rev: string, ext: DerivativeExtension): string {
   return `galleries/${galleryId}/${photoId}/${rev}/thumb.${ext}`;
 }

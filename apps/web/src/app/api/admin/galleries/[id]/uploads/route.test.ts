@@ -46,8 +46,8 @@ afterEach(async () => {
 });
 afterAll(() => testDb.dispose());
 
-async function newGallery() {
-  const parsed = parseGalleryInput({ title: 'Shoot', watermark: false }, { defaults: GALLERY_DEFAULTS, branding: BRANDING_DEFAULTS });
+async function newGallery(delivery: 'public' | 'protected' = 'public') {
+  const parsed = parseGalleryInput({ title: 'Shoot', watermark: false, delivery }, { defaults: GALLERY_DEFAULTS, branding: BRANDING_DEFAULTS });
   if (!parsed.ok) throw new Error(parsed.message);
   const { id } = await createGallery(parsed.value, db());
   const [set] = await listSets(id, db());
@@ -83,12 +83,12 @@ const finish = async (galleryId: string, photoIds: string[]) =>
   }).data;
 
 /** What the browser's PUTs would store, with the declared sizes unless told otherwise. */
-async function store(galleryId: string, photoId: string, sizes = { original: 1000, thumb: 100, display: 400 }, type = 'image/webp') {
+async function store(galleryId: string, photoId: string, sizes = { original: 1000, thumb: 100, display: 400 }, type = 'image/webp', derivatives: 'media' | 'originals' = 'media') {
   const [row] = await getPhotos({ galleryId, ids: [photoId] }, db());
   const keys = photoKeys(row!);
   await getPlatform().blobs('originals').put(keys.original, new Uint8Array(sizes.original), { contentType: 'image/jpeg' });
-  await getPlatform().blobs('media').put(keys.thumb, new Uint8Array(sizes.thumb), { contentType: type });
-  await getPlatform().blobs('media').put(keys.display, new Uint8Array(sizes.display), { contentType: type });
+  await getPlatform().blobs(derivatives).put(keys.thumb, new Uint8Array(sizes.thumb), { contentType: type });
+  await getPlatform().blobs(derivatives).put(keys.display, new Uint8Array(sizes.display), { contentType: type });
   return keys;
 }
 
@@ -193,5 +193,30 @@ describe('POST …/uploads/complete', () => {
     expect((await complete.POST(jsonRequest(`/api/admin/galleries/${id}/uploads/complete`, { photoIds: nine }, { cookie }), params({ id }))).status).toBe(400);
     const unknown = crypto.randomUUID();
     expect(await finish(id, [unknown])).toEqual({ ready: [], failed: [{ id: unknown, reason: 'NOT_FOUND' }] });
+  });
+});
+
+describe('a protected gallery (plan p06 D6.21): its derivatives live in the private bucket', () => {
+  it('register mints every PUT into the private bucket', async () => {
+    const { id, setId } = await newGallery('protected');
+    const [first] = await registered(id, { setId, photos: [photo()] });
+    for (const kind of ['original', 'thumb', 'display'] as const) expect(await tokenOf(first!.uploads![kind].url)).toMatchObject({ op: 'put', b: 'o' });
+  });
+
+  it('complete finds the derivatives in the private bucket; in media they count as missing', async () => {
+    const { id, setId } = await newGallery('protected');
+    const [good, misplaced] = await registered(id, { setId, photos: [photo(), photo()] });
+    await store(id, good!.photoId!, undefined, undefined, 'originals');
+    await store(id, misplaced!.photoId!, undefined, undefined, 'media');
+    expect(await finish(id, [good!.photoId!, misplaced!.photoId!])).toEqual({ ready: [good!.photoId], failed: [{ id: misplaced!.photoId, reason: 'UPLOAD_MISSING' }] });
+  });
+
+  it('a mismatched upload’s derivatives are removed from both buckets', async () => {
+    const { id, setId } = await newGallery('protected');
+    const [bad] = await registered(id, { setId, photos: [photo()] });
+    const keys = await store(id, bad!.photoId!, { original: 1000, thumb: 100, display: 400 }, 'image/png', 'originals');
+    await getPlatform().blobs('media').put(keys.thumb, new Uint8Array(100), { contentType: 'image/webp' });
+    expect((await finish(id, [bad!.photoId!])).failed).toEqual([{ id: bad!.photoId, reason: 'UPLOAD_MISMATCH' }]);
+    for (const bucket of ['media', 'originals'] as const) expect(await getPlatform().blobs(bucket).head(keys.thumb)).toBeNull();
   });
 });

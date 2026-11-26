@@ -1,6 +1,6 @@
 import { run, statement, type Options, type SqlValue, type Statement, type WriteResult } from '@repo/db/client';
 
-import type { Condition, GalleryAccess, GalleryInsert, GalleryPatch } from './types';
+import type { Condition, GalleryAccess, GalleryDelivery, GalleryInsert, GalleryPatch } from './types';
 
 /**
  * The writes of `galleries` (plan p05 → Writes that must not race). Pure `*Statement` builders for
@@ -152,6 +152,21 @@ export function changeAccessStatement(input: { id: string; access: GalleryAccess
   return statement(
     `UPDATE galleries SET access = ?, password_sealed = ?, password_version = password_version + 1, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
     [input.access, input.access === 'password' ? input.passwordSealed : null, input.now, input.id],
+  );
+}
+
+/**
+ * Image delivery (plan p06 D6.22): only while the gallery holds no ready or uploading photo. Its
+ * derivatives would sit in the other bucket, and an upload in flight would look for its objects where it
+ * did not put them. Deleted photos do not count: the purges delete from both buckets (D6.21).
+ * 0 changes = locked, already that value, or the gallery is deleted.
+ */
+export function changeDeliveryStatement(input: { id: string; delivery: GalleryDelivery; now: string }): Statement {
+  return statement(
+    `UPDATE galleries SET delivery = ?, updated_at = ?
+  WHERE id = ? AND deleted_at IS NULL AND delivery <> ?
+    AND NOT EXISTS (SELECT 1 FROM photos WHERE gallery_id = ? AND status IN ('uploading', 'ready'))`,
+    [input.delivery, input.now, input.id, input.delivery, input.id],
   );
 }
 

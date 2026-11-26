@@ -77,6 +77,21 @@ describe('media.purge', () => {
     expect(await getPlatform().blobs('originals').head(keepKeys.original)).not.toBeNull();
   });
 
+  it('deletes a photo’s thumbnail and display copy from BOTH buckets, whatever the gallery’s delivery is now (D6.21)', async () => {
+    const { id, setId } = await gallery();
+    const deleted = photoUpload(id, setId, { now: at(DAY) });
+    const keys = await stored(deleted, true);
+    // As if stored while the gallery was protected: the derivatives sit in the private bucket too.
+    await getPlatform().blobs('originals').put(keys.thumb, new Uint8Array([1]), { contentType: 'image/webp' });
+    await getPlatform().blobs('originals').put(keys.display, new Uint8Array([1]), { contentType: 'image/webp' });
+    await run(bulkDeleteStatement({ galleryId: id, ids: [deleted.id], batchNow: at(2 * DAY) }));
+    await enqueuePurge();
+    expect(await runJobs()).toMatchObject({ done: 1 });
+    for (const bucket of ['media', 'originals'] as const) {
+      for (const key of [keys.thumb, keys.display]) expect(await getPlatform().blobs(bucket).head(key)).toBeNull();
+    }
+  });
+
   it('chains a next run when it found a full batch, and never two pending', async () => {
     const { id, setId } = await gallery();
     const many = Array.from({ length: PURGE_BATCH + 1 }, () => photoUpload(id, setId, { now: at(0) }));

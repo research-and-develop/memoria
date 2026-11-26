@@ -768,6 +768,22 @@ Different from the design above:
     emulated); no cover → the title. Console: only the wrong password's 401.
   - Not covered here: Firefox, Safari and real phones (Verification 3, the owner).
 
+**Commit M2-1 (T6.8, storage), 2026-11-26, lane B.** As decided (D6.21, D6.22):
+
+- **The choice**: `gallery_defaults.delivery` accepts `protected` (Phase 4 D4.13 lifted);
+  `parseGalleryInput` takes `delivery` (else the studio default) and `createGallery` stores it in
+  `galleries.delivery`. The PATCH takes `delivery` **only on its own**: `changeDeliveryStatement`
+  writes only when the gallery holds no ready or uploading photo, then the bump and the audit if it
+  changed; otherwise 409 `DELIVERY_LOCKED`.
+- **The buckets**: `derivativeBucket(delivery)` (pure, `keys.ts`): register mints the thumbnail and
+  display PUTs into it and *complete* runs `head()` there. **`deleteDerivatives`** (`purge.ts`,
+  relay-safe) deletes from both buckets, for `media.purge`, `gallery.purge`, a resume in another
+  format and a mismatched upload.
+- Tests: the defaults parser; the create and PATCH routes (the default, alone only, the same value
+  bumps nothing, locked by a ready or an uploading photo, free with only deleted ones); the protected
+  register (every PUT private), complete (private found, `media` missing), a mismatch cleared from both
+  buckets; `media.purge` from both buckets.
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): the access MAC covers the full gallery id; preview links

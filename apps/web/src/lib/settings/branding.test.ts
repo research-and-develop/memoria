@@ -43,7 +43,7 @@ describe.each([
     read: readGalleryDefaults,
     defaults: GALLERY_DEFAULTS,
     valid: { ...GALLERY_DEFAULTS, purpose: 'sharing', access: 'password' },
-    invalid: { delivery: 'protected' },
+    invalid: { delivery: 'cdn' },
     field: 'delivery',
     // No watermark is saved in these tests: watermarkSelection reads false (nothing to bake).
     effective: (v: object) => ({ ...v, watermarkSelection: false }),

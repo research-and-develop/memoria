@@ -11,6 +11,7 @@ import {
   bumpContentStatement,
   CHANGED,
   changeAccessStatement,
+  changeDeliveryStatement,
   getGallery,
   insertGalleryStatement,
   listGalleries,
@@ -122,12 +123,12 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
             purpose: input.purpose,
             access: input.access,
             passwordSealed,
-            delivery: 'public',
+            delivery: input.delivery,
             settings,
             now,
           }),
           insertSetStatement({ id: crypto.randomUUID(), galleryId: id, name: DEFAULT_SET_NAME, now }),
-          auditStatement({ action: 'create', entity: 'galleries', entityId: id, summary: 'Created a gallery', details: { purpose: input.purpose, access: input.access, watermark: watermark !== null } }),
+          auditStatement({ action: 'create', entity: 'galleries', entityId: id, summary: 'Created a gallery', details: { purpose: input.purpose, access: input.access, delivery: input.delivery, watermark: watermark !== null } }),
         ],
         opts,
       );
@@ -141,6 +142,31 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
 }
 
 /**
+ * Image delivery (plan p06 D6.22), sent on its own: one guarded write, then the cache bump and the audit
+ * only if it changed. Refused (409 `DELIVERY_LOCKED`) once the gallery holds photos: they are stored in the
+ * other bucket (D6.21).
+ */
+async function changeDelivery(current: GalleryDetail, delivery: GalleryPatchInput['delivery'] & string, opts?: Options): Promise<void> {
+  if (current.delivery === delivery) return;
+  const now = new Date().toISOString();
+  const [result] = await batch(
+    [
+      changeDeliveryStatement({ id: current.id, delivery, now }),
+      bumpContentStatement({ id: current.id, now, when: CHANGED }),
+      conditionalAuditStatement({ action: 'update', entity: 'galleries', entityId: current.id, summary: 'Changed the image delivery', details: { delivery } }, CHANGED.sql, []),
+    ],
+    opts,
+  );
+  if ((result?.changes ?? 0) === 0) {
+    throw new AppError('Delivery locked', 'DELIVERY_LOCKED', {
+      status: 409,
+      field: 'delivery',
+      message: 'The image delivery can change only while the gallery has no photos: its photos are stored for the current choice.',
+    });
+  }
+}
+
+/**
  * Edit (D5.10): only the fields sent, settings merged with `json_patch`; a link gallery's slug keeps
  * its random part (D5.3); a sort change re-sorts its photos in the same batch, after the settings
  * write (D5.23); an access change bumps the password version. Bumps the content version and audits
@@ -148,6 +174,7 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
  */
 export async function patchGallery(id: string, patch: GalleryPatchInput, opts?: Options): Promise<void> {
   const current = await requireGallery(id, opts);
+  if (patch.delivery !== undefined) return changeDelivery(current, patch.delivery, opts);
   const access = patch.access ?? current.access;
 
   let slug: string | undefined;

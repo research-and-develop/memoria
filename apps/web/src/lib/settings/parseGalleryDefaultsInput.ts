@@ -8,8 +8,8 @@ export const PURPOSES = ['selection', 'sharing'] as const;
 export type Purpose = (typeof PURPOSES)[number];
 export const ACCESS_MODES = ['link', 'password'] as const;
 export type AccessMode = (typeof ACCESS_MODES)[number];
-/** `protected` joins when Phase 6 M2 builds it (D4.13): until then it is refused. */
-export const DELIVERY_MODES = ['public'] as const;
+/** `protected`: every image through `worker.ts`'s access check, stored in the private bucket (Phase 6 M2, D6.21–D6.23; lifts D4.13). */
+export const DELIVERY_MODES = ['public', 'protected'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
 export type Size = { longEdge: number; quality: number };
@@ -82,10 +82,7 @@ export function parseGalleryDefaultsInput(body: unknown): GalleryDefaultsParse {
   const access = parseChoice(input.access, ACCESS_MODES, GALLERY_DEFAULTS.access);
   if (!access) return { ok: false, field: 'access', message: 'Choose link or password.' };
   const delivery = parseChoice(input.delivery, DELIVERY_MODES, GALLERY_DEFAULTS.delivery);
-  if (!delivery) {
-    const soon = input.delivery === 'protected';
-    return { ok: false, field: 'delivery', message: soon ? 'Protected delivery is not available yet.' : 'Choose how images are delivered.' };
-  }
+  if (!delivery) return { ok: false, field: 'delivery', message: 'Choose public links or protected delivery.' };
 
   return {
     ok: true,

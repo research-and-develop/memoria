@@ -7,7 +7,7 @@ import { blobUrls, type SignedUpload } from '@repo/platform/blobUrls';
 import { getPlatform } from '@repo/platform/current';
 import type { BlobMeta } from '@repo/platform/ports';
 
-import { bumpContentStatement, coverDefaultStatement, galleryCountStatement, getGallery, photosChangedAt } from '@/lib/db/queries/galleries';
+import { bumpContentStatement, coverDefaultStatement, galleryCountStatement, getGallery, photosChangedAt, type GalleryDelivery } from '@/lib/db/queries/galleries';
 import { incrementSetCountsStatement } from '@/lib/db/queries/photo_sets';
 import {
   findPhotosByHash,
@@ -20,8 +20,9 @@ import {
 } from '@/lib/db/queries/photos';
 
 import { requireGallery } from './galleries';
-import { displayKey, newRev, originalKey, photoKeys, thumbKey } from './keys';
+import { derivativeBucket, displayKey, newRev, originalKey, photoKeys, thumbKey } from './keys';
 import { MAX_DERIVATIVE_BYTES, type RegisterInput, type UploadPhotoInput } from './parseUploadInput';
+import { deleteDerivatives } from './purge';
 import { nameKey, takenKey } from './sortKey';
 
 /**
@@ -73,14 +74,15 @@ function rowOf(galleryId: string, setId: string, p: UploadPhotoInput, id: string
   };
 }
 
-async function signedUploads(galleryId: string, id: string, rev: string, p: UploadPhotoInput) {
+async function signedUploads(galleryId: string, id: string, rev: string, p: UploadPhotoInput, delivery: GalleryDelivery) {
   const urls = blobUrls(getPlatform().config());
   const type = derivativeType(p.derivativeExt);
   const opts = { expiresInSeconds: UPLOAD_URL_SECONDS };
+  const bucket = derivativeBucket(delivery);
   const [original, thumb, display] = await Promise.all([
     urls.uploadUrl(originalKey(galleryId, id, p.contentType), { contentType: p.contentType, size: p.bytes.original, bucket: 'originals', ...opts }),
-    urls.uploadUrl(thumbKey(galleryId, id, rev, p.derivativeExt), { contentType: type, size: p.bytes.thumb, ...opts }),
-    urls.uploadUrl(displayKey(galleryId, id, rev, p.derivativeExt), { contentType: type, size: p.bytes.display, ...opts }),
+    urls.uploadUrl(thumbKey(galleryId, id, rev, p.derivativeExt), { contentType: type, size: p.bytes.thumb, bucket, ...opts }),
+    urls.uploadUrl(displayKey(galleryId, id, rev, p.derivativeExt), { contentType: type, size: p.bytes.display, bucket, ...opts }),
   ]);
   return { original, thumb, display };
 }
@@ -121,13 +123,13 @@ export async function registerUploads(galleryId: string, input: RegisterInput, o
     }
   }
   if (remints.length > 0) await batch(remints, opts);
-  if (staleDerivatives.length > 0) await getPlatform().blobs('media').delete(staleDerivatives);
+  await deleteDerivatives(staleDerivatives);
 
   return Promise.all(
     fresh.map(async ({ p, id, rev }): Promise<RegisteredPhoto> => {
-      if (inserted.has(id)) return { sha256: p.sha256, status: 'new', photoId: id, uploads: await signedUploads(galleryId, id, rev, p) };
+      if (inserted.has(id)) return { sha256: p.sha256, status: 'new', photoId: id, uploads: await signedUploads(galleryId, id, rev, p, gallery.delivery) };
       const resume = resumed.get(p.sha256);
-      if (resume) return { sha256: p.sha256, status: 'resume', photoId: resume.id, uploads: await signedUploads(galleryId, resume.id, resume.rev, p) };
+      if (resume) return { sha256: p.sha256, status: 'resume', photoId: resume.id, uploads: await signedUploads(galleryId, resume.id, resume.rev, p, gallery.delivery) };
       return { sha256: p.sha256, status: 'duplicate', photoId: known.find((k) => k.sha256 === p.sha256)?.id };
     }),
   );
@@ -136,13 +138,14 @@ export async function registerUploads(galleryId: string, input: RegisterInput, o
 export type CompleteResult = { ready: string[]; failed: { id: string; reason: 'UPLOAD_MISSING' | 'UPLOAD_MISMATCH' | 'NOT_FOUND' }[] };
 
 /** The objects of one photo as stored, against what was declared. */
-async function checkObjects(photo: PhotoRow): Promise<'ok' | 'UPLOAD_MISSING' | 'UPLOAD_MISMATCH'> {
+async function checkObjects(photo: PhotoRow, delivery: GalleryDelivery): Promise<'ok' | 'UPLOAD_MISSING' | 'UPLOAD_MISMATCH'> {
   const keys = photoKeys(photo);
   const platform = getPlatform();
+  const derivatives = platform.blobs(derivativeBucket(delivery));
   const [original, thumb, display] = await Promise.all([
     platform.blobs('originals').head(keys.original),
-    platform.blobs('media').head(keys.thumb),
-    platform.blobs('media').head(keys.display),
+    derivatives.head(keys.thumb),
+    derivatives.head(keys.display),
   ]);
   if (!original || !thumb || !display) return 'UPLOAD_MISSING';
   const type = derivativeType(photo.derivative_ext);
@@ -166,7 +169,7 @@ async function checkObjects(photo: PhotoRow): Promise<'ok' | 'UPLOAD_MISSING' | 
  * `uploading` and its PUTs can be redone by re-dropping the file).
  */
 export async function completeUploads(galleryId: string, photoIds: readonly string[], opts?: Options): Promise<CompleteResult> {
-  await requireGallery(galleryId, opts);
+  const gallery = await requireGallery(galleryId, opts);
   const photos = await getPhotos({ galleryId, ids: photoIds }, opts);
   const result: CompleteResult = { ready: [], failed: [] };
   const toMark: PhotoRow[] = [];
@@ -175,7 +178,7 @@ export async function completeUploads(galleryId: string, photoIds: readonly stri
     if (!photo || photo.status === 'deleted') result.failed.push({ id, reason: 'NOT_FOUND' });
     else if (photo.status === 'ready') result.ready.push(id);
   }
-  const checks = await Promise.all(photos.filter((p) => p.status === 'uploading').map(async (p) => ({ photo: p, check: await checkObjects(p) })));
+  const checks = await Promise.all(photos.filter((p) => p.status === 'uploading').map(async (p) => ({ photo: p, check: await checkObjects(p, gallery.delivery) })));
   const mismatched: string[] = [];
   for (const { photo, check } of checks) {
     if (check === 'ok') toMark.push(photo);
@@ -186,7 +189,7 @@ export async function completeUploads(galleryId: string, photoIds: readonly stri
   }
   for (const id of mismatched) {
     const keys = photoKeys(photos.find((p) => p.id === id)!);
-    await Promise.all([getPlatform().blobs('originals').delete([keys.original]), getPlatform().blobs('media').delete([keys.thumb, keys.display])]);
+    await Promise.all([getPlatform().blobs('originals').delete([keys.original]), deleteDerivatives([keys.thumb, keys.display])]);
     logger.warn({ event: 'upload_mismatch', galleryId, photoId: id });
   }
 

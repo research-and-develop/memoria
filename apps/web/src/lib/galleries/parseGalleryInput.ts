@@ -4,10 +4,12 @@ import { PAIRINGS } from '@repo/ui/theme/galleryFonts';
 
 import { GRID_STYLES } from '@/lib/settings/parseBrandingInput';
 import {
+  DELIVERY_MODES,
   LONG_EDGE_MAX,
   LONG_EDGE_MIN,
   QUALITY_MAX,
   QUALITY_MIN,
+  type DeliveryMode,
   type GalleryDefaults,
   type Size,
 } from '@/lib/settings/parseGalleryDefaultsInput';
@@ -34,6 +36,8 @@ export type GalleryCreateInput = {
   purpose: 'selection' | 'sharing';
   access: 'link' | 'password';
   password: string | null;
+  /** Public links, or every image through `worker.ts` from the private bucket (D6.21–D6.23). */
+  delivery: DeliveryMode;
   display: Size;
   thumb: Size;
   /** Bake the studio watermark into the display copies (only if a watermark exists). */
@@ -53,6 +57,8 @@ export type GalleryPatchInput = Partial<
   slug?: string;
   access?: 'link' | 'password';
   password?: string | null;
+  /** Sent on its own (D6.22): it is refused once the gallery holds photos, and must not take other edits down with it. */
+  delivery?: DeliveryMode;
 };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; field: string; message: string };
@@ -186,6 +192,8 @@ export function parseGalleryInput(
   if (purpose !== 'selection' && purpose !== 'sharing') return fail('purpose', 'Choose selection or sharing.');
   const access = input.access ?? ctx.defaults.access;
   if (access !== 'link' && access !== 'password') return fail('access', 'Choose link or password.');
+  const delivery = input.delivery ?? ctx.defaults.delivery;
+  if (!DELIVERY_MODES.includes(delivery as DeliveryMode)) return fail('delivery', 'Choose public links or protected delivery.');
   let pw: string | null = null;
   if (access === 'password') {
     const p = password(input.password);
@@ -216,6 +224,7 @@ export function parseGalleryInput(
       purpose,
       access,
       password: pw,
+      delivery: delivery as DeliveryMode,
       display: display.value,
       thumb: thumb.value,
       watermark,
@@ -224,7 +233,7 @@ export function parseGalleryInput(
   };
 }
 
-const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password'];
+const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password', 'delivery'];
 
 /** The gallery PATCH: only the fields sent. Never the processing profile, purpose or sizes (D5.4). */
 export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
@@ -233,6 +242,11 @@ export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
     if (input[key] !== undefined) return fail(key, 'The image sizes and watermark are fixed when a gallery is created.');
   }
   const value: GalleryPatchInput = {};
+  if (input.delivery !== undefined) {
+    if (!DELIVERY_MODES.includes(input.delivery as DeliveryMode)) return fail('delivery', 'Choose public links or protected delivery.');
+    if (Object.keys(input).some((k) => k !== 'delivery' && PATCHABLE.includes(k))) return fail('delivery', 'Change the image delivery on its own.');
+    return { ok: true, value: { delivery: input.delivery as DeliveryMode } };
+  }
   if (input.title !== undefined) {
     const t = title(input.title);
     if (!t.ok) return fail('title', t.message);

@@ -29,7 +29,6 @@ describe('parseGalleryDefaultsInput', () => {
     [{ purpose: 'archive' }, 'purpose'],
     [{ watermarkSelection: 'yes' }, 'watermarkSelection'],
     [{ access: 'invited' }, 'access'], // cut (owner, 2026-11-17)
-    [{ delivery: 'protected' }, 'delivery'], // D4.13: until Phase 6 M2
     [{ delivery: 'cdn' }, 'delivery'],
   ])('%j is refused on %s', (input, field) => {
     expect(parseGalleryDefaultsInput(input)).toMatchObject({ ok: false, field });
@@ -40,7 +39,7 @@ describe('parseGalleryDefaultsInput', () => {
     expect(parseGalleryDefaultsInput(edges)).toMatchObject({ ok: true, value: edges });
   });
 
-  it('protected delivery says it is not available yet', () => {
-    expect(parseGalleryDefaultsInput({ delivery: 'protected' })).toMatchObject({ message: 'Protected delivery is not available yet.' });
+  it('protected delivery is a choice from Phase 6 M2 (D6.22, lifting D4.13)', () => {
+    expect(parseGalleryDefaultsInput({ delivery: 'protected' })).toMatchObject({ ok: true, value: { delivery: 'protected' } });
   });
 });

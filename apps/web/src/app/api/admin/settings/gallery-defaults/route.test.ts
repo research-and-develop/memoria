@@ -80,7 +80,7 @@ describe('PATCH /api/admin/settings/gallery-defaults', () => {
     ['display.selection', { thumb: { longEdge: 1600, quality: 70 } }],
     ['watermarkSelection', { watermarkSelection: 'yes' }],
     ['access', { access: 'public' }],
-    ['delivery', { delivery: 'protected' }],
+    ['delivery', { delivery: 'cdn' }],
   ])('%s invalid → 400 on that field, nothing saved', async (field, body) => {
     const cookie = await adminCookie(passwordHash, testDb.db);
     const res = await save(cookie, body);

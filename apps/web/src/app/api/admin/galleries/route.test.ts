@@ -10,6 +10,7 @@ import { listSets } from '@/lib/db/queries/photo_sets';
 import { upsertSiteSetting } from '@/lib/db/queries/site_settings';
 import { openGalleryPassword } from '@/lib/galleries/password';
 import { suffixOf } from '@/lib/galleries/slug';
+import { makeReadyPhotos } from '@/lib/testing/galleryHarness';
 import { settingsCipher } from '@/lib/settings/secrets';
 import { adminCookie, jsonRequest, params } from '@/lib/testing/routeHarness';
 import { TEST_TOTP_KEY_B64 } from '@/lib/testing/twoFactorHarness';
@@ -154,6 +155,39 @@ describe('the [id] routes', () => {
     expect((await patch(id, { slug: 'anything-at-all' })).status).toBe(400);
     expect((await patch(id, { processing: {} })).status).toBe(400);
     expect((await patch(id, { purpose: 'sharing' })).status).toBe(400);
+  });
+
+  it('delivery (D6.22): chosen at creation (else the studio default); changed alone while the gallery has no photos, bumping the cache key', async () => {
+    expect((await getGallery((await createdId({ title: 'A' })).id, db()))!.delivery).toBe('public');
+    await upsertSiteSetting('gallery_defaults', { delivery: 'protected' }, db());
+    const { id } = await createdId({ title: 'B' });
+    expect((await getGallery(id, db()))!.delivery).toBe('protected');
+    expect((await patch(id, { delivery: 'public', title: 'C' })).status).toBe(400);
+    expect((await patch(id, { delivery: 'cdn' })).status).toBe(400);
+    expect((await patch(id, { delivery: 'public' })).status).toBe(200);
+    expect(await getGallery(id, db())).toMatchObject({ delivery: 'public', content_version: 2 });
+    // The same value again: nothing changes, nothing bumps.
+    expect((await patch(id, { delivery: 'public' })).status).toBe(200);
+    expect((await getGallery(id, db()))!.content_version).toBe(2);
+  });
+
+  it.each([
+    ['a ready photo', 'ready', 409],
+    ['an upload in flight', 'uploading', 409],
+    ['only deleted photos (the purges clear both buckets)', 'deleted', 200],
+  ])('delivery with %s → %i', async (_label, status, expected) => {
+    const { id } = await createdId({ title: 'A' });
+    const [set] = await listSets(id, db());
+    const [photoId] = await makeReadyPhotos(testDb.db, id, set!.id, 1);
+    if (status === 'uploading') await run(statement("UPDATE photos SET status = 'uploading' WHERE id = ?", [photoId!]), db());
+    if (status === 'deleted') await run(statement("UPDATE photos SET status = 'deleted', sha256 = NULL WHERE id = ?", [photoId!]), db());
+    const before = (await getGallery(id, db()))!.content_version;
+    const res = await patch(id, { delivery: 'protected' });
+    expect(res.status).toBe(expected);
+    if (expected === 409) {
+      expect(await res.json()).toMatchObject({ errorCode: 'DELIVERY_LOCKED', details: { field: 'delivery' } });
+      expect(await getGallery(id, db())).toMatchObject({ delivery: 'public', content_version: before });
+    } else expect((await getGallery(id, db()))!.delivery).toBe('protected');
   });
 
   it('PATCH to password access seals it and bumps password_version; back to link clears it', async () => {

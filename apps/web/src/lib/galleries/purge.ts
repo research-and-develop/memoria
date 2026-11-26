@@ -28,6 +28,17 @@ import { PHOTO_DEPENDENT_DELETES } from './photoDependents';
  */
 
 /** An upload left `uploading` this long is abandoned (its PUT URLs expired after 10 minutes). */
+/**
+ * Deletes thumbnail and display keys from BOTH buckets (plan p06 D6.21), whatever the gallery's delivery
+ * is now: the rows do not record the bucket, a delivery may have changed since (allowed once a gallery's
+ * photos are all deleted, D6.22), and a delete of a missing key is harmless (one more call per page).
+ */
+export async function deleteDerivatives(keys: readonly string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const platform = getPlatform();
+  await Promise.all([platform.blobs('media').delete([...keys]), platform.blobs('originals').delete([...keys])]);
+}
+
 export const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000;
 
 /** "No media.purge is waiting": at most one pending at a time, without a dedupe key (D5.17). */
@@ -58,9 +69,8 @@ export const mediaPurgeJob: JobKind<Record<string, never>> = {
       return;
     }
     const keys = photos.map(photoKeys);
-    const platform = getPlatform();
-    await platform.blobs('originals').delete(keys.map((k) => k.original));
-    await platform.blobs('media').delete(keys.flatMap((k) => [k.thumb, k.display]));
+    await getPlatform().blobs('originals').delete(keys.map((k) => k.original));
+    await deleteDerivatives(keys.flatMap((k) => [k.thumb, k.display]));
     const ids = photos.map((p) => p.id);
     const more = photos.length === PURGE_BATCH;
     await batch([
@@ -164,9 +174,8 @@ export const galleryPurgeJob: JobKind<GalleryPurgePayload> = {
     const photos = await listGalleryPhotosForPurge({ galleryId, limit: PURGE_BATCH });
     if (photos.length > 0) {
       const keys = photos.map(photoKeys);
-      const platform = getPlatform();
-      await platform.blobs('originals').delete(keys.map((k) => k.original));
-      await platform.blobs('media').delete(keys.flatMap((k) => [k.thumb, k.display]));
+      await getPlatform().blobs('originals').delete(keys.map((k) => k.original));
+      await deleteDerivatives(keys.flatMap((k) => [k.thumb, k.display]));
     }
     const ids = photos.map((p) => p.id);
     const rows = ids.length > 0 ? [...PHOTO_DEPENDENT_DELETES.map((build) => build(ids)), deletePurgedGalleryPhotosStatement({ galleryId, ids, purgeBefore })] : [];
