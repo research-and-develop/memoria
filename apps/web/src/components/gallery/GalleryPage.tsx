@@ -12,7 +12,7 @@ import { Cover } from './Cover';
 import { GalleryHeader } from './GalleryHeader';
 import { usePreviewToken } from './hooks';
 import { Lightbox } from './Lightbox';
-import { toPhotoRef } from './media';
+import { mediaRoot, toPhotoRef } from './media';
 import { closePhoto, openPhoto, showPhoto, usePhotoHash } from './photoHash';
 import { PhotoGrid } from './PhotoGrid';
 import { SETS_ID, SetNav } from './SetNav';
@@ -35,8 +35,10 @@ function scrollToPhotos() {
  * `photoHash.ts`): opening one pushes it, the lightbox replaces it, Back or Esc closes it.
  */
 export function GalleryPage({ view }: { view: GalleryPageView }) {
-  const { gallery, sets, media } = view;
+  const { gallery, sets } = view;
   const preview = usePreviewToken();
+  // Public media domain, or the protected image route with the preview token (D6.23).
+  const media = useMemo(() => mediaRoot({ media: view.media, slug: gallery.slug, delivery: gallery.delivery }, preview), [view.media, gallery.slug, gallery.delivery, preview]);
   const [setId, setSetId] = useState<string | null>(view.page?.setId ?? sets[0]?.id ?? null);
   const { pages, load, loading, failed } = useSetPages(gallery.slug, view.page, preview);
   const current = setId ? pages[setId] : undefined;

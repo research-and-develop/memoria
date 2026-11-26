@@ -5,7 +5,7 @@ import { useMemo, useRef } from 'react';
 import { galleryLayout, type GridKind } from '@/lib/gallery/layout';
 
 import { useElementWidth } from './hooks';
-import { thumbUrl, type PhotoRef } from './media';
+import { thumbUrl, type PhotoRef, type MediaRoot } from './media';
 
 /**
  * A set's photos in the gallery's grid (plan p06 D6.15): absolutely placed from the known sizes, so
@@ -27,7 +27,7 @@ export function PhotoGrid({
   /** The set's photo count (M in "Photo N of M"). */
   total: number;
   kind: GridKind;
-  media: string | null;
+  media: MediaRoot;
   galleryId: string;
   protect: boolean;
   onOpen: (index: number) => void;

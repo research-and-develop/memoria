@@ -13,7 +13,7 @@ import { upsertSiteSettingStatement } from '../../db/queries/site_settings';
 import { CURSOR_MAX, encodeCursor } from '../../galleries/sortKey';
 import { galleryRoute } from '../routes';
 import { VISITOR_COOKIE, accessCookieName, deriveGalleryKeys, mintVisitorCookie, signAccessCookie, signPreviewToken, type GalleryKeys } from './access';
-import type { EdgeGalleryDeps, JsonCache } from './deps';
+import { NO_MEDIA, type EdgeGalleryDeps, type JsonCache } from './deps';
 import { galleryCacheKey, handleGalleryRequest } from './handler';
 import { VIEW_SCRIPT_ID } from './inject';
 import { GALLERY_MARKERS, GALLERY_PAGES } from './markers.mjs';
@@ -99,6 +99,7 @@ function setup(over: { keys?: GalleryKeys | null; pages?: Partial<Record<string,
     },
     deps: {
       db,
+      media: NO_MEDIA,
       assets: async (path) => {
         const body = pages[path];
         return body === undefined ? new Response('missing', { status: 404 }) : new Response(body, { status: 200 });
@@ -213,6 +214,16 @@ describe('a published link gallery', () => {
     await run(setCoverStatement({ galleryId: g.id, photoId, now: at(2) }), opts());
     const html = await (await handle(setup(), `/g/${g.slug}`)).text();
     expect(html).toContain(`<meta property="og:image" content="${MEDIA}/galleries/${g.id}/${photoId}/abcd2345/display.webp"/>`);
+  });
+
+  it('a protected gallery: og:image is the image route’s absolute URL, the view says protected, the media domain is never named for it (D6.23)', async () => {
+    const g = await newGallery({ delivery: 'protected' });
+    const photoId = await readyPhoto(g.id, g.setId, 'a');
+    await run(setCoverStatement({ galleryId: g.id, photoId, now: at(2) }), opts());
+    const html = await (await handle(setup(), `/g/${g.slug}`)).text();
+    expect(html).toContain(`<meta property="og:image" content="https://gallery.example.test/g/${g.slug}/i/${photoId}/abcd2345/display.webp"/>`);
+    expect(html).not.toContain(`${MEDIA}/galleries/`);
+    expect(html).toContain('"delivery":"protected"');
   });
 });
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '@repo/platform/ports';
 
-import { NO_CACHE, type EdgeGalleryDeps } from './gallery/deps';
+import { NO_CACHE, NO_MEDIA, type EdgeGalleryDeps } from './gallery/deps';
 import { GALLERY_PAGES } from './gallery/markers.mjs';
 import { HEALTH_PATH, ROBOTS_TAG, edgeResponse, galleryRoute, routeEdge, type EdgeDeps } from './routes';
 
@@ -77,6 +77,7 @@ describe('routeEdge', () => {
     } as unknown as Db;
     const gallery: EdgeGalleryDeps = {
       db,
+      media: NO_MEDIA,
       assets: async (path) => {
         fetched.push(path);
         return path === GALLERY_PAGES.notFound ? new Response(NOT_FOUND, { status: 200 }) : new Response('missing', { status: 404 });

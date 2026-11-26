@@ -70,6 +70,7 @@ describe('galleryPageView', () => {
         grid: 'justified',
         sort: 'taken',
         protect: true,
+        delivery: 'public',
       },
       studio: { name: 'North Light', website: 'https://north.example', locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
       media: 'https://media.example.test',

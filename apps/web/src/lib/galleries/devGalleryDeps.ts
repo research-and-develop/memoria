@@ -38,6 +38,7 @@ export async function devGalleryDeps(request: Request): Promise<EdgeGalleryDeps>
   const config = platform.config();
   return {
     db: platform.db(),
+    media: platform.blobs('originals'),
     assets: devAssets(new URL(request.url).origin),
     cache: NO_CACHE,
     config: await galleryConfig({

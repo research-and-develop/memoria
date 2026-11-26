@@ -51,6 +51,8 @@ export type ViewGallery = ViewLook & {
   sort: GallerySort;
   /** The right-click deterrent (D6.17): selection galleries only. */
   protect: boolean;
+  /** `protected`: photos come from `worker.ts`'s image route, never the media domain (D6.21–D6.23). */
+  delivery: 'public' | 'protected';
 };
 
 export type GalleryPageView = {
@@ -154,6 +156,7 @@ export function galleryPageView(input: {
       grid: settings.grid,
       sort: settings.sort,
       protect: g.purpose === 'selection',
+      delivery: g.delivery,
     },
     studio: input.studio,
     media: input.mediaBaseUrl,

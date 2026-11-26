@@ -9,7 +9,7 @@ import { Text } from '@repo/ui/typography';
 import { swipeStep } from '@/lib/gallery/swipe';
 
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from './icons';
-import { displayUrl, thumbUrl, type PhotoRef } from './media';
+import { displayUrl, thumbUrl, type PhotoRef, type MediaRoot } from './media';
 
 /** Photos left before the end of what is loaded when the next page is asked for. */
 export const LOAD_AHEAD = 5;
@@ -21,7 +21,7 @@ export type LightboxProps = {
   total: number;
   /** More photos after the loaded ones (the set has a next page). */
   hasMore: boolean;
-  media: string | null;
+  media: MediaRoot;
   galleryId: string;
   protect: boolean;
   /** Move to another photo (by index in `photos`). */

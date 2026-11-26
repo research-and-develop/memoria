@@ -1,4 +1,4 @@
-import type { Db } from '@repo/platform/ports';
+import type { BlobStore, Db } from '@repo/platform/ports';
 
 import type { GalleryKeys } from './access';
 import type { AssetFetcher } from './pages';
@@ -30,6 +30,8 @@ export type EdgeGalleryConfig = {
 
 export type EdgeGalleryDeps = {
   db: Db;
+  /** The private bucket, read by the protected image route (D6.21, D6.23): `r2BlobStore(env.ORIGINALS)` / `blobs('originals')`. */
+  media: Pick<BlobStore, 'get'>;
   assets: AssetFetcher;
   cache: JsonCache;
   config: EdgeGalleryConfig;
@@ -37,6 +39,9 @@ export type EdgeGalleryDeps = {
   /** Work after the response (the cache write): `ctx.waitUntil` / `getPlatform().defer`. */
   waitUntil: (promise: Promise<unknown>) => void;
 };
+
+/** No private bucket (tests of the page and data routes, which never read images). */
+export const NO_MEDIA: EdgeGalleryDeps['media'] = { get: async () => null };
 
 /** A cache that never hits (development; `workers.dev`, where `caches.default` is inert anyway). */
 export const NO_CACHE: JsonCache = {

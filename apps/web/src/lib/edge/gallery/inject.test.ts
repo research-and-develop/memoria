@@ -36,6 +36,7 @@ function pageView(over: Partial<GalleryPageView['gallery']> = {}): GalleryPageVi
       grid: 'masonry',
       sort: 'filename',
       protect: true,
+      delivery: 'public',
       ...over,
     },
     studio,

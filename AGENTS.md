@@ -134,6 +134,11 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
   `@repo/platform/current`, `next`, `react`, `@opennextjs/*`, `@repo/api` or `@repo/ui` (except
   `theme/`), and never a static import of `.open-next/worker.js`. Guard: `edge-graph` (it prints the
   import chain).
+- **Protected images** (plan p06 D6.21–D6.23): `/g/<slug>/i/<photoId>/<rev>/<thumb|display>.<ext>` is
+  answered in `worker.ts` (`lib/edge/gallery/image.ts`) for `protected` galleries only. Access as the
+  page decides it (or a `preview` token at any status), the gallery row cached 60 s per isolate on
+  `globalThis`, ONE bounded photo read, the object from `ORIGINALS` **streamed** (never buffered),
+  `private` caching; every refusal the same 404.
 - **SQL on the edge**: build statements with `@repo/db/statement` (import-free; `@repo/db/client`
   re-exports it). The public reads are `lib/db/queries/<table>/public.ts` builders (only
   `@repo/db/statement`, `@repo/db/rows`, the module's import-free `types.ts`, type imports), imported
@@ -247,6 +252,9 @@ first when the change can redirect links, then the write and its audit row in on
   the public media domain) and `originals` (private: **an original is stored only there**, never on a public
   domain; reached only by short-lived presigned GETs). `getPlatform().blobs('originals')`,
   `blobUrls(config).uploadUrl(key, { bucket: 'originals', … })`; `publicUrl` refuses `originals`.
+  **`originals` also holds the derivatives of a protected gallery** (p06 D6.21: `derivativeBucket(delivery)`),
+  served only by `worker.ts`'s image route, never by a public domain. Derivative deletes go to BOTH
+  buckets (`deleteDerivatives`); `galleries.delivery` changes only while a gallery has no photos.
 - **Through the port only**: `getPlatform().blobs()` (`BlobStore`) to store and read; `blobUrls(config)`
   (`@repo/platform/blobUrls`) for URLs a browser uses. Production uploads and downloads are presigned S3
   URLs straight to R2 (`MEDIA_S3_*`); there is no fallback (`MEDIA_NOT_CONFIGURED`, 503). Locally,
@@ -260,7 +268,7 @@ first when the change can redirect links, then the write and its audit row in on
 - **Limits are checked when minting**: upload expiry ≤ 15 min, size ≤ 100 MB (`MAX_UPLOAD_BYTES`). A
   presigned PUT cannot enforce the size: the phase that registers an upload re-checks `head()`.
 - Presigned GETs are for downloads only (unique per call, so never cached). Gallery images come from
-  the public media domain or `worker.ts` (Phase 6).
+  the public media domain, or for a protected gallery from `worker.ts`'s image route (Phase 6 M2).
 
 ## Client code
 

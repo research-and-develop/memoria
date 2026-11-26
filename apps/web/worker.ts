@@ -16,6 +16,7 @@
  * build.
  */
 import { d1Db } from '@repo/platform-cloudflare/d1';
+import { r2BlobStore } from '@repo/platform-cloudflare/r2';
 
 import { edgeGalleryConfig } from './src/lib/edge/gallery/config';
 import type { EdgeGalleryDeps, JsonCache } from './src/lib/edge/gallery/deps';
@@ -25,6 +26,8 @@ import { routeEdge } from './src/lib/edge/routes';
 async function galleryDeps(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<EdgeGalleryDeps> {
   return {
     db: d1Db(env.DB),
+    // Protected delivery (D6.21): a protected gallery's derivatives, read only by the image route.
+    media: r2BlobStore(env.ORIGINALS),
     // OpenNext's global types make ASSETS optional; without it every gallery page is the bare 503.
     assets: (path) => env.ASSETS?.fetch(new URL(path, request.url)) ?? Promise.resolve(new Response(null, { status: 404 })),
     // Inert on workers.dev and preview URLs (every view reads D1): a custom domain caches (D6.8).

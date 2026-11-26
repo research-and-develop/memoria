@@ -50,7 +50,8 @@ export function galleryCacheKey(gallery: Pick<PublicGalleryRow, 'id' | 'content_
 
 class Unavailable extends Error {}
 
-async function decideAccess(request: Request, gallery: PublicGalleryRow, deps: EdgeGalleryDeps): Promise<Access> {
+/** Also the protected image route's (image.ts): it passes the cached row, so only these fields are read. */
+export async function decideAccess(request: Request, gallery: Pick<PublicGalleryRow, 'id' | 'status' | 'access' | 'password_version'>, deps: EdgeGalleryDeps): Promise<Access> {
   const keys = deps.config.keys;
   const now = deps.now();
   if (gallery.status === 'draft') {
@@ -62,6 +63,18 @@ async function decideAccess(request: Request, gallery: PublicGalleryRow, deps: E
   if (!keys) return 'no-key';
   const cookie = readCookie(request.headers, accessCookieName(gallery.id));
   return (await verifyAccessCookie(keys.access, cookie, { galleryId: gallery.id, passwordVersion: gallery.password_version, now })) ? 'open' : 'gate';
+}
+
+/**
+ * A protected image (image.ts, D6.23) also opens with a valid `?preview=` token at ANY status: a draft's
+ * preview, and the studio's own lists (manager thumbnails, list covers) of any gallery. The page itself
+ * keeps `decideAccess`'s rule (a preview opens drafts only).
+ */
+export async function imagePreviewOpens(request: Request, galleryId: string, deps: EdgeGalleryDeps): Promise<boolean> {
+  const keys = deps.config.keys;
+  const preview = new URL(request.url).searchParams.get('preview');
+  if (!keys || preview === null) return false;
+  return verifyPreviewToken(keys.preview, preview, { galleryId, now: deps.now() });
 }
 
 async function cachedJson<T>(deps: EdgeGalleryDeps, key: string): Promise<T | null> {
@@ -115,10 +128,13 @@ async function dataPage(gallery: PublicGalleryRow, url: URL, deps: EdgeGalleryDe
   return { value, hit: false };
 }
 
-function ogImage(gallery: PublicGalleryRow, view: GalleryView, mediaBaseUrl: string | null): string | null {
-  if (view.kind !== 'gallery' || gallery.access !== 'link' || !mediaBaseUrl) return null;
+/** The link preview's image (D6.14): link galleries only; a protected one's through the image route (D6.23), absolute. */
+function ogImage(request: Request, gallery: PublicGalleryRow, view: GalleryView, mediaBaseUrl: string | null): string | null {
+  if (view.kind !== 'gallery' || gallery.access !== 'link') return null;
   const cover = view.gallery.cover;
-  return cover ? `${mediaBaseUrl}/${displayKey(gallery.id, cover.id, cover.rev, cover.ext)}` : null;
+  if (!cover) return null;
+  if (gallery.delivery === 'protected') return `${new URL(request.url).origin}/g/${gallery.slug}/i/${cover.id}/${cover.rev}/display.${cover.ext}`;
+  return mediaBaseUrl ? `${mediaBaseUrl}/${displayKey(gallery.id, cover.id, cover.rev, cover.ext)}` : null;
 }
 
 /** The `mv` cookie to set: none when a valid one came in, or when there are no keys. */
@@ -196,7 +212,7 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     }
     let html: string;
     try {
-      html = injectGallery(shell, view, { ogImage: ogImage(gallery, view, deps.config.mediaBaseUrl) });
+      html = injectGallery(shell, view, { ogImage: ogImage(request, gallery, view, deps.config.mediaBaseUrl) });
     } catch {
       logger.error({ event: 'gallery_shell_missing', page: 'shell', reason: 'marker' });
       return await failure(route, 'unavailable', deps, head);

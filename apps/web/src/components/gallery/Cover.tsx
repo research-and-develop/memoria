@@ -7,7 +7,7 @@ import { Display, Eyebrow, Text } from '@repo/ui/typography';
 
 import type { ViewGallery } from '@/lib/edge/gallery/view';
 
-import { displayUrl } from './media';
+import { displayUrl, type MediaRoot } from './media';
 
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,7 +25,7 @@ export function galleryDate(date: string | null, zone: DateZone): string | null 
  * display face over it (white with the photo text shadow), the date, and *View gallery*, which
  * scrolls to the photos. Without a cover (or without a public media domain) it starts at the title.
  */
-export function Cover({ gallery, media, onView }: { gallery: ViewGallery; media: string | null; onView: () => void }) {
+export function Cover({ gallery, media, onView }: { gallery: ViewGallery; media: MediaRoot; onView: () => void }) {
   const cover = gallery.cover;
   const src = cover ? displayUrl(media, gallery.id, cover) : null;
   const date = galleryDate(gallery.date, useDateZone());

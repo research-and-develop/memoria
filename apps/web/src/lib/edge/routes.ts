@@ -11,6 +11,7 @@
  */
 import type { EdgeGalleryDeps } from './gallery/deps';
 import { handleGalleryRequest } from './gallery/handler';
+import { handleImageRequest, type ImageRoute } from './gallery/image';
 import { galleryErrorPage } from './gallery/pages';
 
 export const HEALTH_PATH = '/healthz';
@@ -49,6 +50,16 @@ export function galleryRoute(pathname: string, method: string): GalleryRoute | n
   return { slug: match[1], kind: match[2] ? 'data' : 'page' };
 }
 
+/** A protected image (plan p06 D6.23): `/g/<slug>/i/<photoId>/<rev>/<thumb|display>.<webp|jpg>`, lower case. */
+const IMAGE_PATH = /^\/g\/([a-z0-9][a-z0-9-]{1,58}[a-z0-9])\/i\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z2-9]{8})\/(thumb|display)\.(webp|jpg)$/;
+
+export function imageRoute(pathname: string, method: string): ImageRoute | null {
+  if (method !== 'GET' && method !== 'HEAD') return null;
+  const m = IMAGE_PATH.exec(pathname);
+  if (!m) return null;
+  return { slug: m[1]!, photoId: m[2]!, rev: m[3]!, variant: m[4] as ImageRoute['variant'], ext: m[5] as ImageRoute['ext'] };
+}
+
 export function isGalleryPath(pathname: string, method: string): boolean {
   return galleryRoute(pathname, method) !== null;
 }
@@ -75,6 +86,8 @@ export async function routeEdge(request: Request, deps: EdgeDeps, next: () => Pr
   if (!inGalleryPrefix(pathname)) return next();
 
   const gallery = await deps.gallery();
+  const image = imageRoute(pathname, request.method);
+  if (image) return handleImageRequest(request, image, gallery);
   const route = galleryRoute(pathname, request.method);
   if (!route) return galleryErrorPage(gallery.assets, 'notFound', { mediaBaseUrl: gallery.config.mediaBaseUrl, head: request.method === 'HEAD' });
   return handleGalleryRequest(request, route, gallery);

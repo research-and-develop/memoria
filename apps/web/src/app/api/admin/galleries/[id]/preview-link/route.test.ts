@@ -10,7 +10,7 @@ import { at, galleryInsert, uuid } from '@/lib/db/queries/galleries/testFixtures
 import { insertSetStatement } from '@/lib/db/queries/photo_sets';
 import { deriveGalleryKeys } from '@/lib/edge/gallery/access';
 import type { EdgeGalleryDeps } from '@/lib/edge/gallery/deps';
-import { NO_CACHE } from '@/lib/edge/gallery/deps';
+import { NO_CACHE, NO_MEDIA } from '@/lib/edge/gallery/deps';
 import { handleGalleryRequest } from '@/lib/edge/gallery/handler';
 import { GALLERY_MARKERS, GALLERY_PAGES } from '@/lib/edge/gallery/markers.mjs';
 import { galleryRoute } from '@/lib/edge/routes';
@@ -64,6 +64,7 @@ async function openThroughHandler(path: string) {
   const route = galleryRoute(new URL(req.url).pathname, req.method)!;
   const deps: EdgeGalleryDeps = {
     db: testDb.db,
+    media: NO_MEDIA,
     assets: async (p) => (p === GALLERY_PAGES.shell ? new Response(SHELL) : new Response('nf', { status: 200 })),
     cache: NO_CACHE,
     config: { mediaBaseUrl: null, keys: await deriveGalleryKeys(SECRET), turnstileSiteKey: '', appName: 'Studio', isDevelopment: false },

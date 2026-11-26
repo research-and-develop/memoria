@@ -784,6 +784,34 @@ Different from the design above:
   register (every PUT private), complete (private found, `media` missing), a mismatch cleared from both
   buckets; `media.purge` from both buckets.
 
+**Commit M2-2 (T6.8, the image route), 2026-11-26, lane B.** As decided (D6.23):
+
+- **`lib/edge/gallery/image.ts`**, reached from `routeEdge` (`imageRoute`: lower-case slug, a UUID, an
+  8-character `rev`, `thumb|display`, `webp|jpg`). The gallery row (id, status, access,
+  `password_version`, delivery) is cached on `globalThis` for 60 s, ≤ 200 slugs, the oldest dropped.
+  On a miss: one batch of the gallery by slug and `publicImageBySlugStatement`; on a hit:
+  `publicImageStatement` (primary key). Both are in `queries/photos/public.ts`.
+- **Access**: `imagePreviewOpens` (a valid `preview` token, any status) or the page's `decideAccess`
+  (now exported, taking only the fields it reads); `delivery` must be `protected`. The stored extension
+  must match the URL's.
+- **The response**: `deps.media.get(key)` (the `BlobStore` port's `get`: `r2BlobStore(env.ORIGINALS)` in
+  `worker.ts`, `blobs('originals')` in development via `devGalleryDeps`), the body streamed.
+  `Content-Type` comes from the extension; also `private, max-age=86400`, the ETag, `nosniff`,
+  `default-src 'none'; sandbox`, `no-referrer`, `noindex`. A matching `If-None-Match` → 304 and HEAD → 200,
+  both without reading the body (cancelled). Refusals → one plain 404 (`no-store`); a missing object
+  → 404 and `gallery_image_missing`; a D1 error → 503.
+- **Development**: `app/g/[slug]/i/[photoId]/[rev]/[file]/route.ts` (404 outside development).
+- **The client**: the view's `gallery.delivery`; `components/gallery/media.ts` builds from a `MediaRoot`
+  (the media domain, or the image route carrying the page's preview token), computed once in
+  `GalleryPage`. `og:image` of a protected link gallery is the route's absolute URL.
+- **AGENTS.md** (proposed, for the owner): the Edge-safe *Protected images* line, the Media rules'
+  `originals` sentence, the last Media rule.
+- Tests: `image.test.ts` (22: the route table, 200 with its headers, 304 and HEAD with the body never
+  read, a public gallery, a draft and a locked password gallery 404, another rev, extension or slug
+  404, a hidden photo at once, the password cookie's version, preview tokens, the 60 s cache with one
+  batch then one read and unpublishing effective after it, a missing object, D1 errors warm and
+  cold); `media.test.ts` (4); the handler's protected `og:image` and view.
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): the access MAC covers the full gallery id; preview links

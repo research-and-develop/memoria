@@ -31,6 +31,7 @@ export function pageView(overrides: Partial<GalleryPageView['gallery']> = {}, re
       grid: 'justified',
       sort: 'filename',
       protect: false,
+      delivery: 'public',
       ...overrides,
     },
     studio: { name: 'Lumen Studio', website: 'https://lumen.example', locale: 'en-GB', timeZone: 'UTC', logo: { light: null, dark: null } },
