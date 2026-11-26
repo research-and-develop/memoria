@@ -461,6 +461,14 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - [ ] **M1 done**
 - [ ] M2: T9.6 favourites ZIP
 
+## Note from Phase 6 M2 (lane A, 2026-11-26)
+
+Phase 6 T6.8 (protected delivery, p06 open question 7) stores a **protected** gallery's thumbnails and
+display copies in the private `originals` bucket, served only by `worker.ts`'s image route. So a web-size
+download presigns from the bucket the gallery's `delivery` names: `media` for public galleries (or
+simply its public URL), `originals` for protected ones. `downloadRights` and the route take `delivery`
+as an input; a test covers both.
+
 ## Open questions
 
 Each with a recommendation; the owner can answer "agreed except …".
