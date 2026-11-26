@@ -1,3 +1,4 @@
+import { concat, startsWith } from './bytes';
 import { refuse } from './refusal';
 
 /**
@@ -254,4 +255,17 @@ export function cleanTiff(input: Uint8Array): Uint8Array {
     out.fill(0, nextAt + 4, oldEnd);
   }
   return out;
+}
+
+/** JPEG's header in front of a TIFF block; some PNG and WebP writers put it in their EXIF chunk too. */
+export const EXIF_ID = 'Exif\0\0';
+
+/**
+ * A PNG `eXIf` or WebP `EXIF` payload cleaned like a JPEG's (plan p05 T5.14): a TIFF block, or one
+ * behind `Exif\0\0` (tolerated and kept). `tiff` = the cleaned block, for `readExif`.
+ */
+export function cleanExifPayload(payload: Uint8Array): { bytes: Uint8Array; tiff: Uint8Array } {
+  const skip = startsWith(payload, EXIF_ID) ? EXIF_ID.length : 0;
+  const tiff = cleanTiff(payload.subarray(skip));
+  return { bytes: skip ? concat([payload.subarray(0, skip), tiff]) : tiff, tiff };
 }

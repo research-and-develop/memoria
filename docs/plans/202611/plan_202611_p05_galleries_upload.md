@@ -2,7 +2,7 @@
 title: "Phase 5: Galleries and upload"
 type: plan
 status: in-progress
-updated: 2026-11-20
+updated: 2026-11-26
 related: [plan_202611_mvp.md, plan_202611_p01_core_adapters.md, plan_202611_p03_relay_email.md, plan_202611_p04_studio_settings.md, plan_202611_p06_client_gallery.md, ../../architecture.md, ../../deployment.md, ../../recipes.md, ../../../AGENTS.md]
 ---
 
@@ -428,7 +428,8 @@ metadata/        tiff.ts (IFD walker: read tags; zero the GPS IFD, MakerNote, IF
                  entries; bounds checks),
                  jpeg.ts (rebuild from the segment allow-list of D5.6: SOI, APP0, APP1 Exif, APP2 ICC, APP13,
                  APP14, DQT, DHT, SOFn, DRI, SOS + data, RSTn, EOI; everything else dropped),
-                 iptc.ts (IRB/IPTC whitelist), pngWebp.ts (M2: "has metadata?" check only; M4: the editors),
+                 iptc.ts (IRB/IPTC whitelist), png.ts + webp.ts (M2: "has metadata?" check only, as
+                 pngWebp.ts; M4: the editors, T5.14),
                  read.ts (orientation, taken, camera…), strip.ts (D5.6: edit or refuse)
 resize.ts        targetSize(w, h, longEdge) (never upscales), stepPlan(w, h, target) (halving steps), drawResized(bitmap, size)
 encode.ts        encode(canvas, quality, convertToBlob = c => c.convertToBlob) → { blob, ext } (WebP, else JPEG; alpha on white)
@@ -850,7 +851,7 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
 - [x] T5.8 Soft delete, restore, purge jobs
 - [ ] Verification 1–3, 6 (4–5 once the buckets, the domain and a deploy exist): V1, V2, V6 pass; V3 passes in Chrome and Firefox, **Safari is the owner's**
 - [x] **M1–M3 done** (2026-11-20, master 6c90704): Phase 5's part of the first usable version
-- [ ] M4: T5.10 presets · T5.11 auto-split · T5.13 filters, drag order, ranges, QR download, autosave, IndexedDB · T5.14 PNG/WebP editors
+- [ ] M4: T5.10 presets · T5.11 auto-split · T5.13 filters, drag order, ranges, QR download, autosave, IndexedDB · T5.14 PNG/WebP editors ✓ (2026-11-26, lane C; a browser check is still to do, see Built)
 - [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
 
 ## Built
@@ -1115,6 +1116,51 @@ the unfinished-uploads banner comes with it. Icons `up`, `down`, `pencil` added 
   and *Restore*. The Delete card (manager → Settings) asks for the title (checked in the browser).
 - **The relay must be deployed before the app** once this ships (a new kind, D3.14).
 
+**T5.14 (M4), 2026-11-26, lane C.** The PNG and WebP editors: `pngWebp.ts` split into
+`metadata/png.ts` (`cleanPng`) and `metadata/webp.ts` (`cleanWebp`); `stripMetadata` picks the editor
+by type. As planned, plus:
+
+- **Allow-lists, as for JPEG.** PNG keeps IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT,
+  cICP, mDCV/cLLI, bKGD, pHYs and APNG's acTL/fcTL/fdAT as they are. `eXIf` is cleaned by the JPEG's
+  `cleanTiff`: GPS, IFD1, MakerNote and the free-text tags go; Artist and Copyright stay. It then gets
+  a new CRC. Everything else is dropped:
+  - `tEXt`, `zTXt`, `iTXt` (XMP, ImageMagick's raw profiles, comments, a text "Copyright" included);
+  - `tIME`;
+  - `caBX` (C2PA content credentials, which can carry a location);
+  - signatures and private chunks;
+  - anything after IEND.
+  An unknown critical chunk refuses the file (`unreadable`).
+- **WebP.**
+  - A simple file keeps only its image chunk.
+  - An extended file keeps VP8X, ICCP, ANIM, ALPH, `VP8 ` and VP8L. ANMF frames are rebuilt with only
+    their ALPH and bitstream. EXIF is cleaned. XMP and unknown chunks are dropped.
+  - VP8X: the EXIF flag is set only when an EXIF chunk is kept, and XMP is cleared. The ICC, alpha and
+    animation flags are left alone.
+  - Every chunk is written again with its pad byte, the RIFF size is recomputed, and anything after
+    the RIFF is dropped.
+- **A damaged file is refused before anything is edited.**
+  - `unreadable`: a bad PNG CRC (every chunk is checked, the dropped ones too), a WebP chunk past the
+    RIFF, no image data, or an ANMF without a bitstream.
+  - `location`: a second `eXIf`/`EXIF`, or an EXIF that `cleanTiff` refuses.
+- **`Exif\0\0` in front of the TIFF** (some writers copy JPEG's header into `eXIf`/`EXIF`) is
+  tolerated and kept.
+- **Nothing to drop → the same bytes back**, so a large file is not copied.
+- **The capture time and camera come from a PNG's or WebP's EXIF** too (`taken_at`, `meta`).
+- **The `metadata` refusal is gone** (`RefusalReason` = `location` | `unreadable`), with its sentence
+  in the upload panel. A PNG/WebP whose EXIF cannot be cleaned gets the location sentence.
+- **Tests** (`pngWebp.test.ts`, 41):
+  - exifr reads GPS, XMP and text in the PNG fixture, and none of them in the output.
+  - The IDAT and VP8/VP8L bytes are identical (hash), and every output CRC is valid.
+  - The output's chunk lists are exact, and so are the VP8X flags.
+  - A RIFF size and padding check, an odd-size EXIF, and an animated WebP with an unknown chunk in a
+    frame.
+  - Every refusal above.
+  - `process.test.ts`: a PNG with EXIF and text is stored cleaned, with its date and camera.
+- **Still to do**:
+  - A browser check that Chrome, Firefox and Safari decode a cleaned PNG and WebP (V3-style; not run,
+    no browser check was asked for).
+  - AGENTS.md's "Where to look" still says "the PNG/WebP check" (lane A's file).
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;
@@ -1165,7 +1211,17 @@ Decided by the owner (2026-11-17), all as proposed:
 10. **Default order** (D5.23): by filename; capture time per gallery.
 11. **Backups of originals**: the risk is accepted for now (the photographer's Lightroom archive is the
     master copy); an `rclone` copy to an external store can be added later.
-12. **PNG/WebP with metadata refused until M4** (D5.6): accepted.
+12. **PNG/WebP with metadata refused until M4** (D5.6): accepted. Superseded by T5.14 (M4): they are
+    edited.
+
+Open (T5.14, 2026-11-26):
+
+13. **Animated PNG and WebP: keep the animation?** The editors keep APNG's acTL/fcTL/fdAT and WebP's
+    ANIM/ANMF, so the stored original stays the file that was dropped, minus its metadata. The display
+    copy is a still of the first frame either way. The other choice keeps only the first frame: a
+    smaller original and a simpler WebP editor. **Recommendation: keep the animation.** These chunks
+    carry no metadata. Dropping frames would be a silent edit beyond "location removed", and a
+    photographer rarely uploads an animated file.
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 

@@ -108,7 +108,7 @@ describe('UploadPanel', () => {
         f('a.jpg', 'done'),
         f('b.jpg', 'failed', { error: 'The upload failed. Check the connection and retry.' }),
         f('IMG_1.HEIC', 'refused', { refusal: { code: 'unsupported', kind: 'heic' } }),
-        f('home.png', 'refused', { refusal: { code: 'metadata' } }),
+        f('home.png', 'refused', { refusal: { code: 'location' } }),
       ]),
       { onRetry, onClear },
     );
@@ -119,7 +119,7 @@ describe('UploadPanel', () => {
     expect(onRetry).toHaveBeenCalled();
     expect(screen.getByText('2 files not supported')).toBeInTheDocument();
     expect(screen.getByText('HEIC photos are not supported. Export them as JPEG.')).toBeInTheDocument();
-    expect(screen.getByText(/carries metadata/)).toBeInTheDocument();
+    expect(screen.getByText(/location data in this file cannot be removed/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onClear).toHaveBeenCalled();
   });

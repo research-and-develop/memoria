@@ -61,7 +61,6 @@ describe('refusalMessage', () => {
     { code: 'too-large' },
     { code: 'too-many-pixels' },
     { code: 'location' },
-    { code: 'metadata' },
     { code: 'unreadable' },
     { code: 'decode' },
   ])('%j has a sentence', (refusal) => {

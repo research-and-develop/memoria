@@ -33,8 +33,6 @@ export function refusalMessage(refusal: FileRefusal): string {
       return 'Larger than 100 megapixels.';
     case 'location':
       return 'The location data in this file cannot be removed. Export it again as JPEG.';
-    case 'metadata':
-      return 'This file carries metadata that cannot be removed yet. Export it as JPEG, or without metadata.';
     case 'unreadable':
       return 'The file is damaged or incomplete.';
     case 'decode':

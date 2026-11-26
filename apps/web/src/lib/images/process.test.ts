@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Surface } from './canvas';
 import type { ConvertToBlob } from './encode';
-import { base, cameraJpeg, containsBytes, pngChunk, pngWith, SECRETS } from './fixtures';
+import { base, buildTiff, cameraExif, cameraJpeg, containsBytes, pngChunk, pngText, pngWith, SECRETS } from './fixtures';
 import { processFile, sha256Hex, type ProcessDeps, type ProcessOptions } from './process';
 import { fakeCanvasFactory } from './testing/fakeCanvas';
 
@@ -68,6 +68,18 @@ describe('processFile', () => {
     expect(canvases.every((c) => c.width === 0)).toBe(true); // every canvas released
   });
 
+  it('a PNG with EXIF and text: stored cleaned, its capture time and camera read (T5.14)', async () => {
+    const input = pngWith([pngChunk('eXIf', buildTiff(cameraExif())), pngText('Comment', SECRETS.comment)]);
+    const { deps: d, decodedBlobs } = deps({ decoded: { width: 8, height: 6 } });
+    const result = await processFile(asFile(input, 'a.png'), OPTIONS, d);
+    if (!result.ok) throw new Error(result.refusal.code);
+    const original = new Uint8Array(await result.photo.original.arrayBuffer());
+    expect(containsBytes(original, SECRETS.comment)).toBe(false);
+    expect(containsBytes(original, SECRETS.description)).toBe(false);
+    expect(new Uint8Array(await decodedBlobs[0]!.arrayBuffer())).toEqual(original);
+    expect(result.photo).toMatchObject({ originalType: 'image/png', width: 8, height: 6, takenAt: '2026-06-14T15:42:07', meta: { camera: 'Canon EOS R5' } });
+  });
+
   it('the thumbnail is drawn from the display copy before the watermark, and the placeholder before both', async () => {
     const { deps: d, log, events } = deps({ decoded: { width: 6000, height: 4000 } });
     await processFile(asFile(base.jpeg(), 'a.jpg'), OPTIONS, d);
@@ -108,7 +120,7 @@ describe('processFile', () => {
 
   it.each([
     ['a HEIC', new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63, 0, 0, 0, 0, 0x6d, 0x69, 0x66, 0x31, 0x68, 0x65, 0x69, 0x63]), 'IMG.HEIC', { code: 'unsupported', kind: 'heic' }],
-    ['a PNG with text metadata', pngWith([pngChunk('tEXt', new TextEncoder().encode('Comment\0Sofia'))]), 'a.png', { code: 'metadata' }],
+    ['a PNG with two eXIf chunks', pngWith([pngChunk('eXIf', buildTiff(cameraExif())), pngChunk('eXIf', buildTiff(cameraExif()))]), 'a.png', { code: 'location' }],
     ['a truncated JPEG', base.jpeg().subarray(0, 300), 'a.jpg', { code: 'unreadable' }],
   ])('%s is refused before decoding', async (_, bytes, name, refusal) => {
     const { deps: d, decodedBlobs } = deps();

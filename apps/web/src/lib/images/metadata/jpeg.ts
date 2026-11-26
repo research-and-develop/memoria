@@ -1,7 +1,7 @@
 import { concat, startsWith } from './bytes';
 import { PHOTOSHOP_ID, rebuildApp13 } from './iptc';
 import { refuse } from './refusal';
-import { cleanTiff } from './tiff';
+import { cleanTiff, EXIF_ID } from './tiff';
 
 /**
  * A JPEG rebuilt from a segment allow-list (plan p05 D5.6), its pixels untouched:
@@ -31,7 +31,7 @@ export const MARKERS = {
   COM: 0xfe,
 } as const;
 
-export const EXIF_ID = 'Exif\0\0';
+export { EXIF_ID };
 export const ICC_ID = 'ICC_PROFILE\0';
 const JFIF_ID = 'JFIF\0';
 const ADOBE_ID = 'Adobe';

@@ -1,7 +1,8 @@
 import { MAX_UPLOAD_BYTES, type MediaType } from '@repo/platform/media';
 
 import { jpegSize } from './metadata/jpeg';
-import { pngSize, webpSize } from './metadata/pngWebp';
+import { pngSize } from './metadata/png';
+import { webpSize } from './metadata/webp';
 import type { FileRefusal } from './refusals';
 import { sniffImageType } from './sniff';
 
