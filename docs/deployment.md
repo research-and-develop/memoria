@@ -1,7 +1,7 @@
 ---
 title: Deployment
 type: reference
-updated: 2026-11-16
+updated: 2026-11-26
 related: [architecture.md, ../.github/workflows/ci.yml, ../.github/workflows/backup.yml]
 ---
 
@@ -43,12 +43,140 @@ uses an **account API token** in a gitignored file, read only by `scripts/cloudf
    Tail*, so either can be revoked alone). Every workflow that touches Cloudflare runs only by hand
    (*CI variables* below).
 
-Custom domains and DNS (later phases) need zone permissions; they are added to the token then, or done
-in the dashboard.
+Custom domains and DNS need zone permissions; this guide does them in the dashboard, so the token
+never needs them.
+
+## First deploy (the first usable version)
+
+One ordered checklist from *a domain and a Brevo account* to *a client opens a gallery*. The sections
+after it (One-time setup, Media, Secrets, Email, Two-factor sign-in) are the reference for each step.
+Some of it exists since the smoke deploy (2026-11-16: the D1 `memoria` in `eeur`, the bucket
+`memoria-media`, both Workers); each step says how to see whether it is done. `<app>` is the app's
+hostname, `<media>` the media hostname, `<domain>` the studio's domain.
+
+### Decide first
+
+| Decision | Recommendation | Why |
+| --- | --- | --- |
+| **The domain's DNS** | Move the domain's nameservers to Cloudflare (free plan), in this account. | A Worker custom domain and an R2 custom domain both need the zone in the same Cloudflare account; a partial (CNAME) setup is not on the free plan. Existing records (the website, mail) are imported and kept. |
+| **The app's hostname** (`<app>`) | `gallery.<domain>` when the domain already has a website; the apex when it has none. | Every link a client gets (`/g/<slug>`), the admin, the emails and the cookies live on this one origin. A subdomain leaves the existing site alone. Changing it later breaks every link already sent. |
+| **The media hostname** (`<media>`) | `media.<domain>`, on the bucket `memoria-media` only. | Gallery images, thumbnails and watermarks load from it; without it a gallery shows only placeholder colours. Never the `r2.dev` URL (rate-limited, not for production), never a domain on `memoria-originals`. |
+| **The sending address and domain** | A From address on `<domain>` (e.g. `studio@<domain>`), with the whole domain authenticated in Brevo: its DKIM records, its ownership code, and a DMARC record `v=DMARC1; p=none` to start. | DMARC passes through DKIM aligned with the From domain. If the domain already has an SPF record (Google Workspace, Microsoft 365), **merge** any include Brevo asks for into that one record: two SPF records fail both. |
+| **`workers.dev`** | Keep it on until `<app>` answers, then turn it off (`"workers_dev": false`, a deploy). | One origin: the Turnstile hostname list, the CORS rules and the sign-in cookie then name only `<app>`. Galleries are only cached on the custom domain anyway. |
+
+### The checklist
+
+Each step ends with **Check**: how to tell it worked.
+
+1. **Credentials and the code.** *Cloudflare credentials* above (`.cloudflare.env`); on `master`:
+   `npm ci && npm run verify`. **Check**: `npm run wrangler -- d1 list` lists `memoria` with the
+   `database_id` in `apps/web/wrangler.jsonc`, and asks for no login; verify is green.
+2. **The zone.** Dashboard → Add a domain → `<domain>` (free plan), review the imported DNS records,
+   change the nameservers at the registrar. **Check**: the zone shows **Active** (minutes to a day).
+3. **The buckets.** `npm run wrangler -- r2 bucket list`; create what is missing in the D1's location:
+   `npm run wrangler -- r2 bucket create memoria-originals --location eeur`. **Check**: both
+   `memoria-media` and `memoria-originals` are listed; `memoria-originals` has no public access
+   (R2 → bucket → Settings: no custom domain, `r2.dev` disabled).
+4. **Turnstile.** Dashboard → Turnstile → Add widget: name `memoria`, hostnames `<app>` (and
+   `memoria.<account-subdomain>.workers.dev` while it is on), mode *Managed*. The **site key** goes in
+   `wrangler.jsonc` `vars` (step 9); the secret: `npm run wrangler -- secret put TURNSTILE_SECRET_KEY`.
+   The sign-in form and the gallery password page both use it; a token from a hostname not in the list
+   is refused (`wrong_hostname`). **Check**: `npm run wrangler -- secret list` shows it.
+5. **The app's secrets.** Keep a copy of each key in a password manager.
+   ```sh
+   openssl rand -base64 32                                          # → HASH_SALT
+   npm run wrangler -- secret put HASH_SALT
+   npm run admin:mfa -- key                                         # → TOTP_ENCRYPTION_KEY
+   npm run wrangler -- secret put TOTP_ENCRYPTION_KEY
+   npm run admin:mfa -- key --settings                              # → SETTINGS_ENCRYPTION_KEY: both Workers, the SAME value
+   npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY
+   npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY -c ../relay/wrangler.jsonc
+   ```
+   `SETTINGS_ENCRYPTION_KEY` seals the mail key and every gallery password and keys the gallery cookies
+   and preview links: without it password galleries and *View as client* answer 503 (*Secrets*).
+   **Check**: `npm run wrangler -- secret list` shows `TURNSTILE_SECRET_KEY`, `HASH_SALT`,
+   `TOTP_ENCRYPTION_KEY`, `SETTINGS_ENCRYPTION_KEY` (and no `ADMIN_PASSWORD_HASH`); with
+   `-c ../relay/wrangler.jsonc` it shows `SETTINGS_ENCRYPTION_KEY`.
+6. **The S3 token.** *Media (R2)* step 3: the R2 API token scoped to both buckets, then
+   `secret put MEDIA_S3_ACCESS_KEY_ID` and `MEDIA_S3_SECRET_ACCESS_KEY`. **Check**: both in
+   `secret list`.
+7. **The media domain.** R2 → `memoria-media` → Settings → Custom Domains → `<media>`. **Check**: it
+   shows *Active*, and `curl -sI https://<media>/x` answers `404` from R2 (not a DNS or TLS error).
+8. **CORS.** In `apps/web/r2-cors.json` and `r2-cors-originals.json`, replace
+   `https://REPLACE-WITH-THE-PRODUCTION-ORIGIN` with `https://<app>` (add the `workers.dev` origin while
+   it is on), then the two `r2 bucket cors set` commands of *Media (R2)* step 2. **Check**:
+   `npm run wrangler -- r2 bucket cors list memoria-media` (and `memoria-originals`) shows `https://<app>`.
+9. **The vars, committed.** In `apps/web/wrangler.jsonc` `vars`: `TURNSTILE_SITE_KEY` (step 4),
+   `MEDIA_PUBLIC_BASE_URL` = `https://<media>` (no trailing slash), `MEDIA_S3_ENDPOINT` =
+   `https://<account id>.r2.cloudflarestorage.com`. Leave `SITE_URL` and `ADMIN_EMAIL` empty (the website
+   address is set in Settings, step 14). Then `npm run cf-typegen` and `npm run verify`, and commit (with
+   the CORS files). The media vars are baked into the pages' CSP **at build**: a later change needs a new
+   deploy. **Check**: guard `wrangler-config` is green.
+10. **Migrations.** `npm run wrangler -- d1 migrations list DB --remote` shows what is pending (up to
+    `0006_galleries.sql`). If production already holds data you care about, rehearse first (*Migrations
+    run before the code*). Then `npm run db:migrate:remote`. **Check**: the list says nothing is pending.
+11. **Deploy: the relay, then the app.** `npm run deploy:relay`, then `npm run deploy`. The relay must
+    know the job kinds (`media.purge`, `gallery.purge`, the `gallery.ready` email) before the app
+    queues one. **Check**: Workers & Pages → `memoria-relay` → Settings: no URL, the cron `* * * * *`
+    under Triggers (a new cron can take ~7 minutes to fire); `curl -s
+    https://memoria.<account-subdomain>.workers.dev/healthz` answers 200.
+12. **The app's domain.** Worker `memoria` → Settings → Domains & Routes → Add → Custom domain → `<app>`.
+    A `www` redirect, if wanted, is a Redirect Rule (*One-time setup*). **Check**: `curl -sI
+    https://<app>/healthz` answers 200 with a valid certificate; after the next deploy the domain is still
+    listed.
+13. **The photographer's account.** `npm run admin:mfa -- password --email <their email> --remote`, then
+    `npm run admin:mfa -- setup --remote` (valid 1 hour); give them both (*One-time setup*). **Check**:
+    they sign in at `https://<app>/admin` (password, setup code, an authenticator code), keep the 10
+    recovery codes, and choose their own password in Settings → Security; `npm run admin:mfa -- list
+    --remote` shows one app and 10 recovery codes.
+14. **Settings → Studio.** The studio name, and the website address `https://<app>`; *Check it opens*.
+    Email links are built only from this address: until it is set, the gallery email waits
+    (`SITE_URL_MISSING`, retried). **Check**: the link opens the home page.
+15. **Settings → Emails: Brevo.** In Brevo: authenticate `<domain>` (Senders, Domains → Domains, the DNS
+    records it lists, added in the Cloudflare zone), create an API key, **turn Authorised IPs off**. In
+    the app: Brevo, the key, the From address on `<domain>`, then *Send test email*. **Check**: it
+    arrives, and the message's headers show `dkim=pass header.d=<domain>` and `dmarc=pass`; Settings →
+    Emails shows it *Sent*.
+16. **A first gallery.** Galleries → New gallery → upload a few photos → publish → *View as client* →
+    Share → email the link to yourself. **Check**: the email arrives with a link to `https://<app>/g/…`;
+    opened in a private window, the gallery shows its photos (images from `<media>`), the lightbox opens;
+    a password gallery asks for its password first.
+
+### Live checks
+
+Run them after step 16 and record the results in each phase's plan (the numbers feed the CPU decision
+in the index's *To verify*).
+
+- **Phase 3, Verification 4 (and 2b for Brevo).** The test email above (step 15), DKIM and DMARC
+  passing; a wrong API key gives *Failed* with the configuration reason (put the right one back);
+  `npm run wrangler -- tail memoria-relay --format json` while idle, while a cron run sends and on a
+  nudge that sends: each `cpuTime` ≤ 10 ms. The SMTP checks of V4 (587/465, a mismatched certificate)
+  apply only if an SMTP server is used.
+- **Phase 4, Verification 4.** `curl -sI https://<app>/admin/login`: the `Content-Security-Policy`
+  names `https://<media>` and the S3 endpoint. Settings → Watermarks: upload a PNG watermark (a presigned
+  PUT); it shows from `https://<media>/…`.
+- **Phase 5, Verification 4.** Upload 20 photos (one original above 32 MB) to a gallery: the display
+  copies load from `<media>`; the original's key on `<media>` answers 404; Phase 1 Verification 5 (a
+  PUT with another Content-Type is refused) in the browser's network panel.
+- **Phase 5, Verification 5.** `npm run wrangler -- tail memoria --format json` while uploading 10
+  photos: the `cpuTime` of the uploads and complete requests; the relay tail for a `media.purge` run;
+  the D1 dashboard's rows written for a large upload. `measure:cpu` sends GETs only, so it covers the
+  photos list, not the uploads.
+- **Phase 6, Verification 4 and S6.3.** `npm run measure:cpu -- https://<app>/g/<slug> 50 --group-by
+  x-gallery-cache` and the same on `https://<app>/g/<slug>/data?set=<set id>`, on a link gallery of about
+  300 photos in 3 sets; on a password gallery the same URL measures the password page (the script sends
+  no cookie). A cold request: the tail's `cpuTime` of the first `/g/` request right after a deploy.
+  Gate: median ≤ 3 ms, p95 ≤ 6 ms warm. A link gallery's link in WhatsApp and Facebook shows the cover;
+  a password gallery's shows none; `curl -sI https://<app>/g/<slug>` has `X-Robots-Tag: noindex,
+  nofollow`.
+- **Phase 6, Verification 5.** Open the same set twice: the second `/data` answers `X-Gallery-Cache:
+  hit` (`curl -sI`), and the D1 dashboard shows about two rows read for it.
+- **S6.4, ongoing.** `npm run wrangler -- tail memoria --format json`, filtered on `outcome`: no
+  `exceededCpu`; any → bring it to the owner (plan p06, decision D).
 
 ## One-time setup
 
-After *Cloudflare credentials*:
+The *First deploy* checklist above runs these in order. After *Cloudflare credentials*:
 
 ```sh
 npm run wrangler -- d1 create memoria --location <hint>   # e.g. weur/eeur/enam: near your visitors; FIXED at creation
@@ -58,7 +186,10 @@ npm run wrangler -- secret put TURNSTILE_SECRET_KEY       # Dashboard → Turnst
 npm run wrangler -- secret put HASH_SALT                  # openssl rand -base64 32
 npm run admin:mfa -- key                                  # → the TOTP_ENCRYPTION_KEY secret
 npm run wrangler -- secret put TOTP_ENCRYPTION_KEY
-npm run db:migrate:remote && npm run deploy
+npm run admin:mfa -- key --settings                       # → SETTINGS_ENCRYPTION_KEY, the same on both Workers
+npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY
+npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY -c ../relay/wrangler.jsonc
+npm run db:migrate:remote && npm run deploy:relay && npm run deploy   # the relay first (job kinds)
 npm run admin:mfa -- password --email <the photographer's email> --remote   # → the account, a generated password (printed once)
 npm run admin:mfa -- setup --remote                # → a setup code for the first sign-in (valid 1 hour)
 ```
@@ -137,10 +268,11 @@ branding) and gets the public media domain; `memoria-originals` holds the upload
 
 GitHub Actions (`.github/workflows/ci.yml`) is the only CI.
 
-1. Push to `master` or a pull request → `check`: `npm ci`, `ts-check`, `test`, `build:worker`
-   (plus an informational `npm audit`).
+1. Push to `master` or a pull request → `check`: `npm ci`, `ts-check`, `test`, `build:worker`,
+   `build:relay` (plus an informational `npm audit`).
 2. Deploy is **manual**: Actions → CI → Run workflow on `master` with `deploy` ticked → `check`, then
-   `npm run db:migrate:remote`, then `npm run deploy`. Manual by design — a push never goes live by
+   `npm run db:migrate:remote`, `npm run deploy:relay`, then `npm run deploy` (the relay first: it must
+   know a job kind before the app queues one, plan p03 D3.14). From a terminal, the same order. Manual by design — a push never goes live by
    itself, and nothing in CI touches Cloudflare unless you run it (the `check` job uses no
    credentials). It works only after the first deploy from a terminal (One-time setup) has created the D1
    and its `database_id` is in `wrangler.jsonc`.
@@ -344,7 +476,9 @@ npm run measure:cpu -- https://memoria.<account-subdomain>.workers.dev/ 20
 ```
 
 It tails the Worker, sends the requests and prints median/p95/max CPU and wall time per group
-(`--group-by <header>`, default `cf-cache-status`). `--version <id>` reaches a version deployed at 0%
+(`--group-by <header>`, default `cf-cache-status`; for galleries `x-gallery-cache`). It sends plain
+GETs without cookies: a password gallery measures as its password page, and a POST route is read from
+`npm run wrangler -- tail memoria --format json` while it is used. `--version <id>` reaches a version deployed at 0%
 (`npm run wrangler -- versions upload`, then `npm run wrangler -- versions deploy <live>@100% <new>@0%`).
 
 ## Logs

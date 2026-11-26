@@ -5,7 +5,7 @@ The project wiki. Conventions: [wiki-conventions.md](wiki-conventions.md).
 ## Reference docs
 
 - [architecture.md](architecture.md) — one Worker, packages, configuration, request lifecycle, admin auth
-- [deployment.md](deployment.md) — one-time setup, CI/CD, secrets, rollback, backups, logs, CPU
+- [deployment.md](deployment.md) — the first deploy (one checklist), one-time setup, CI/CD, secrets, rollback, backups, logs, CPU
 - [recipes.md](recipes.md) — how to add a table, a route, a secret, a binding (R2, email, KV, cron), caching
 
 ## Design
