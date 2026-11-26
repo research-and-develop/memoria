@@ -1662,40 +1662,6 @@ Answered (T5.14, 2026-11-26; numbered 15 because lane B's T5.10/T5.11 questions 
     photographer rarely uploads an animated file.
     **Answer (lane A, 2026-11-26): agreed, keep the animation.**
 
-Open for M5 (lane C, 2026-11-26, against master `309c087`; numbered from 17, since lane B uses 16;
-each with a recommendation):
-
-17. **What happens to the proof's original when an edit replaces it?** a. **The edit becomes the
-    original; the proof's original is deleted an hour after the swap (D5.27, D5.29).** b. Keep the
-    proof as a hidden previous version, restorable. **Recommendation: a.** Downloads (Phase 9) must give
-    the client the edit. The proof is the photographer's in Lightroom. Versions would double the
-    originals storage for a feature nobody asked for. A wrong replace is undone by replacing again.
-18. **What a replaced photo keeps** (D5.29): the id, the filename, the capture time, the place in its
-    set, hidden, the cover, and Phase 7's favourites, notes and retouch requests. From the edit: the
-    pixels, sizes, type, camera details and hash. **Recommendation: as listed.** The client's list,
-    Phase 8's filename export and the order stay as the client chose them. An edit's new capture time
-    (rare: Lightroom keeps it) would move a photo the client already picked.
-19. **A Processing card that changes an existing gallery's profile?** The card would offer the display
-    size and quality, the thumbnail size, and the watermark (the studio's current one, or none). It
-    saves with `switchProcessingStatement` and then offers Reprocess. Without it, M5's reprocess only
-    serves Phase 8's switch. **Recommendation: yes, in commit M5-3.** It is the only way to fix a wrong
-    watermark or size without re-creating the gallery (open question 5's "until reprocess"). It costs
-    one small route and a card on the same switch.
-20. **Matching edits to proofs** (T5.12): `editKey` = lower case, no extension, and no trailing
-    `-edit`, `-edited`, `_edit`, `_edited`, ` edit` or ` edited`. **Lightroom's virtual copies (`-2`,
-    `-3`) are not matched automatically**; they go to *pick one* or *no match*.
-    **Recommendation: as listed.** A `-2` can be a different shot in some cameras' numbering, and a wrong
-    automatic match silently replaces the wrong photo. The manual pick covers the rest.
-21. **When the replaced or reprocessed objects are deleted**: **an hour after the swap, by the purge
-    (D5.27)**, rather than in the complete request (D5.26's first wording). **Recommendation: an
-    hour.** A client page opened before the swap still shows the old URLs until it reloads. An
-    immediate delete would break its images, and the CDN may still hold them. An hour of extra storage
-    costs nothing.
-22. **Does the client see that a photo was edited?** **Recommendation: no, manager only** (the
-    *Edited* badge from `replaced_at`). The client sees the better photo. Phase 8's delivery email can
-    say the edits are in. A badge in the client gallery would also invite questions about the photos
-    without one.
-
 Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a recommendation):
 
 13. **Answered (lane A, 2026-11-26): a–d as recommended.** **T5.10, presets in New gallery**:
@@ -1794,6 +1760,40 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
     - **The edge cache**: a route or handler test pins the `content_version` bump for a drop, for the
       switch to Custom and for the switch back.
     - The JSON parameter holds ≤ 90 entries, and every id is checked with `isUuid` before it goes in.
+
+Open for M5 (lane C, 2026-11-26, against master `309c087`; numbered from 17, since lane B uses 16;
+each with a recommendation):
+
+17. **What happens to the proof's original when an edit replaces it?** a. **The edit becomes the
+    original; the proof's original is deleted an hour after the swap (D5.27, D5.29).** b. Keep the
+    proof as a hidden previous version, restorable. **Recommendation: a.** Downloads (Phase 9) must give
+    the client the edit. The proof is the photographer's in Lightroom. Versions would double the
+    originals storage for a feature nobody asked for. A wrong replace is undone by replacing again.
+18. **What a replaced photo keeps** (D5.29): the id, the filename, the capture time, the place in its
+    set, hidden, the cover, and Phase 7's favourites, notes and retouch requests. From the edit: the
+    pixels, sizes, type, camera details and hash. **Recommendation: as listed.** The client's list,
+    Phase 8's filename export and the order stay as the client chose them. An edit's new capture time
+    (rare: Lightroom keeps it) would move a photo the client already picked.
+19. **A Processing card that changes an existing gallery's profile?** The card would offer the display
+    size and quality, the thumbnail size, and the watermark (the studio's current one, or none). It
+    saves with `switchProcessingStatement` and then offers Reprocess. Without it, M5's reprocess only
+    serves Phase 8's switch. **Recommendation: yes, in commit M5-3.** It is the only way to fix a wrong
+    watermark or size without re-creating the gallery (open question 5's "until reprocess"). It costs
+    one small route and a card on the same switch.
+20. **Matching edits to proofs** (T5.12): `editKey` = lower case, no extension, and no trailing
+    `-edit`, `-edited`, `_edit`, `_edited`, ` edit` or ` edited`. **Lightroom's virtual copies (`-2`,
+    `-3`) are not matched automatically**; they go to *pick one* or *no match*.
+    **Recommendation: as listed.** A `-2` can be a different shot in some cameras' numbering, and a wrong
+    automatic match silently replaces the wrong photo. The manual pick covers the rest.
+21. **When the replaced or reprocessed objects are deleted**: **an hour after the swap, by the purge
+    (D5.27)**, rather than in the complete request (D5.26's first wording). **Recommendation: an
+    hour.** A client page opened before the swap still shows the old URLs until it reloads. An
+    immediate delete would break its images, and the CDN may still hold them. An hour of extra storage
+    costs nothing.
+22. **Does the client see that a photo was edited?** **Recommendation: no, manager only** (the
+    *Edited* badge from `replaced_at`). The client sees the better photo. Phase 8's delivery email can
+    say the edits are in. A badge in the client gallery would also invite questions about the photos
+    without one.
 
 For the index (`plan_202611_mvp.md`, owned by the build session):
 
