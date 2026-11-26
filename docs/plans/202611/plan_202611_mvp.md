@@ -27,7 +27,7 @@ the detail for one phase lives only in that phase's plan.
 | 2 | [Admin shell and TOTP](plan_202611_p02_admin_totp.md) | studio layout, TOTP setup and login, sessions list | 1 | done |
 | 2b | [Settings in the database](plan_202611_p02b_settings_db.md) | the admin account in D1 (Settings → Security), studio name and website address (Settings → Studio), env only as defaults | 2 | done |
 | 3 | [Relay Worker and email](plan_202611_p03_relay_email.md) | `memoria-relay`, jobs, mail adapters (SMTP, Brevo, SES, Microsoft 365), Settings → Emails, security notices | 1, 2b | in-progress |
-| 4 | [Studio settings](plan_202611_p04_studio_settings.md) | M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks, the media CSP · M2 (after the first usable version): Branding and Galleries screens, logo, presets, client email text, time zone | 2, 2b, 3 | in-progress (M1 done) |
+| 4 | [Studio settings](plan_202611_p04_studio_settings.md) | M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks, the media CSP · M2 (after the first usable version): Branding and Galleries screens, logo, presets, client email text, time zone | 2, 2b, 3 | done (M1 2026-11-17, M2 2026-11-26) |
 | 5 | [Galleries and upload](plan_202611_p05_galleries_upload.md) | new gallery, browser image pipeline, gallery manager, sharing · M1–M3 for the first usable version; M4 after it; **M5 before Phase 8** (replace with edited, reprocess, processing switch) | 1, 3, 4 | in-progress (M1–M3 done 2026-11-20) |
 | 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | in-progress (M1 done 2026-11-26) |
 | 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | placeholder |
@@ -148,7 +148,7 @@ D1 memoria                  shared by both Workers
 | 2 | `admin_authenticators`, `admin_recovery_codes`, `admin_setup_codes`, `admin_mfa_challenges`; `admin_sessions` rebuilt |
 | 2b | `admin_account` (the `studio` row in `site_settings`) |
 | 3 | `jobs` |
-| 4 | none in M1 (rows in `site_settings`: `watermark` written; `branding`, `gallery_defaults` read, written in M2); `presets` in M2 |
+| 4 | M1: none (rows in `site_settings`: `watermark`; `branding`, `gallery_defaults` read); M2: `0007_presets` (the studio's own presets; the built-ins live in code), rows `email_texts`, `branding.logo`, the `studio` row's `locale` and `timeZone` |
 | 5 | `galleries`, `photo_sets`, `photos`; `ix_jobs_ref` |
 | 6 | none (the signed `mv` cookie) |
 | 7 | `visitors`, `favorite_lists`, `favorites`, `photo_comments`, `retouch_requests` |

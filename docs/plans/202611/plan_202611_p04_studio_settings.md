@@ -1,8 +1,8 @@
 ---
 title: "Phase 4: Studio settings"
 type: plan
-status: in-progress
-updated: 2026-11-17
+status: done
+updated: 2026-11-26
 related: [plan_202611_mvp.md, plan_202611_p02b_settings_db.md, plan_202611_p03_relay_email.md, plan_202611_p05_galleries_upload.md, plan_202611_p06_client_gallery.md, ../../design/HANDOFF.md, ../../recipes.md, ../../../AGENTS.md]
 ---
 
@@ -452,8 +452,8 @@ readers, `watermarkImageUrl`); **Phase 5 commit 4 (the pipeline) needs commit 4*
 - [x] T4.2 Font registry, display font family and tokens, `Display`
 - [x] T4.3 `RadioCards`, `SwatchPicker`, branding and gallery-defaults readers
 - [x] T4.5 Settings → Watermarks, `applyWatermark`, upload helper, media CSP
-- [ ] Verification 1–3 (4 once the bucket and the public domain exist) — 1 done; 2 and 3 done except the owner's look and /admin/design at 360 px (see Review log → Built)
-- [ ] M2 (after the first usable version):
+- [ ] Verification 1–3 (4 once the bucket and the public domain exist) — 1 done; 2 and 3 done except the owner's look and /admin/design at 360 px (see Review log → Built). M2: the full suite green; Branding, Galleries and Studio seen at 360 and 1440 px under `next dev` (a logo uploaded through the dev routes, Bulgarian dates); **the owner's look at the M2 screens and Verification 4 (a logo and a watermark from the real bucket, the email logo) are the owner's**
+- [x] **M2 done** (2026-11-26, lane B; the owner's look at the three screens and Verification 4 remain, below):
   - [x] T4.4 Branding and Galleries screens, their write routes and nav entries
   - [x] T4.11 Time zone and locale (D4.16)
   - [x] T4.8 Logo (D4.17)

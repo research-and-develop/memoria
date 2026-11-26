@@ -295,7 +295,10 @@ public values down through `AppProvider`.
 - **Studio-level**, the photographer's, in D1 and edited in Settings: the sign-in email and password
   (`admin_account`, Settings → Security), the studio name and website address (the `studio` row of
   `site_settings`, Settings → Studio); email delivery (the `mail` row, Phase 3); the gallery look and
-  the watermark (Phase 4: the `branding`, `gallery_defaults` and `watermark` rows; the time zone in M2).
+  the watermark (Phase 4: the `branding` row with the logo, `gallery_defaults` and `watermark`); the dates'
+  locale and time zone (the `studio` row; `@repo/core/dates` formats every date in them); the words of
+  client emails (`email_texts`); the studio's own gallery presets (the `presets` table; the built-ins
+  live in code, `lib/settings/presets.ts`).
 
 **Effective value = D1, else env, else the default.** The env values that are only defaults live in
 `Config.bootstrap` (`appName`, `siteUrl`, `adminEmail`, `adminPasswordHash`) and are read only by
