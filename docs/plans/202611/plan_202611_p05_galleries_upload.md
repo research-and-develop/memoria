@@ -729,8 +729,9 @@ never a filename, a password or an address.
    preview` uploads 20 photos (one original above 32 MB) through presigned PUTs; the public URL of a
    display copy loads; the original's key on the public domain answers 404; a PUT with another
    Content-Type is refused (Phase 1 Verification 5 included); `npm run media:probe` passes.
-5. **Budgets** (production, the owner deploys): `npm run measure:cpu` on the uploads (10 photos) and
-   complete (8 photos) routes and on the photos list; the relay tail's `cpuTime` for a `media.purge` run of
+5. **Budgets** (production, the owner deploys): the tail's `cpuTime` (`npm run wrangler -- tail memoria
+   --format json`) for the uploads (10 photos) and complete (8 photos) requests during a real upload
+   (`measure:cpu` sends GETs only), and `npm run measure:cpu` on the photos list; the relay tail's `cpuTime` for a `media.purge` run of
    90 photos; the D1 dashboard's rows written for an 800-photo upload; record the numbers here and in the
    batch-size constants.
 6. Manager and New gallery at 360 px and 1440 px; keyboard only through selection, the bulk bar and sets.

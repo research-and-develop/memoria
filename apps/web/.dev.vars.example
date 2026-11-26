@@ -63,11 +63,15 @@ MEDIA_S3_SECRET_ACCESS_KEY=
 
 # --- Email (docs/deployment.md → Email) ---------------------------------------
 # Encrypts the passwords and API keys saved in Settings → Emails (plan p03,
-# D3.17). 32 random bytes, base64; the SAME value on the app and the relay.
+# D3.17) and every gallery password (p05 D5.11), and keys the gallery access
+# cookies and preview links (p06 D6.9): without it, password galleries and
+# *View as client* answer 503. 32 random bytes, base64; the SAME value on the
+# app and the relay.
 # Production: `npm run admin:mfa -- key --settings`, then
 # `npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY` and
 # `npm run wrangler -- secret put SETTINGS_ENCRYPTION_KEY -c ../relay/wrangler.jsonc`.
-# Losing or changing it = enter the mail password or key again in Settings → Emails.
+# Losing or changing it = enter the mail password or key again in Settings → Emails,
+# set each gallery password again, and every gallery cookie and preview link ends.
 SETTINGS_ENCRYPTION_KEY=oQU6W3e9TDCd3GZuYKzWkIXbD05gvdtcG98WJTJOCE0=
 
 # DEVELOPMENT ONLY: email through Mailpit (SMTP 1025, web UI http://localhost:8025)

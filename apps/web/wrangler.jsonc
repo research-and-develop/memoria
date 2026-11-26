@@ -71,8 +71,9 @@
     // TURNSTILE_SECRET_KEY (`wrangler secret put`). Local dev overrides both with
     // Cloudflare's always-passing test keys (.dev.vars).
     "TURNSTILE_SITE_KEY": "",
-    // The admin login email. Empty = the admin login is closed. The password
-    // hash is the secret ADMIN_PASSWORD_HASH (`npm run admin:hash-password`).
+    // The sign-in email's DEFAULT (plan p02b): used only while the account has no
+    // row in D1 (development). Production keeps the account in D1
+    // (`npm run admin:mfa -- password --remote`); leave it empty.
     "ADMIN_EMAIL": "",
     // Media (docs/deployment.md → Media). The public media domain (an R2 custom
     // domain), no trailing slash; empty = none yet.
