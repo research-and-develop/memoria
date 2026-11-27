@@ -1,15 +1,16 @@
 ---
 title: "Phase 7: Proofing"
 type: plan
-status: draft
-updated: 2026-11-26
+status: ready
+updated: 2026-11-27
 related: [plan_202611_mvp.md, plan_202611_p03_relay_email.md, plan_202611_p05_galleries_upload.md, plan_202611_p06_client_gallery.md, plan_202611_p08_review_delivery.md, plan_202611_p09_downloads.md, plan_202611_p11_dashboard_analytics.md, ../../architecture.md, ../../recipes.md, ../../../AGENTS.md]
 ---
 
 # Phase 7: Proofing
 
-> **Draft for review.** Every open decision has a recommendation (*Open questions*), so the owner can
-> answer "agreed except …". The cost analysis (*The cost question*) decides where each write runs.
+> **Approved by the owner on 2026-11-27.** Every open question as recommended, except question 1:
+> who is asked what is a gallery setting (D7.23). The cost analysis (*The cost question*) decides
+> where each write runs.
 
 ## Goal
 
@@ -205,7 +206,7 @@ watched in the tail (S7.3).
 | --- | --- | --- |
 | D7.1 | **Two hosts by frequency.** `worker.ts` answers the hot path: the visitor's state injected into the page, and `POST /g/<slug>/proof` (hearts, approve/reject, list membership and retouch chips as one batched op list). Next answers the rare writes under `/api/g/[slug]/…`: who you are (Turnstile), submit, reopen, notes, lists (create, rename, delete, share) and the continue link. Everything under `/g/` stays `worker.ts`'s; everything under `/api/` stays Next's. | The cost question; rare writes need Turnstile, `nudgeRelay` and `emailJobStatement`, which are not edge-safe; the routing rule stays one line. |
 | D7.2 | **Proofing is a gallery setting**, in `settings.proofing` (D5.10, no migration): `{ enabled: boolean \| null, mode: 'favourites' \| 'approval', included: number \| null, notes: boolean, retouch: boolean, filenames: boolean }`. `enabled: null` (the default, and every gallery created before Phase 7) means *by purpose*: on for selection galleries, off for sharing ones. `included` is 1–5000 or null (no number). Defaults: `notes` and `retouch` true, `filenames` false. Parsed field by field by the import-free `parseGallerySettings`; an invalid field reads as its default. Choosing *Approve or reject* in New gallery prefills `filenames: true` (the Commercial preset). | Later phases already add fields here; existing galleries get proofing without a backfill; Phase 8's delivery turns proofing off by switching the purpose unless the photographer set it explicitly. |
-| D7.3 | **Who you are: a name at the first heart, once per gallery and browser.** `POST /api/g/[slug]/visitor` `{ name, email?, turnstileToken }`. The order is the public-write order (D6.10): same-origin → per-IP counter (20 an hour) → parse (name trimmed, control/format/bidi characters stripped, 1–60 characters; email through `parseEmailAddress`, optional) → Turnstile (action `gallery-proof`) → the gallery (published, proofing on, else 404; a password gallery needs a valid `mg_` cookie, else 401 `GALLERY_LOCKED`) → a per-gallery daily cap (500 identities a day → 429) → one batch: the `visitors` row (with the `mv` id when that cookie is valid), its `favourites` list and its `rejected` list. The response sets `mp_<12 hex of the gallery id>` and returns the state. A drafted gallery opened by a preview link shows proofing **read-only** ("Proofing starts when the gallery is published"): no visitor is created on a draft. | The index's proposal for open question 1; Turnstile once per visitor, not per heart; the studio can tell selections apart by name; no account, no password for the client. |
+| D7.3 | **Who you are: asked at the first heart, once per gallery and browser** (what is asked: D7.23; below, the default `name`). `POST /api/g/[slug]/visitor` `{ name?, email?, turnstileToken }`. The order is the public-write order (D6.10): same-origin → per-IP counter (20 an hour) → parse (name trimmed, control/format/bidi characters stripped, 1–60 characters; email through `parseEmailAddress`, optional) → Turnstile (action `gallery-proof`) → the gallery (published, proofing on, else 404; a password gallery needs a valid `mg_` cookie, else 401 `GALLERY_LOCKED`) → a per-gallery daily cap (500 identities a day → 429) → one batch: the `visitors` row (with the `mv` id when that cookie is valid), its `favourites` list and its `rejected` list. The response sets `mp_<12 hex of the gallery id>` and returns the state. A drafted gallery opened by a preview link shows proofing **read-only** ("Proofing starts when the gallery is published"): no visitor is created on a draft. | The index's proposal for open question 1; Turnstile once per visitor, not per heart; the studio can tell selections apart by name; no account, no password for the client. |
 | D7.4 | **The proofing cookie** `mp_<12 hex>` = `v1.<visitor id>.<MAC>`, MAC = HMAC-SHA256(proof key, `proof\|v1\|<full gallery id>\|<visitor id>`). The proof key is a **fourth HKDF info**, `memoria:gallery-proof:v1`, beside access, preview and visitor (D6.9). It lasts 1 year, with `Path=/`, `HttpOnly`, `SameSite=Lax` and `Secure` over HTTPS. Named by the gallery id, it survives *New link* (the slug changes). A password change ends the access cookie, not this one, so the selection is still there after the new password. *Not you?* clears the cookie (`Max-Age=0`, through `POST /api/g/[slug]/visitor/forget`). | A MAC of one kind never verifies as another; the full id in the MAC stops a cookie of gallery A writing to gallery B; no D1 read to recognise the visitor. |
 | D7.5 | **Visitor writes after the first are authenticated by the cookie, not by Turnstile.** Every proofing write (edge or Next) checks, in order: same-origin → the `mp_` cookie's MAC → a per-visitor rate limit → the gallery (published, proofing on, the setting the op needs) → the access cookie of a password gallery → the write. The write's SQL itself requires the visitor row and list of **this gallery** (`… WHERE l.visitor_id = ? AND l.gallery_id = ?`), so an id from another gallery changes nothing. **This amends AGENTS.md's public-write rule** (Turnstile before any write). The proposed wording is *Docs*, commit 2, and it needs lane A's approval. A guard, **`visitor-routes-require-visitor`**, checks that every `app/api/g/**/route.ts` except `access` and `visitor` calls `requireVisitor(req, slug)` first. | Turnstile per heart is impossible to use; the cookie is minted only after a Turnstile check, like an admin session after sign-in; the guard keeps the exception narrow. |
 | D7.6 | **Hearts are batched, idempotent ops.** The browser keeps a queue, keyed by (op, photo, target), where the last op wins. It flushes after 800 ms without a change, at 50 queued changes, on `visibilitychange: hidden` (`fetch` with `keepalive`), and before submit. `POST /g/<slug>/proof` takes `{ v: 1, ops: [...] }` (≤ 50 ops, ≤ 8 KB). Each op is `{ op: 'heart', photo, on }`, `{ op: 'verdict', photo, value: 'approve' \| 'reject' \| 'none' }`, `{ op: 'list', list, photo, on }` or `{ op: 'retouch', photo, kind, on }`. Ops **set** a state, never toggle one, so a retried flush is harmless. The answer is `{ data: { applied, refused: [{ i, reason: 'locked' \| 'photo' \| 'cap' \| 'off' }], counts } }`. The UI rolls back refused ops and shows one message per reason. A failed flush is retried with backoff (1, 5, 15 s) and keeps the optimistic state; after three failures: "Your last changes were not saved. Try again." | The index's open "debounce or batch" answered; one flush ≈ one Worker request and one `rate_limits` row; set semantics make retries and two tabs safe. |
@@ -225,6 +226,7 @@ watched in the tail (S7.3).
 | D7.20 | **The client UI** lives in `components/gallery/proofing/`. A `ProofingStore` (outside React, `useSyncExternalStore`, like Phase 5's uploader store) holds the state, the queue and the flush. The UI parts: `HeartButton` (`aria-pressed`, label "Favourite photo N"; the heart uses `accent` in the grid and `fav` from `LIGHTBOX_EXTRAS` in the lightbox, as the mockups do), `IdentifyDialog` (`@repo/ui/dialog`, the prop-only `Turnstile`), `FavouritesBar` (top banner on desktop, bottom bar on phones), `SelectionReview` (the `#selection` hash view: Back returns to the grid), `ApprovalButtons`, `ListPicker`, `RetouchChips` (`Chip`), `NotesThread`, `ContinueLink`, `ShareListButton`. In the lightbox, `F` toggles the heart. Removing a photo in the review queues `heart off`, and *Undo* queues `heart on`. Coalescing makes an undo before the flush cost nothing. | The mockups' interactions; no server round trip per click; Back and keyboard behave as in Phase 6's lightbox. |
 | D7.21 | **`Progress`** (`packages/ui/progress.tsx`, T7.7): `role="progressbar"`, `aria-valuemin`/`max`/`now` and `aria-valuetext` ("12 of 50 included"), with an `accent` fill, the `alert` tone over the maximum (the bar full, the text saying how many over), and no animation under `prefers-reduced-motion`. `value` without `max` renders nothing (the "no number included" case shows only text). Phase 5's `UploadPanel` switches to it. | The primitive the placeholder moved from Phase 0; two users at once justify `packages/ui`. |
 | D7.22 | **Privacy.** A visitor's name and email are shown only in the admin, never to other visitors (a shared list says the name the visitor typed, and the share dialog says so). They are never logged: logs carry gallery, visitor and list ids. They are deleted with the gallery (D7.12). The identify dialog says: "Your name is shown to <studio name> with your favourites." Phase 11 adds the privacy notice for analytics. | AGENTS.md → never log a visitor's name or email; the client knows who sees their name. |
+| D7.23 | **Who is asked what: a gallery setting** (owner, 2026-11-27, open question 1). `settings.identify` = `'none' | 'name' | 'email' | 'either'` (parsed by `parseGallerySettings`; an invalid value reads as `'name'`; the default for new galleries comes from Settings → Galleries, itself `'name'`). It governs Phase 7's identify and Phase 9's downloads alike (it replaces p09's `askEmail`), and the visitor is asked once, at the first heart or the first download. **`none`**: no question; identify takes only the Turnstile token (the dialog shows only when Turnstile wants an interaction), and the studio sees *Guest N* (N = the visitor's position by `created_at` in the gallery, derived at read time, no column). **`name`**: name required, email optional (D7.3 as written). **`email`**: email required, name optional. **`either`**: one box, *Email or name*: a value with `@` must parse as an email (`parseEmailAddress`, else 400 `INVALID_EMAIL`), anything else follows the name rules. Emails are never verified and never mailed (D7.13, p09 question 4). The visitor's label everywhere in the studio (Proofing card, emails' body, Phase 8) is name, else email, else *Guest N*. **A setting changed after visitors exist**: the page's `me` (D7.8) carries what the row has, and the client asks again (prefilled) before the next heart or download when the row lacks what the setting now needs (`PATCH /api/g/[slug]/visitor`, the D7.5 checks). Hearts do not re-check on the server (the studio's preference, not a security boundary, and it would cost the hot path a read); **submit and downloads do**: 409 `IDENTITY_REQUIRED` brings up the dialog. | The owner's answer to open question 1; one setting for proofing and downloads; a label for every visitor without storing a counter. |
 
 ## Data (migration `0008_proofing.sql`)
 
@@ -240,14 +242,14 @@ CREATE TABLE visitors (
   id          TEXT NOT NULL,
   gallery_id  TEXT NOT NULL,
   mv_id       TEXT,                                  -- the mv cookie's id at identify (Phase 11); NULL without one
-  name        TEXT NOT NULL,                         -- typed by the visitor: stripped, 1–60 (D7.3)
+  name        TEXT,                                  -- typed by the visitor: stripped, 1–60 (D7.3); NULL when not asked (D7.23)
   email       TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   CONSTRAINT pk_visitors PRIMARY KEY (id),
   CONSTRAINT uq_visitors_id_gallery UNIQUE (id, gallery_id),
   CONSTRAINT fk_visitors_gallery FOREIGN KEY (gallery_id) REFERENCES galleries (id),
-  CONSTRAINT ck_visitors_name CHECK (length(name) BETWEEN 1 AND 60),
+  CONSTRAINT ck_visitors_name CHECK (name IS NULL OR length(name) BETWEEN 1 AND 60),
   CONSTRAINT ck_visitors_email CHECK (email IS NULL OR length(email) BETWEEN 3 AND 254),
   CONSTRAINT ck_visitors_mv CHECK (mv_id IS NULL OR length(mv_id) = 22)
 );
@@ -422,7 +424,7 @@ scripts/guards/visitor-routes-require-visitor.test.ts      D7.5
 
 ### The client
 
-- **States of the heart:** not identified → the click opens `IdentifyDialog`, and the heart is queued
+- **States of the heart:** not identified, or identified without what D7.23 now asks → the click opens `IdentifyDialog` (its fields follow `settings.identify`), and the heart is queued
   and applied after it succeeds (cancel drops it). Identified → optimistic toggle + queue. Locked
   (submitted) → the heart is disabled with "Your selection is submitted — *Make a change* to edit it".
   Proofing off or a preview → no heart (preview: a read-only banner).
@@ -658,7 +660,10 @@ Milestones:
 
 ## Open questions
 
-Each has a recommendation; the owner can answer "agreed except …".
+**Answered by the owner on 2026-11-27: 2–15 as recommended; 1 changed (D7.23: what is asked is a
+gallery setting: nothing, a name, an email, or one *Email or name* box, shared with Phase 9's
+downloads); 14 confirmed with "a shared list needs only what the gallery needs" (no password, no
+gate). The AGENTS.md amendment of question 2 (D7.5) is approved; it lands with commit 2.**
 
 | # | Question | Recommendation | Why |
 | --- | --- | --- | --- |

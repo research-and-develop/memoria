@@ -30,7 +30,7 @@ the detail for one phase lives only in that phase's plan.
 | 4 | [Studio settings](plan_202611_p04_studio_settings.md) | M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks, the media CSP · M2 (after the first usable version): Branding and Galleries screens, logo, presets, client email text, time zone | 2, 2b, 3 | done (M1 2026-11-17, M2 2026-11-26) |
 | 5 | [Galleries and upload](plan_202611_p05_galleries_upload.md) | new gallery, browser image pipeline, gallery manager, sharing · M1–M3 for the first usable version; M4 after it; **M5 before Phase 8** (replace with edited, reprocess, processing switch) | 1, 3, 4 | in-progress (M1–M3 done 2026-11-20, M4 done 2026-11-26) |
 | 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | in-progress (M1 done 2026-11-26) |
-| 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | draft |
+| 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | ready |
 | 8 | [Review and delivery](plan_202611_p08_review_delivery.md) | selections screen, filename export, deliver edits | 5 (M5), 7 | placeholder |
 | 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | draft |
 | 10 | [Expiry and lifecycle](plan_202611_p10_expiry.md) | expiry, reminders, after-expiry actions, scheduled publish | 3, 5 | placeholder |

@@ -471,6 +471,12 @@ as an input; a test covers both.
 
 ## Open questions
 
+> **From Phase 7's approval (owner, 2026-11-27):** who is asked what is one gallery setting,
+> `settings.identify` (p07 D7.23: nothing, name, email, or one *Email or name* box), shared by proofing
+> and downloads. It replaces `askEmail` in D9.1, D9.4, D9.10 and D9.11: `needEmail` becomes
+> `needIdentity` (the visitor row lacks what the setting asks), still answered 403 with the dialog.
+> Fold this in when the plan is approved.
+
 Each with a recommendation; the owner can answer "agreed except …".
 
 1. **What *After selection* means** (the mockup: "Downloads unlock automatically once the client submits
