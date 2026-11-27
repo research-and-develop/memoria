@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicGalleryRow } from '../../db/queries/galleries/public';
 import { PUBLIC_PHOTO_PAGE, type PublicPhotoRow } from '../../db/queries/photos/public';
 import { decodeCursor } from '../../galleries/sortKey';
-import { galleryGateView, galleryPageView, viewPage, viewSets, viewStudio } from './view';
+import { parseGallerySettings } from '../../galleries/gallerySettings';
+import { galleryGateView, galleryPageView, showsFilenames, viewPage, viewProofing, viewSets, viewStudio } from './view';
 
 const ID = '9a11e700-0000-4000-8000-000000000001';
 const SET = '5e700000-0000-4000-8000-000000000001';
@@ -76,6 +77,9 @@ describe('galleryPageView', () => {
       media: 'https://media.example.test',
       sets: [{ id: SET, name: 'Ceremony', count: 2 }],
       page: { setId: SET, photos: [['p1', 1600, 1067, COLOR, 'abcd2345', 'webp'], ['p2', 1600, 1067, COLOR, 'abcd2345', 'webp']], next: null },
+      // No keys given: proofing hidden (no mp_ can be minted or checked), and no visitor.
+      proofing: null,
+      me: null,
     });
     const keys = deepKeys(view);
     for (const banned of ['password_sealed', 'password', 'client_name', 'client_email', 'filename', 'status', 'access']) expect(keys).not.toContain(banned);
@@ -168,5 +172,53 @@ describe('viewStudio', () => {
     ['a stored logo of another shape reads as none', { logo: { light: { ...LOGO, key: '../x.png' } } }, 'https://m.example', { light: null, dark: null }],
   ])('the logo: %s', (_label, branding, mediaBaseUrl, logo) => {
     expect(viewStudio({ name: 'N', siteUrl: null }, 'Memoria', { branding, mediaBaseUrl }).logo).toEqual(logo);
+  });
+});
+
+describe('proofing on the page (plan p07 D7.2, D7.8, D7.23)', () => {
+  const settings = (proofing: Record<string, unknown>, identify?: string) => parseGallerySettings({ proofing, ...(identify ? { identify } : {}) }).value;
+
+  it.each([
+    ['a selection gallery by default', 'selection', {}, true],
+    ['a sharing gallery by default: off', 'sharing', {}, false],
+    ['a sharing gallery turned on', 'sharing', { enabled: true }, true],
+    ['a selection gallery turned off', 'selection', { enabled: false }, false],
+  ] as const)('%s', (_label, purpose, proofing, on) => {
+    const view = viewProofing({ settings: settings(proofing), purpose, status: 'published', hasKeys: true });
+    expect(view !== null).toBe(on);
+  });
+
+  it('carries the settings and what is asked; read-only on a draft (a preview link)', () => {
+    const s = settings({ mode: 'approval', included: 50, notes: false, retouch: true, filenames: true }, 'either');
+    expect(viewProofing({ settings: s, purpose: 'selection', status: 'published', hasKeys: true })).toEqual({
+      mode: 'approval',
+      included: 50,
+      notes: false,
+      retouch: true,
+      filenames: true,
+      identify: 'either',
+      readOnly: false,
+    });
+    expect(viewProofing({ settings: s, purpose: 'selection', status: 'draft', hasKeys: true })?.readOnly).toBe(true);
+  });
+
+  it('without the gallery keys proofing is hidden', () => {
+    expect(viewProofing({ settings: settings({}), purpose: 'selection', status: 'published', hasKeys: false })).toBeNull();
+  });
+
+  it('filenames only with proofing on and filenames set; the tuple gains a 7th element only when the row holds one', () => {
+    expect(showsFilenames(settings({ filenames: true }), 'selection')).toBe(true);
+    expect(showsFilenames(settings({ filenames: true }), 'sharing')).toBe(false);
+    expect(showsFilenames(settings({ filenames: false }), 'selection')).toBe(false);
+    const page = viewPage(SET, [photo(1, { filename: 'DSC_0478.jpg' }), photo(2, { filename: null }), photo(3)]);
+    expect(page.photos.map((p) => p.length)).toEqual([7, 6, 6]);
+    expect(page.photos[0]![6]).toBe('DSC_0478.jpg');
+  });
+
+  it('me rides on the view as given', () => {
+    const me = { name: 'Maria', email: null, selection: { submittedAt: null, reopenedAt: null, submitCount: 0, note: null }, favourites: ['p1'], rejected: [], lists: [], retouch: {} };
+    const view = galleryPageView({ gallery: galleryRow(), studio: viewStudio(null, 'M'), mediaBaseUrl: null, sets: [], page: null, hasKeys: true, me });
+    expect(view.me).toEqual(me);
+    expect(view.proofing).toMatchObject({ mode: 'favourites', identify: 'name', readOnly: false });
   });
 });

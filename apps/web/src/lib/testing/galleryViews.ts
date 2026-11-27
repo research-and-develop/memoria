@@ -41,6 +41,8 @@ export function pageView(overrides: Partial<GalleryPageView['gallery']> = {}, re
       { id: SET_B, name: 'Party', count: 2 },
     ],
     page: { setId: SET_A, photos: [photo(1), photo(2), photo(3)], next: 'c1' },
+    proofing: null,
+    me: null,
     ...rest,
   };
 }

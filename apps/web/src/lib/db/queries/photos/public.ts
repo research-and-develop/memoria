@@ -13,17 +13,23 @@ import type { DerivativeExt } from './types';
  *   the caller answers 404 even on a cache miss.
  * - The cursor is the last `sort_key` of the previous page (unique per photo); the first page passes `''`.
  * - It selects only what a client sees: the display copy's size, the placeholder colour, `rev` and the
- *   extension (the browser builds the public URLs from them). Never a filename, never an original.
+ *   extension (the browser builds the public URLs from them). Never an original; the filename only when
+ *   the gallery shows filenames (p07 D7.8, `withFilenames`).
  * - It reads `limit` rows: pass `PUBLIC_PHOTO_PAGE + 1` to learn whether a next page exists.
  */
 export const PUBLIC_PHOTO_PAGE = 500;
 
-export type PublicPhotoRow = { id: string; w: number; h: number; color: string; rev: string; ext: DerivativeExt; sort_key: string };
+export type PublicPhotoRow = { id: string; w: number; h: number; color: string; rev: string; ext: DerivativeExt; sort_key: string; filename?: string | null };
 
-export function publicPhotosStatement(galleryId: string, setId: string, afterSortKey: string, limit = PUBLIC_PHOTO_PAGE + 1): Statement {
+/**
+ * `withFilenames` (plan p07 D7.8): the gallery shows filenames (a proofing setting), so the row holds the
+ * filename; otherwise the column is not selected at all (NULL), as D6.7 wants of what a client must not see.
+ */
+export function publicPhotosStatement(galleryId: string, setId: string, afterSortKey: string, limit = PUBLIC_PHOTO_PAGE + 1, withFilenames = false): Statement {
   const bounded = Math.min(Math.max(Math.trunc(limit), 1), PUBLIC_PHOTO_PAGE + 1);
   return statement(
-    `SELECT p.id, p.display_width AS w, p.display_height AS h, p.color, p.rev, p.derivative_ext AS ext, p.sort_key
+    `SELECT p.id, p.display_width AS w, p.display_height AS h, p.color, p.rev, p.derivative_ext AS ext, p.sort_key,
+       ${withFilenames ? 'p.filename' : 'NULL'} AS filename
      FROM photos p
      JOIN photo_sets s ON s.id = p.set_id AND s.gallery_id = ?
      WHERE p.set_id = ? AND p.sort_key > ? AND p.hidden = 0 AND p.status = 'ready'
@@ -51,5 +57,19 @@ export function publicImageBySlugStatement(slug: string, photoId: string, rev: s
     `SELECT p.derivative_ext AS ext, p.hidden FROM photos p JOIN galleries g ON g.id = p.gallery_id
      WHERE p.id = ? AND g.slug = ? AND g.deleted_at IS NULL AND p.rev = ? AND p.status = 'ready'`,
     [photoId, slug, rev],
+  );
+}
+
+export type ProofPhotoRow = { id: string };
+
+/**
+ * The asked photos that a proof write may add (plan p07 D7.7): ready, visible, of THIS gallery. Read
+ * first in the flush's batch, so a refusal (`photo`) is named from the state the writes see.
+ */
+export function proofPhotosStatement(galleryId: string, photoIds: readonly string[]): Statement {
+  return statement(
+    `SELECT id FROM photos
+     WHERE id IN (SELECT value FROM json_each(?)) AND gallery_id = ? AND status = 'ready' AND hidden = 0`,
+    [JSON.stringify(photoIds), galleryId],
   );
 }

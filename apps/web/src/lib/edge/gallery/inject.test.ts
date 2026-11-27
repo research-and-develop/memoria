@@ -43,6 +43,8 @@ function pageView(over: Partial<GalleryPageView['gallery']> = {}): GalleryPageVi
     media: 'https://media.example.test',
     sets: [],
     page: null,
+    proofing: null,
+    me: null,
   };
 }
 

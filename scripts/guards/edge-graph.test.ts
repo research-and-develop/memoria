@@ -68,8 +68,26 @@ describe('worker.ts reaches only edge-safe code', () => {
         'apps/web/src/lib/galleries/sortKey.ts',
         'apps/web/src/lib/db/queries/galleries/public.ts',
         'apps/web/src/lib/db/queries/photos/public.ts',
+        // Phase 7's proof writes and page state (plan p07 D7.5–D7.8).
+        'apps/web/src/lib/edge/gallery/proof.ts',
+        'apps/web/src/lib/edge/gallery/proofOps.ts',
+        'apps/web/src/lib/proofing/state.ts',
+        'apps/web/src/lib/proofing/retouch.ts',
+        'apps/web/src/lib/proofing/limits.ts',
+        'apps/web/src/lib/db/queries/visitors/public.ts',
+        'apps/web/src/lib/db/queries/favorite_lists/public.ts',
+        'apps/web/src/lib/db/queries/favorites/public.ts',
+        'apps/web/src/lib/db/queries/retouch_requests/public.ts',
+        'apps/web/src/lib/db/queries/rate_limits/public.ts',
       ]),
     );
+  });
+
+  it("never reaches the Next side of proofing (requireVisitor is server-only), and would refuse it", () => {
+    const VISITOR_REQUEST = 'apps/web/src/lib/proofing/visitorRequest.ts';
+    expect(sources.has(VISITOR_REQUEST)).toBe(true);
+    expect([...edgeWalk(ENTRY, sources).reached]).not.toContain(VISITOR_REQUEST);
+    expect(edgeWalk(VISITOR_REQUEST, sources).violations.length).toBeGreaterThan(0);
   });
 
   it('reaches no server-only, @repo/db/client, composition root, Next, React, OpenNext or barrel', () => {

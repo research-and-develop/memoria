@@ -3,7 +3,8 @@
  *
  * - `edgeResponse`: pure and dependency-free, the health probe (no D1).
  * - `routeEdge`: the whole decision, with the Next path as a callback: the health probe, the client
- *   galleries under `/g/` (plan p06 D6.1, D6.5), else `next()` — which `worker.ts` implements by
+ *   galleries under `/g/` (plan p06 D6.1, D6.5; the protected images, D6.23; the proof writes, p07
+ *   D7.6), else `next()` — which `worker.ts` implements by
  *   importing OpenNext lazily, so a gallery request never loads Next.
  *
  * Structural types only (no Cloudflare type: guard `platform-boundary`); everything reachable from here
@@ -13,6 +14,7 @@ import type { EdgeGalleryDeps } from './gallery/deps';
 import { handleGalleryRequest } from './gallery/handler';
 import { handleImageRequest, type ImageRoute } from './gallery/image';
 import { galleryErrorPage } from './gallery/pages';
+import { handleProofRequest, type ProofRoute } from './gallery/proof';
 
 export const HEALTH_PATH = '/healthz';
 
@@ -60,6 +62,15 @@ export function imageRoute(pathname: string, method: string): ImageRoute | null 
   return { slug: m[1]!, photoId: m[2]!, rev: m[3]!, variant: m[4] as ImageRoute['variant'], ext: m[5] as ImageRoute['ext'] };
 }
 
+/** The proof writes (plan p07 D7.6): `POST /g/<slug>/proof`, exactly. */
+const PROOF_PATH = /^\/g\/([a-z0-9][a-z0-9-]{1,58}[a-z0-9])\/proof$/;
+
+export function proofRoute(pathname: string, method: string): ProofRoute | null {
+  if (method !== 'POST') return null;
+  const m = PROOF_PATH.exec(pathname);
+  return m?.[1] ? { slug: m[1] } : null;
+}
+
 export function isGalleryPath(pathname: string, method: string): boolean {
   return galleryRoute(pathname, method) !== null;
 }
@@ -88,6 +99,8 @@ export async function routeEdge(request: Request, deps: EdgeDeps, next: () => Pr
   const gallery = await deps.gallery();
   const image = imageRoute(pathname, request.method);
   if (image) return handleImageRequest(request, image, gallery);
+  const proof = proofRoute(pathname, request.method);
+  if (proof) return handleProofRequest(request, proof, gallery);
   const route = galleryRoute(pathname, request.method);
   if (!route) return galleryErrorPage(gallery.assets, 'notFound', { mediaBaseUrl: gallery.config.mediaBaseUrl, head: request.method === 'HEAD' });
   return handleGalleryRequest(request, route, gallery);

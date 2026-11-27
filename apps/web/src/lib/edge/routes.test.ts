@@ -4,7 +4,7 @@ import type { Db } from '@repo/platform/ports';
 
 import { NO_CACHE, NO_MEDIA, type EdgeGalleryDeps } from './gallery/deps';
 import { GALLERY_PAGES } from './gallery/markers.mjs';
-import { HEALTH_PATH, ROBOTS_TAG, edgeResponse, galleryRoute, routeEdge, type EdgeDeps } from './routes';
+import { HEALTH_PATH, ROBOTS_TAG, edgeResponse, galleryRoute, proofRoute, routeEdge, type EdgeDeps } from './routes';
 
 const env = { CF_VERSION_METADATA: { id: 'v-123' } };
 
@@ -29,6 +29,24 @@ describe('edgeResponse', () => {
     ['a sub-path', `https://x.test${HEALTH_PATH}/x`, 'GET'],
   ])('hands %s to Next', (_label, url, method) => {
     expect(edgeResponse(new Request(url, { method }), env)).toBeNull();
+  });
+});
+
+describe('proofRoute (plan p07 D7.6)', () => {
+  it('POST /g/<slug>/proof is the proof route', () => {
+    expect(proofRoute('/g/maria-jonas-k7x2qpm4rt/proof', 'POST')).toEqual({ slug: 'maria-jonas-k7x2qpm4rt' });
+  });
+
+  it.each([
+    ['a GET', '/g/abc/proof', 'GET'],
+    ['a PUT', '/g/abc/proof', 'PUT'],
+    ['a trailing slash', '/g/abc/proof/', 'POST'],
+    ['upper case', '/g/abc/Proof', 'POST'],
+    ['an upper-case slug', '/g/Abc/proof', 'POST'],
+    ['the page path', '/g/abc', 'POST'],
+    ['a deeper path', '/g/abc/proof/x', 'POST'],
+  ])('refuses %s', (_label, path, method) => {
+    expect(proofRoute(path, method)).toBeNull();
   });
 });
 

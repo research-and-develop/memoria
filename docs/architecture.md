@@ -102,6 +102,40 @@ D1 error / missing shell / missing key                     → the 503 page (/da
   domain in `img-src`), `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`,
   `Cache-Control: private, no-store` for pages and `private, max-age=60` for `/data`.
 
+### Proofing: who you are and the proof writes (Phase 7)
+
+```
+POST /api/g/[slug]/visitor         Next: same-origin → 20/h per IP → the gallery (published, proofing on)
+                                   → the body by settings.identify → Turnstile (gallery-proof) → mg_ → 500/day
+                                   → [visitor, favourites + rejected lists] → Set-Cookie mp_ (1 year) → { me }
+PATCH /api/g/[slug]/visitor        Next: requireVisitor → what the gallery now asks (D7.23)
+POST /api/g/[slug]/visitor/forget  Next: same-origin → mp_ cleared (Not you?)
+POST /g/<slug>/proof               worker.ts: same-origin → an mp_ at all (no D1) → [the gallery] → the mp_ MAC
+                                   → mg_ → the ops (≤ 50, ≤ 8 KB) → [the rate limit] → [≤ 11 statements]
+                                   → { data: { applied, refused: [{ i, reason }], counts } }
+GET /g/<slug> with mp_             + 4 state reads in the FIRST batch → view.proofing, view.me
+```
+
+- **A fourth key**: `mp_<12 hex of the gallery id>` = `v1.<visitor id>.<MAC>`, MAC = HMAC(proof key,
+  `proof|v1|<full gallery id>|<visitor id>`), the proof key a fourth HKDF info (`memoria:gallery-proof:v1`).
+  Named by the gallery id, it survives *New link*; a password change ends `mg_`, not `mp_`. Only the
+  Turnstile-checked identify route mints it; it authenticates every later proofing write (AGENTS.md →
+  the visitor-write exception; `requireVisitor` in Next, `proof.ts` on the edge).
+- **The MAC binds the full gallery id, the request carries the slug**: so the gallery is read before the
+  cookie is verified, and nothing is counted or written before it verifies. On a page view the state reads
+  must join the FIRST batch: they take the slug and the visitor ids of the request's well-formed `mp_`
+  cookies (unverified, ≤ 20), the slug join keeps every row in this gallery, and only the id whose MAC
+  verifies is kept (`lib/proofing/state.ts`).
+- **A flush is one batch**: the visitor's lists and the asked photos are read first, then one set-based
+  statement per group over `json_each(?)` (hearts on/off, verdicts into one list and out of the other,
+  named lists on/off, retouch on/off), then the counts. Each write carries its invariants (the visitor's
+  own list in this gallery, a ready and visible photo, not submitted, ≤ 2,000 a list); the refusals
+  (`locked`, `photo`, `cap`, `off`) are named from the first reads with the same predicates, in the same
+  transaction. Ops set a state, so a retried flush changes nothing.
+- **The view** gains `proofing` (the settings, `identify`, `readOnly` on a draft preview; null when off or
+  without the keys) and `me` (the visitor's state, never cached). With filenames shown, the cached photo
+  tuple gains a 7th element; the setting's change bumps `content_version`, so the cache key changes.
+
 ### The relay Worker (Phase 3)
 
 ```

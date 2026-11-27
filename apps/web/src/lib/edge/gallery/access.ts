@@ -1,25 +1,30 @@
 /**
- * The gallery's three signed tokens (plan p06 D6.9–D6.12), on Web Crypto only (workerd and Node):
+ * The gallery's signed tokens (plan p06 D6.9–D6.12), on Web Crypto only (workerd and Node):
  * - **access cookie** `mg_<first 12 hex of the gallery id>` = `v1.<password_version>.<expiry>.<MAC>`,
  *   MAC = HMAC(access key, `access|v1|<full gallery id>|<password_version>|<expiry>`): set by the
  *   password gate (Phase 6 commit 4); a password change (`password_version + 1`) ends every cookie;
  * - **preview token** `<expiry>.<MAC>`, MAC = HMAC(preview key, `preview|v1|<full gallery id>|<expiry>`):
  *   opens a DRAFT for an hour (*View as client*);
  * - **visitor cookie** `mv` = `v1.<128-bit id>.<MAC>`, MAC = HMAC(visitor key, `visitor|v1|<id>`): one
- *   anonymous id per browser for Phases 7 and 11, set without a D1 write.
- * Three keys from one secret (`SETTINGS_ENCRYPTION_KEY`, HKDF-SHA256, salt `memoria:gallery:salt:v1`,
+ *   anonymous id per browser for Phases 7 and 11, set without a D1 write;
+ * - **proofing cookie** `mp_<first 12 hex of the gallery id>` = `v1.<visitor id>.<MAC>`, MAC = HMAC(proof
+ *   key, `proof|v1|<full gallery id>|<visitor id>`) (plan p07 D7.4): minted only by the Turnstile-checked
+ *   identify route; it authenticates the visitor's proofing writes (D7.5). Named by the gallery id, so it
+ *   survives *New link*; a password change ends the access cookie, not this one.
+ * Four keys from one secret (`SETTINGS_ENCRYPTION_KEY`, HKDF-SHA256, salt `memoria:gallery:salt:v1`,
  * one info each): a MAC of one kind never verifies as another. Expiries are Unix SECONDS. MACs are
  * base64url. Verification is `crypto.subtle.verify` (constant time), after the cheap shape and expiry
  * checks. Import-free.
  */
 
-export type GalleryKeys = { access: CryptoKey; preview: CryptoKey; visitor: CryptoKey };
+export type GalleryKeys = { access: CryptoKey; preview: CryptoKey; visitor: CryptoKey; proof: CryptoKey };
 
 export const GALLERY_KEY_SALT = 'memoria:gallery:salt:v1';
 export const GALLERY_KEY_INFO = {
   access: 'memoria:gallery-access:v1',
   preview: 'memoria:gallery-preview:v1',
   visitor: 'memoria:gallery-visitor:v1',
+  proof: 'memoria:gallery-proof:v1',
 } as const;
 
 /** 30 days: the access cookie's lifetime (D6.10). */
@@ -29,6 +34,8 @@ export const PREVIEW_TTL_SECONDS = 3600;
 /** 1 year: the visitor cookie's lifetime (D6.12). */
 export const VISITOR_TTL_SECONDS = 365 * 24 * 3600;
 export const VISITOR_COOKIE = 'mv';
+/** 1 year: the proofing cookie's lifetime (p07 D7.4). */
+export const PROOF_TTL_SECONDS = 365 * 24 * 3600;
 
 const encoder = new TextEncoder();
 
@@ -48,7 +55,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-/** The three HMAC keys of one 32-byte secret (D6.9). */
+/** The four HMAC keys of one 32-byte secret (D6.9, p07 D7.4). */
 export async function deriveGalleryKeys(secret: Uint8Array): Promise<GalleryKeys> {
   const base = await crypto.subtle.importKey('raw', new Uint8Array(secret), 'HKDF', false, ['deriveKey']);
   const derive = (info: string) =>
@@ -59,8 +66,13 @@ export async function deriveGalleryKeys(secret: Uint8Array): Promise<GalleryKeys
       false,
       ['sign', 'verify'],
     );
-  const [access, preview, visitor] = await Promise.all([derive(GALLERY_KEY_INFO.access), derive(GALLERY_KEY_INFO.preview), derive(GALLERY_KEY_INFO.visitor)]);
-  return { access, preview, visitor };
+  const [access, preview, visitor, proof] = await Promise.all([
+    derive(GALLERY_KEY_INFO.access),
+    derive(GALLERY_KEY_INFO.preview),
+    derive(GALLERY_KEY_INFO.visitor),
+    derive(GALLERY_KEY_INFO.proof),
+  ]);
+  return { access, preview, visitor, proof };
 }
 
 async function mac(key: CryptoKey, message: string): Promise<string> {
@@ -84,9 +96,11 @@ const seconds = (now: Date) => Math.floor(now.getTime() / 1000);
 
 // ── access cookie ────────────────────────────────────────────────────────────
 
+const galleryTag = (galleryId: string) => galleryId.replace(/-/g, '').slice(0, 12).toLowerCase();
+
 /** `mg_` + the first 12 hex digits of the gallery id: cookies of different galleries never collide. */
 export function accessCookieName(galleryId: string): string {
-  return `mg_${galleryId.replace(/-/g, '').slice(0, 12).toLowerCase()}`;
+  return `mg_${galleryTag(galleryId)}`;
 }
 
 const accessMessage = (galleryId: string, version: number, expiry: number) => `access|v1|${galleryId}|${version}|${expiry}`;
@@ -143,6 +157,33 @@ export async function verifyVisitorCookie(key: CryptoKey, value: string | null):
   const [v, id, signature, ...rest] = value.split('.');
   if (v !== 'v1' || rest.length > 0 || !id || !signature || fromBase64Url(id)?.length !== 16) return null;
   return (await macValid(key, visitorMessage(id), signature)) ? id : null;
+}
+
+// ── proofing cookie ──────────────────────────────────────────────────────────
+
+/** `mp_` + the first 12 hex digits of the gallery id (p07 D7.4). */
+export function proofCookieName(galleryId: string): string {
+  return `mp_${galleryTag(galleryId)}`;
+}
+
+/** A visitor id is a lower-case UUID (`visitors.id`, `crypto.randomUUID()`). */
+const VISITOR_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const proofMessage = (galleryId: string, visitorId: string) => `proof|v1|${galleryId}|${visitorId}`;
+
+export async function signProofCookie(key: CryptoKey, input: { galleryId: string; visitorId: string }): Promise<string> {
+  return `v1.${input.visitorId}.${await mac(key, proofMessage(input.galleryId, input.visitorId))}`;
+}
+
+/**
+ * The visitor id of a valid `mp_` cookie for THIS gallery, or null. The full gallery id is in the MAC:
+ * a cookie of gallery A never writes to gallery B, even under a colliding 12-hex name.
+ */
+export async function verifyProofCookie(key: CryptoKey, value: string | null, input: { galleryId: string }): Promise<string | null> {
+  if (!value || value.length > 100) return null;
+  const [v, visitorId, signature, ...rest] = value.split('.');
+  if (v !== 'v1' || rest.length > 0 || !visitorId || !signature || !VISITOR_ID_RE.test(visitorId)) return null;
+  return (await macValid(key, proofMessage(input.galleryId, visitorId), signature)) ? visitorId : null;
 }
 
 // ── Set-Cookie ───────────────────────────────────────────────────────────────

@@ -29,6 +29,7 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
 | `apps/web/src/lib/media/` | the development blob routes' checks (`devBlobRequest.ts`) and headers (`blobResponseHeaders.ts`) |
 | `apps/web/src/lib/images/` | browser image code: `watermark.ts` (`watermarkBox`, `applyWatermark`: previews and bakes the watermark), `upload.ts` (`putToSignedUrl`, a PUT with progress); the upload pipeline (Phase 5): `sniff.ts`, `metadata/` (the lossless location removers: JPEG, and PNG/WebP `png.ts`/`webp.ts`, sharing `cleanTiff` for EXIF), `probe.ts`, `process.ts` (`processFile`, browser APIs injected), `process.worker.ts`, `pool.ts` + `imagePool.ts` (≤ 80 MP in flight), `resize.ts`, `encode.ts`, `placeholder.ts`, `folders.ts`, `refusals.ts` |
 | `apps/web/src/lib/galleries/` | galleries (Phase 5): `galleries.ts` (create, edit, publish, new link, list cards), `uploads.ts` (register + complete, D5.8), `sharing.ts` (the password shown, the client email and its preview, D5.20), the parsers (`parseGalleryInput`, `parseUploadInput`, `parseShareInput`), `password.ts` (sealed, D5.11); **import-free** (worker.ts and the relay reach them): `gallerySettings.ts`, `keys.ts`; pure `sortKey.ts`, `slug.ts`; `photoDependents.ts` (Phase 7's hooks) |
+| `apps/web/src/lib/proofing/` | proofing (Phase 7): `visitorRequest.ts` (`requireVisitor`, Next only), `identify.ts`, the pure parsers (`parseVisitorInput`: the four `settings.identify` modes); **import-free** (worker.ts reaches them): `state.ts` (the page's `view.me`), `retouch.ts` (the kinds), `limits.ts` (the per-visitor rate rules); the edge side is `lib/edge/gallery/proof.ts` + `proofOps.ts` |
 | `apps/relay/` | the relay Worker (Phase 3): `src/index.ts` (`POST /run` nudge + a cron every minute), `wrangler.jsonc` (`alias`: `@repo/platform/current` → `packages/platform-cloudflare/relay.ts`, `server-only` → empty), generated `relay-env.d.ts`. It runs the app's `lib/**` code: see *Relay-safe code* |
 | `apps/web/worker.ts` + `src/lib/edge/` | the Worker entry: answers cheap paths (`/healthz`) and the client galleries (`/g/*`, Phase 6: `lib/edge/gallery/` = `handler`, `view`, `inject`, `access`, `config`, `deps`) before Next loads; imports relative only, nothing `server-only` |
 | `apps/web/cloudflare-env.d.ts` | GENERATED type of the env (`npm run cf-typegen`) — never hand-edit |
@@ -139,6 +140,10 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
   page decides it (or a `preview` token at any status), the gallery row cached 60 s per isolate on
   `globalThis`, ONE bounded photo read, the object from `ORIGINALS` **streamed** (never buffered),
   `private` caching; every refusal the same 404.
+- **Proof writes** (plan p07 D7.5–D7.8): `POST /g/<slug>/proof` is answered in `worker.ts`
+  (`lib/edge/gallery/proof.ts`): the hearts, verdicts, list membership and retouch chips the browser
+  batches (≤ 50 ops, ≤ 8 KB), ONE batch of ≤ 12 set-based statements over `json_each(?)`, each carrying
+  its own invariants. The visitor's state rides on the page (`view.me`), never in the photo cache.
 - **SQL on the edge**: build statements with `@repo/db/statement` (import-free; `@repo/db/client`
   re-exports it). The public reads are `lib/db/queries/<table>/public.ts` builders (only
   `@repo/db/statement`, `@repo/db/rows`, the module's import-free `types.ts`, type imports), imported
@@ -190,6 +195,12 @@ first when the change can redirect links, then the write and its audit row in on
   does both. Guard: `admin-routes-require-admin.test.ts`; its only exceptions are the sign-in routes
   (`admin/login`, `admin/login/setup`, `admin/login/verify`: no session exists yet; they check
   same-origin and the sign-in challenge through `lib/auth/codeStep.ts`) and `admin/logout`.
+- **The visitor-write exception** (plan p07 D7.5): visitor proofing writes (`app/api/g/**` except
+  `access` and `visitor`, and `worker.ts`'s `POST /g/<slug>/proof`) are authenticated by the signed
+  per-gallery `mp_` cookie that only the Turnstile-checked `visitor` route mints; they verify
+  same-origin, the cookie, the gallery's access and a rate limit before any write. Guard:
+  `visitor-routes-require-visitor` (each handler calls `requireVisitor(req, slug)` first; exempt: `access`,
+  `visitor` POST, `visitor/forget` POST, which only clears the cookie).
 - **The exception: the development blob routes** (`/api/blobs/upload`, `/api/blobs/read`) skip Turnstile
   and the rate limit. They answer 404 unless `NEXTJS_ENV=development`, and each request carries an
   HMAC token minted by server code (`blobUrls`), so **minting is the gate**: an admin-only API, or a
@@ -348,7 +359,9 @@ no `NEXTJS_ENV` in `vars`, every hard-coded Worker name = `name`),
 `packages/platform/config.ts`, the test platform, `lib/settings/**` and `lib/auth/account.ts`),
 `relay-graph` (the relay bundles no Next, React, OpenNext, `@repo/api` or `@repo/ui` outside `theme/`),
 `edge-graph` (`worker.ts` and every `queries/*/public.ts` reach no `server-only`, `@repo/db/client`,
-composition root, Next, React, OpenNext or query barrel; walker shared in `importGraph.ts`).
+composition root, Next, React, OpenNext or query barrel; walker shared in `importGraph.ts`),
+`visitor-routes-require-visitor` (every `app/api/g/**` handler calls `requireVisitor(req, slug)` before reading
+the request; exempt: `access`, `visitor` POST, `visitor/forget` POST).
 
 - Need a repo-wide rule? **Add a guard test, not a linter.**
 - A guard reads source through `readSourceFiles` from `@repo/core/testing/sourceIndex` (one

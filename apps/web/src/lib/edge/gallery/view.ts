@@ -6,10 +6,11 @@ import { pairing } from '@repo/ui/theme/galleryFonts';
 import type { PublicSetRow } from '../../db/queries/photo_sets/public';
 import { PUBLIC_PHOTO_PAGE, type PublicPhotoRow } from '../../db/queries/photos/public';
 import type { PublicCover, PublicGalleryRow } from '../../db/queries/galleries/public';
-import { parseGallerySettings, type GalleryGrid, type GallerySort, type GalleryTheme } from '../../galleries/gallerySettings';
+import { parseGallerySettings, proofingOn, type GalleryGrid, type GallerySettings, type GallerySort, type GalleryTheme } from '../../galleries/gallerySettings';
 import { REV_RE } from '../../galleries/keys';
 import { encodeCursor } from '../../galleries/sortKey';
 import { logoFor, logoUrl, parseBrandingLogo } from '../../settings/parseLogo';
+import type { VisitorState } from '../../proofing/state';
 import { parseStudioInput } from '../../settings/parseStudioInput';
 
 /**
@@ -23,8 +24,11 @@ export const VIEW_VERSION = 1;
 /** Until Phase 4 M2's T4.11 adds them to Settings → Studio. */
 
 type Ext = 'webp' | 'jpg';
-/** `[id, w, h, color, rev, ext]`: ~80 bytes a photo. `w`/`h` = the display copy's size. */
-export type ViewPhoto = [id: string, w: number, h: number, color: string, rev: string, ext: Ext];
+/**
+ * `[id, w, h, color, rev, ext]`: ~80 bytes a photo. `w`/`h` = the display copy's size. A 7th element,
+ * the filename, only when the gallery shows filenames (plan p07 D7.8).
+ */
+export type ViewPhoto = [id: string, w: number, h: number, color: string, rev: string, ext: Ext, filename?: string];
 export type ViewPage = { setId: string; photos: ViewPhoto[]; next: string | null };
 export type ViewSet = { id: string; name: string; count: number };
 export type ViewStudio = {
@@ -55,6 +59,21 @@ export type ViewGallery = ViewLook & {
   delivery: 'public' | 'protected';
 };
 
+/**
+ * Proofing on this page (plan p07 D7.2, D7.23): null when it is off, or when the gallery keys are
+ * missing (no `mp_` can be minted or checked). `readOnly` on a draft opened by a preview link: no visitor
+ * is created on a draft (D7.3).
+ */
+export type ViewProofing = {
+  mode: 'favourites' | 'approval';
+  included: number | null;
+  notes: boolean;
+  retouch: boolean;
+  filenames: boolean;
+  identify: 'none' | 'name' | 'email' | 'either';
+  readOnly: boolean;
+};
+
 export type GalleryPageView = {
   v: typeof VIEW_VERSION;
   kind: 'gallery';
@@ -63,6 +82,9 @@ export type GalleryPageView = {
   media: string | null;
   sets: ViewSet[];
   page: ViewPage | null;
+  proofing: ViewProofing | null;
+  /** This visitor's state (D7.8), or null (no valid `mp_` for this gallery). Never in the cache. */
+  me: VisitorState | null;
 };
 
 /** A password gallery without a valid access cookie: the title and look only (no photo, no cover). */
@@ -120,12 +142,27 @@ export function viewPage(setId: string, rows: readonly PublicPhotoRow[]): ViewPa
   const photos: ViewPhoto[] = [];
   let dropped = 0;
   for (const p of pageRows) {
-    if (validMedia(p.rev, p.ext)) photos.push([p.id, p.w, p.h, p.color, p.rev, p.ext]);
-    else dropped += 1;
+    if (!validMedia(p.rev, p.ext)) {
+      dropped += 1;
+      continue;
+    }
+    photos.push(typeof p.filename === 'string' ? [p.id, p.w, p.h, p.color, p.rev, p.ext, p.filename] : [p.id, p.w, p.h, p.color, p.rev, p.ext]);
   }
   if (dropped > 0) logger.warn({ event: 'gallery_photo_invalid', count: dropped });
   const last = pageRows.at(-1);
   return { setId, photos, next: rows.length > PUBLIC_PHOTO_PAGE && last ? encodeCursor(last.sort_key) : null };
+}
+
+/** Does the cached photo JSON carry filenames (D7.8)? Proofing on and `filenames` set. */
+export function showsFilenames(settings: GallerySettings, purpose: PublicGalleryRow['purpose']): boolean {
+  return proofingOn(settings, purpose) && settings.proofing.filenames;
+}
+
+export function viewProofing(input: { settings: GallerySettings; purpose: PublicGalleryRow['purpose']; status: PublicGalleryRow['status']; hasKeys: boolean }): ViewProofing | null {
+  const { settings } = input;
+  if (!input.hasKeys || !proofingOn(settings, input.purpose)) return null;
+  const p = settings.proofing;
+  return { mode: p.mode, included: p.included, notes: p.notes, retouch: p.retouch, filenames: p.filenames, identify: settings.identify, readOnly: input.status !== 'published' };
 }
 
 export function viewSets(rows: readonly PublicSetRow[]): ViewSet[] {
@@ -138,6 +175,8 @@ export function galleryPageView(input: {
   mediaBaseUrl: string | null;
   sets: ViewSet[];
   page: ViewPage | null;
+  hasKeys?: boolean;
+  me?: VisitorState | null;
 }): GalleryPageView {
   const { gallery: g } = input;
   const { settings, look } = viewSettings(g);
@@ -162,6 +201,8 @@ export function galleryPageView(input: {
     media: input.mediaBaseUrl,
     sets: input.sets,
     page: input.page,
+    proofing: viewProofing({ settings, purpose: g.purpose, status: g.status, hasKeys: input.hasKeys ?? false }),
+    me: input.me ?? null,
   };
 }
 

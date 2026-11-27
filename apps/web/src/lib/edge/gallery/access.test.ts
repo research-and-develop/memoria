@@ -6,11 +6,14 @@ import {
   accessCookieName,
   deriveGalleryKeys,
   mintVisitorCookie,
+  proofCookieName,
   setCookieHeader,
   signAccessCookie,
   signPreviewToken,
+  signProofCookie,
   verifyAccessCookie,
   verifyPreviewToken,
+  verifyProofCookie,
   verifyVisitorCookie,
   type GalleryKeys,
 } from './access';
@@ -95,10 +98,12 @@ describe('the keys are separate (HKDF infos)', () => {
     expect(await verifyAccessCookie(keys.access, cookie, { galleryId: A, passwordVersion: 1, now: NOW })).toBe(false);
   });
 
-  it('the three derived keys sign differently', async () => {
+  it('the four derived keys sign differently', async () => {
     const data = new TextEncoder().encode('same message');
-    const sigs = await Promise.all([keys.access, keys.preview, keys.visitor].map(async (k) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, data))))));
-    expect(new Set(sigs).size).toBe(3);
+    const sigs = await Promise.all(
+      [keys.access, keys.preview, keys.visitor, keys.proof].map(async (k) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, data))))),
+    );
+    expect(new Set(sigs).size).toBe(4);
   });
 });
 
@@ -128,5 +133,58 @@ describe('setCookieHeader', () => {
     [false, 'mv=x; Path=/; Max-Age=60; HttpOnly; SameSite=Lax'],
   ])('secure=%s → %s', (secure, header) => {
     expect(setCookieHeader('mv', 'x', { maxAge: 60, secure })).toBe(header);
+  });
+});
+
+describe('the proofing cookie (plan p07 D7.4)', () => {
+  const V = '0b5a29ce-2e47-4085-9e66-d2ec04debf13';
+
+  it('verifies for its gallery and returns the visitor id', async () => {
+    const cookie = await signProofCookie(keys.proof, { galleryId: A, visitorId: V });
+    expect(cookie).toMatch(/^v1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+    expect(await verifyProofCookie(keys.proof, cookie, { galleryId: A })).toBe(V);
+  });
+
+  it("refuses gallery A's cookie for gallery B, and under another key", async () => {
+    const cookie = await signProofCookie(keys.proof, { galleryId: A, visitorId: V });
+    expect(await verifyProofCookie(keys.proof, cookie, { galleryId: B })).toBeNull();
+    const other = await deriveGalleryKeys(new Uint8Array(32).fill(8));
+    expect(await verifyProofCookie(other.proof, cookie, { galleryId: A })).toBeNull();
+  });
+
+  it('refuses a tampered visitor id or MAC', async () => {
+    const [v, id, mac] = (await signProofCookie(keys.proof, { galleryId: A, visitorId: V })).split('.') as [string, string, string];
+    const otherId = `${id.slice(0, -1)}${id.endsWith('3') ? '4' : '3'}`;
+    expect(await verifyProofCookie(keys.proof, `${v}.${otherId}.${mac}`, { galleryId: A })).toBeNull();
+    const flipped = `${mac.slice(0, -2)}${mac.endsWith('AA') ? 'AB' : 'AA'}`;
+    expect(await verifyProofCookie(keys.proof, `${v}.${id}.${flipped}`, { galleryId: A })).toBeNull();
+  });
+
+  it.each([null, '', 'v1', `v2.${V}.x`, 'v1.not-a-uuid.x', `v1.${V.toUpperCase()}.x`, `v1.${V}`, `v1.${V}.x.extra`, 'v1.' + 'a'.repeat(120)])(
+    'refuses the malformed value %j',
+    async (value) => {
+      expect(await verifyProofCookie(keys.proof, value, { galleryId: A })).toBeNull();
+    },
+  );
+
+  it('no other kind of MAC verifies as mp_, and mp_ verifies as no other kind', async () => {
+    // The same message signed by the other three keys: the key alone must refuse it.
+    const message = new TextEncoder().encode(`proof|v1|${A}|${V}`);
+    for (const k of [keys.access, keys.preview, keys.visitor]) {
+      const mac = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, message))))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      expect(await verifyProofCookie(keys.proof, `v1.${V}.${mac}`, { galleryId: A })).toBeNull();
+    }
+    const [, , proofMac] = (await signProofCookie(keys.proof, { galleryId: A, visitorId: V })).split('.');
+    expect(await verifyVisitorCookie(keys.visitor, `v1.${V}.${proofMac}`)).toBeNull();
+    expect(await verifyPreviewToken(keys.preview, `9999999999.${proofMac}`, { galleryId: A, now: NOW })).toBe(false);
+    expect(await verifyAccessCookie(keys.access, `v1.1.9999999999.${proofMac}`, { galleryId: A, passwordVersion: 1, now: NOW })).toBe(false);
+  });
+
+  it('is named mp_ + the first 12 hex digits of the gallery id', () => {
+    expect(proofCookieName(A)).toBe('mp_9a11e7000000');
+    expect(proofCookieName(A)).not.toBe(accessCookieName(A));
   });
 });

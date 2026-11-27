@@ -1,12 +1,26 @@
 import { logger } from '@repo/logger';
 import { isUuid } from '@repo/core/validation';
 
+import { stateListsStatement } from '../../db/queries/favorite_lists/public';
+import { stateMembersStatement } from '../../db/queries/favorites/public';
 import { galleryBySlugStatement, toPublicGalleryRow, type PublicGalleryDbRow, type PublicGalleryRow } from '../../db/queries/galleries/public';
 import { publicSetsStatement, type PublicSetRow } from '../../db/queries/photo_sets/public';
-import { publicPhotosStatement, type PublicPhotoRow } from '../../db/queries/photos/public';
+import { PUBLIC_PHOTO_PAGE, publicPhotosStatement, type PublicPhotoRow } from '../../db/queries/photos/public';
+import { stateRetouchStatement } from '../../db/queries/retouch_requests/public';
 import { gallerySettingsStatement, toSiteSettingRow, type SiteSettingDbRow } from '../../db/queries/site_settings/public';
+import { stateVisitorsStatement } from '../../db/queries/visitors/public';
+import { parseGallerySettings } from '../../galleries/gallerySettings';
 import { displayKey } from '../../galleries/keys';
 import { decodeCursor } from '../../galleries/sortKey';
+import {
+  proofCookieCandidates,
+  toVisitorState,
+  type StateListRow,
+  type StateMemberRow,
+  type StateRetouchRow,
+  type StateVisitorRow,
+  type VisitorState,
+} from '../../proofing/state';
 import { isSecureRequest, readCookie } from '../../security/request';
 import type { GalleryRoute } from '../routes';
 import {
@@ -14,16 +28,18 @@ import {
   VISITOR_TTL_SECONDS,
   accessCookieName,
   mintVisitorCookie,
+  proofCookieName,
   setCookieHeader,
   verifyAccessCookie,
   verifyPreviewToken,
+  verifyProofCookie,
   verifyVisitorCookie,
 } from './access';
 import type { EdgeGalleryDeps } from './deps';
 import { galleryHeaders } from './headers';
 import { injectGallery } from './inject';
 import { galleryErrorPage, galleryPageHtml } from './pages';
-import { galleryGateView, galleryPageView, viewPage, viewSets, viewStudio, type GalleryView, type ViewPage, type ViewSet, type ViewStudio } from './view';
+import { galleryGateView, galleryPageView, showsFilenames, viewPage, viewSets, viewStudio, type GalleryView, type ViewPage, type ViewSet, type ViewStudio } from './view';
 
 /**
  * `/g/<slug>` and `/g/<slug>/data` (plan p06 D6.1, D6.5, D6.8, D6.12): one handler for `worker.ts` and
@@ -36,6 +52,13 @@ import { galleryGateView, galleryPageView, viewPage, viewSets, viewStudio, type 
  * → open with a valid `mg_` cookie for its current `password_version`, else the gate (the page) or 401
  * (`/data`). Password galleries and previews need the derived keys: without them → 503
  * (`gallery_key_missing`); link galleries still open (without the visitor cookie).
+ *
+ * Proofing (plan p07 D7.8): on a page request with `mp_` cookies, the visitor's state reads join the
+ * FIRST batch (by slug and the cookies' unverified ids: the gallery id, which names the cookie and is in
+ * its MAC, is not known yet); once the gallery is read, only the id whose MAC verifies is kept, and only
+ * for a published gallery that opened. The state goes into `view.me`, never into the cache. `/data`
+ * carries none. With filenames shown, the cached photo tuples carry them (a settings change bumps
+ * `content_version`, so the cache key changes).
  */
 const CACHE_ORIGIN = 'https://cache.internal';
 const CACHE_TTL_SECONDS = 86_400;
@@ -94,13 +117,17 @@ function storeJson(deps: EdgeGalleryDeps, key: string, value: unknown): void {
   deps.waitUntil(deps.cache.put(key, entry).catch(() => logger.warn({ event: 'gallery_cache_put_failed' })));
 }
 
+const withFilenames = (gallery: PublicGalleryRow) => showsFilenames(parseGallerySettings(gallery.settings).value, gallery.purpose);
+
 async function firstView(gallery: PublicGalleryRow, deps: EdgeGalleryDeps): Promise<{ value: FirstView; hit: boolean }> {
   const key = galleryCacheKey(gallery, 'first', null);
   const cached = await cachedJson<FirstView>(deps, key);
   if (cached) return { value: cached, hit: true };
   const sets = await deps.db.all<PublicSetRow>(publicSetsStatement(gallery.id));
   const first = sets[0];
-  const page = first ? viewPage(first.id, await deps.db.all<PublicPhotoRow>(publicPhotosStatement(gallery.id, first.id, ''))) : null;
+  const page = first
+    ? viewPage(first.id, await deps.db.all<PublicPhotoRow>(publicPhotosStatement(gallery.id, first.id, '', PUBLIC_PHOTO_PAGE + 1, withFilenames(gallery))))
+    : null;
   const value: FirstView = { sets: viewSets(sets), page };
   storeJson(deps, key, value);
   return { value, hit: false };
@@ -116,7 +143,7 @@ async function dataPage(gallery: PublicGalleryRow, url: URL, deps: EdgeGalleryDe
   const key = galleryCacheKey(gallery, setId, cursor);
   const cached = await cachedJson<ViewPage>(deps, key);
   if (cached) return { value: cached, hit: true };
-  const rows = await deps.db.all<PublicPhotoRow>(publicPhotosStatement(gallery.id, setId, after));
+  const rows = await deps.db.all<PublicPhotoRow>(publicPhotosStatement(gallery.id, setId, after, PUBLIC_PHOTO_PAGE + 1, withFilenames(gallery)));
   // Nothing: an empty set of this gallery (200), or a set of another one (404). The join already
   // refused the foreign set's photos; this rare second read only tells the two apart.
   if (rows.length === 0) {
@@ -146,6 +173,14 @@ async function visitorCookie(request: Request, deps: EdgeGalleryDeps): Promise<s
   return setCookieHeader(VISITOR_COOKIE, await mintVisitorCookie(keys.visitor), { maxAge: VISITOR_TTL_SECONDS, secure });
 }
 
+/** This gallery's visitor (D7.8): the `mp_` cookie whose MAC verifies, on a published gallery; else null. */
+async function visitorState(request: Request, gallery: PublicGalleryRow, state: StateRows | null, deps: EdgeGalleryDeps): Promise<VisitorState | null> {
+  const keys = deps.config.keys;
+  if (!state || !keys || gallery.status !== 'published') return null;
+  const visitorId = await verifyProofCookie(keys.proof, readCookie(request.headers, proofCookieName(gallery.id)), { galleryId: gallery.id });
+  return visitorId ? toVisitorState(visitorId, state) : null;
+}
+
 function jsonError(status: number, error: string, errorCode: string, deps: EdgeGalleryDeps, head: boolean): Response {
   const headers = galleryHeaders({ mediaBaseUrl: deps.config.mediaBaseUrl, kind: 'data' });
   headers.set('Cache-Control', 'private, no-store');
@@ -161,12 +196,39 @@ function failure(route: GalleryRoute, kind: 'not-found' | 'unavailable', deps: E
   return galleryErrorPage(deps.assets, kind === 'not-found' ? 'notFound' : 'unavailable', { mediaBaseUrl: deps.config.mediaBaseUrl, head });
 }
 
-async function readGallery(route: GalleryRoute, deps: EdgeGalleryDeps): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio }> {
+type StateRows = { visitors: StateVisitorRow[]; lists: StateListRow[]; members: StateMemberRow[]; retouch: StateRetouchRow[] };
+
+async function readGallery(
+  route: GalleryRoute,
+  request: Request,
+  deps: EdgeGalleryDeps,
+): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio; state: StateRows | null }> {
+  // The proofing state rides on the page only, and only when the browser holds an `mp_` cookie at all.
+  const candidates = route.kind === 'page' && deps.config.keys ? proofCookieCandidates(request.headers.get('cookie')) : [];
+  const stateStatements =
+    candidates.length > 0
+      ? [
+          stateVisitorsStatement(route.slug, candidates),
+          stateListsStatement(route.slug, candidates),
+          stateMembersStatement(route.slug, candidates),
+          stateRetouchStatement(route.slug, candidates),
+        ]
+      : [];
   try {
-    const [galleryResult, settingsResult] = await deps.db.batch<Record<string, unknown>>([galleryBySlugStatement(route.slug), gallerySettingsStatement()]);
+    const [galleryResult, settingsResult, ...stateResults] = await deps.db.batch<Record<string, unknown>>([
+      galleryBySlugStatement(route.slug),
+      gallerySettingsStatement(),
+      ...stateStatements,
+    ]);
     const galleryRow = galleryResult?.rows[0] as PublicGalleryDbRow | undefined;
     const settings = new Map(((settingsResult?.rows ?? []) as SiteSettingDbRow[]).map((row) => toSiteSettingRow(row)).map((row) => [row.key, row.value] as const));
+    const rowsOf = <T,>(i: number) => (stateResults[i]?.rows ?? []) as T[];
+    const state: StateRows | null =
+      stateStatements.length > 0
+        ? { visitors: rowsOf<StateVisitorRow>(0), lists: rowsOf<StateListRow>(1), members: rowsOf<StateMemberRow>(2), retouch: rowsOf<StateRetouchRow>(3) }
+        : null;
     return {
+      state,
       gallery: galleryRow ? toPublicGalleryRow(galleryRow) : null,
       // Read fresh on every request, never from the photo cache: a new name or logo shows at once.
       studio: viewStudio(settings.get('studio') ?? null, deps.config.appName, { branding: settings.get('branding') ?? null, mediaBaseUrl: deps.config.mediaBaseUrl }),
@@ -179,7 +241,7 @@ async function readGallery(route: GalleryRoute, deps: EdgeGalleryDeps): Promise<
 export async function handleGalleryRequest(request: Request, route: GalleryRoute, deps: EdgeGalleryDeps): Promise<Response> {
   const head = request.method === 'HEAD';
   try {
-    const { gallery, studio } = await readGallery(route, deps);
+    const { gallery, studio, state } = await readGallery(route, request, deps);
     if (!gallery) return await failure(route, 'not-found', deps, head);
     const access = await decideAccess(request, gallery, deps);
     if (access === 'not-found') return await failure(route, 'not-found', deps, head);
@@ -208,7 +270,8 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     } else {
       const first = await firstView(gallery, deps);
       hit = first.hit;
-      view = galleryPageView({ gallery, studio, mediaBaseUrl: deps.config.mediaBaseUrl, ...first.value });
+      const me = await visitorState(request, gallery, state, deps);
+      view = galleryPageView({ gallery, studio, mediaBaseUrl: deps.config.mediaBaseUrl, ...first.value, hasKeys: deps.config.keys !== null, me });
     }
     let html: string;
     try {

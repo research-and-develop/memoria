@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
 import { useAppConfig } from '@/components/AppProvider';
 
-export type TurnstileAction = 'login' | 'gallery-gate';
+export type TurnstileAction = 'login' | 'gallery-gate' | 'gallery-proof';
 type TurnstileProps = {
   action: TurnstileAction;
   onToken: (token: string | null) => void;

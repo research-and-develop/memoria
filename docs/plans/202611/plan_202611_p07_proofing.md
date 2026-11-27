@@ -662,12 +662,46 @@ Milestones:
 - `settings.proofing`, `settings.identify` and `proofingOn()` are in `gallerySettings.ts`. New galleries store the defaults until T7.8 adds the fields.
 - The test helper is `makeVisitor` in `lib/testing/galleryHarness.ts`.
 
+**Commit 2 (T7.3, T7.4), lane B, 2026-11-27.**
+- **`mp_` and the proof key** are in `access.ts`: a fourth HKDF info, `signProofCookie` and `verifyProofCookie`. The visitor id is a lower-case UUID, and the full gallery id is in the MAC. Tests cover a valid, tampered and foreign cookie, and that no MAC of another kind verifies as `mp_` or the other way round.
+- **Deviation from D7.5's order: the gallery is read before the `mp_` MAC.** The MAC binds the full gallery id (D7.4), and the request only carries the slug. Nothing is counted or written before the cookie verifies:
+  - **The edge (`proof.ts`):** same-origin → an `mp_` cookie at all (no D1) → the gallery → the MAC → `mg_` → the body (read with a bound) → the rate limit (counted) → the write batch. That is three D1 round trips; waiting costs no CPU.
+  - **`requireVisitor`:** same-origin → the gallery → the MAC → `mg_` → the rate rule.
+  - The approved AGENTS.md wording ("before any write") holds as written.
+- **Identify** (`POST /api/g/[slug]/visitor`) reads the gallery **before** parsing the body, because what is asked is its `settings.identify` (D7.23). The IP counter still comes first, and Turnstile still runs before any write.
+  - The `either` box arrives as `contact`.
+  - A bad email is 400 `INVALID_EMAIL` in every mode (D7.23 named it for `either`); anything else is `INVALID_PARAMS`.
+  - The daily cap is a bounded read (`countVisitorsSince`) before the batch. It is a soft cap: a race may overshoot it by a few.
+  - `PATCH` (asked again) goes through `requireVisitor` with its own rule, `identity` (20 an hour).
+  - `visitor/forget` is exempt from the guard (lane A agreed): it only clears the cookie, after same-origin.
+- **Rate rules** live in the import-free `lib/proofing/limits.ts`: proof 120/10 min, identity 20/h, selection 20/h, notes 30/10 min, lists 30/h. Buckets are named `proofing:<action>:<visitor id>`. `visitorWindowStart` is pinned equal to `windowStart`.
+- **A flush is one batch of ≤ 11 statements**, the reads followed by one set-based statement per group over `json_each(?)` (≤ 7 parameters each; S7.1 is tested on D1 with 49 mixed ops):
+  - **Reads first:** the asked photos, and the visitor's lists with lock and size.
+  - **Writes:** the favourites in (hearts on, approve), the rejected in, the favourites out, the rejected out, named lists on, named lists off, retouch on, retouch off.
+  - **Last:** the counts.
+- **The refusals are named from the first reads, not from `changes`** (a refinement of D7.7). The reads, the writes' SQL predicates and the JS predicates are the same, and they run in one transaction, so a refusal says exactly what was skipped, and no follow-up read is needed. The reasons:
+  - **`off`:** the mode does not offer it (hearts in approval mode, verdicts in favourites mode), retouch is off, or a named list is not this visitor's.
+  - **`cap`:** the whole group is refused when the list's size plus the ids asked could pass 2,000, even when some ids are already in the list.
+  - A verdict is two statements. When its insert is refused (a hidden photo, or the cap), its delete half still applies. Both cases are edge cases the client never shows.
+- **The page state** (D7.8) joins the FIRST batch by slug and the unverified ids of the request's well-formed `mp_` cookies (≤ 20). After the MAC check, only the right visitor's rows are kept (`lib/proofing/state.ts`).
+  - The state goes into `view.me` and is never written to the cache (tested).
+  - `view.proofing` carries the settings and `identify`. It is `readOnly` on a draft preview, and null when proofing is off or the gallery keys are missing.
+  - `/data` and pages without an `mp_` cookie read no state.
+- **Filenames**: `publicPhotosStatement(…, withFilenames)` selects `p.filename` only when proofing is on and `filenames` is set (else NULL). The tuple then gains a 7th element. A settings change bumps `content_version`, so the cache key changes (tested).
+- **Other files:**
+  - `retouch.ts`, the kinds registry, is here (T7.10's chips and badges come later), because the parser checks kinds.
+  - The Turnstile action `gallery-proof` is added on the server and in the client's `TurnstileAction`.
+  - The development host is `app/g/[slug]/proof/route.ts`.
+  - `edge-graph` names the new edge files, and checks that `visitorRequest.ts` is not reached and would be refused.
+- **Docs:** AGENTS.md has the visitor-write exception (approved wording), the *Proof writes* edge rule, a `lib/proofing/` row and the guard. architecture.md has *Proofing: who you are and the proof writes*.
+- **Open:** S7.1's bundle-size check (the Worker grows < 20 KB) needs `npm run build:worker`, which waits for the owner's approval. On 2026-11-27 heavy builds were also on hold, because the machine was low on memory.
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
 - [x] T7.2 Photo and gallery purge hooks, the lock condition and pre-check, `settings.proofing`
-- [ ] T7.3 Proof key, `mp_`, `requireVisitor`, identify/forget routes, guard `visitor-routes-require-visitor`
-- [ ] T7.4 `POST /g/<slug>/proof` in `worker.ts`, page state, filenames (S7.1)
+- [x] T7.3 Proof key, `mp_`, `requireVisitor`, identify/forget routes, guard `visitor-routes-require-visitor`
+- [x] T7.4 `POST /g/<slug>/proof` in `worker.ts`, page state, filenames (S7.1: statements and parameters tested; the bundle size waits for `build:worker`)
 - [ ] T7.5 Client: store and queue, hearts, identify dialog, favourites bar, review, mobile bar
 - [ ] T7.6 Submit, reopen, `proofing.submitted`
 - [x] T7.7 `Progress` primitive
