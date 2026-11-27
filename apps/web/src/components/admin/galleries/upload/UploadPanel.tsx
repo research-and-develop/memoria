@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@repo/ui/button';
+import { Progress } from '@repo/ui/progress';
 import { Caption, Text } from '@repo/ui/typography';
 
 import { refusalMessage } from '@/lib/images/refusals';
@@ -54,7 +55,7 @@ export function UploadPanel({
   const failed = snapshot.files.filter((f) => f.status === 'failed' || f.status === 'cancelled');
   const resumed = snapshot.files.filter((f) => f.resumed && f.status === 'done').length;
   const folders = foldersOf(snapshot.files);
-  const fraction = snapshot.bytes.total > 0 ? snapshot.bytes.sent / snapshot.bytes.total : 0;
+  const percent = snapshot.bytes.total > 0 ? Math.round((snapshot.bytes.sent / snapshot.bytes.total) * 100) : 0;
 
   return (
     <section aria-label="Upload" className="flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:p-5">
@@ -76,9 +77,7 @@ export function UploadPanel({
       </div>
 
       {snapshot.running && (
-        <div role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)} className="h-2 overflow-hidden rounded-full bg-wash">
-          <div className="h-full rounded-full bg-accent transition-[width] motion-reduce:transition-none" style={{ width: `${Math.round(fraction * 100)}%` }} />
-        </div>
+        <Progress aria-label="Upload progress" value={percent} max={100} valueText={`${percent}%`} />
       )}
 
       {folders.length > 0 && <Caption>Into the sets of their folders: {folders.map(([name, n]) => `${name} (${n})`).join(', ')}.</Caption>}

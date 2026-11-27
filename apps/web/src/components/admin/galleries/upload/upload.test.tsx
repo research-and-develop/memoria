@@ -97,7 +97,9 @@ describe('UploadPanel', () => {
     const files = [...Array.from({ length: 6 }, (_, i) => f(`d${i}.jpg`, 'done')), ...Array.from({ length: 6 }, (_, i) => f(`q${i}.jpg`, 'queued'))];
     panel(snap(files, { bytes: { sent: 50 * 1024 * 1024, total: 100 * 1024 * 1024 } }), { onCancel });
     expect(screen.getByText('Uploading 6 of 12 photos · 50.0 MB of 100 MB · about 1 min left')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'Upload progress' })).toHaveAttribute('aria-valuenow', '50');
+    const bar = screen.getByRole('progressbar', { name: 'Upload progress' });
+    expect(bar).toHaveAttribute('aria-valuenow', '50');
+    expect(bar).toHaveAttribute('aria-valuetext', '50%');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();

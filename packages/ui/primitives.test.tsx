@@ -5,6 +5,7 @@ import { Button, buttonClassName } from './button';
 import { twMerge } from './cn';
 import { Checkbox, FormField, Input } from './input';
 import { Pill, type PillTone } from './layout';
+import { Progress, progressValueText } from './progress';
 import { Heading, Text } from './typography';
 
 describe('Button', () => {
@@ -150,4 +151,68 @@ describe('typography', () => {
     expect(screen.getByText('Section').className).toMatch(/text-title .*font-title/);
     expect(screen.getByText('42').className).toMatch(/text-stat .*font-bold/);
   });
+});
+
+describe('Progress', () => {
+  const bar = () => screen.getByRole('progressbar', { name: 'Favourites' });
+  const fill = () => bar().firstElementChild as HTMLElement;
+
+  it('reports min, max, now and a value text ("12 of 50") with an accent fill at that width', () => {
+    render(<Progress aria-label="Favourites" value={12} max={50} />);
+    expect(bar()).toHaveAttribute('aria-valuemin', '0');
+    expect(bar()).toHaveAttribute('aria-valuemax', '50');
+    expect(bar()).toHaveAttribute('aria-valuenow', '12');
+    expect(bar()).toHaveAttribute('aria-valuetext', '12 of 50');
+    expect(fill().className).toContain('bg-accent');
+    expect(fill().style.width).toBe('24%');
+  });
+
+  it('takes the caller’s value text ("12 of 50 included")', () => {
+    render(<Progress aria-label="Favourites" value={12} max={50} valueText="12 of 50 included" />);
+    expect(bar()).toHaveAttribute('aria-valuetext', '12 of 50 included');
+  });
+
+  it('past the max: the alert fill, the bar full, now clamped to max, the text says how many over', () => {
+    render(<Progress aria-label="Favourites" value={53} max={50} />);
+    expect(fill().className).toContain('bg-alert');
+    expect(fill().className).not.toContain('bg-accent');
+    expect(fill().style.width).toBe('100%');
+    expect(bar()).toHaveAttribute('aria-valuenow', '50');
+    expect(bar()).toHaveAttribute('aria-valuetext', '53 of 50, 3 over');
+  });
+
+  it('exactly at the max is not over', () => {
+    render(<Progress aria-label="Favourites" value={50} max={50} />);
+    expect(fill().className).toContain('bg-accent');
+    expect(fill().style.width).toBe('100%');
+  });
+
+  it.each([
+    ['no max', undefined],
+    ['a zero max', 0],
+    ['a negative max', -5],
+    ['a NaN max', Number.NaN],
+  ])('renders nothing with %s (only text shows when no number is included)', (_label, max) => {
+    const { container } = render(<Progress aria-label="Favourites" value={12} max={max} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('a negative or NaN value reads as 0', () => {
+    render(<Progress aria-label="Favourites" value={Number.NaN} max={10} />);
+    expect(bar()).toHaveAttribute('aria-valuenow', '0');
+    expect(fill().style.width).toBe('0%');
+  });
+
+  it('does not animate under prefers-reduced-motion; a caller can resize the track', () => {
+    render(<Progress aria-label="Favourites" value={1} max={2} className="h-1.5" />);
+    expect(fill().className).toContain('motion-reduce:transition-none');
+    expect(bar().className).toContain('h-1.5');
+    expect(bar().className).not.toMatch(/(?<![\w-])h-2(?![\w-])/);
+  });
+
+  it.each([
+    [12, 50, '12 of 50'],
+    [50, 50, '50 of 50'],
+    [51, 50, '51 of 50, 1 over'],
+  ])('progressValueText(%d, %d) = %s', (value, max, text) => expect(progressValueText(value, max)).toBe(text));
 });

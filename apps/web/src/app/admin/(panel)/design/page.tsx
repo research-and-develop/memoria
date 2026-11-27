@@ -11,6 +11,7 @@ import { GalleryThemes } from './GalleryThemes';
 import { GalleryTypography } from './GalleryTypography';
 import { LightboxPalette } from './LightboxPalette';
 import { PickersDemo } from './PickersDemo';
+import { ProgressDemo } from './ProgressDemo';
 import { ShapesShowcase } from './ShapesShowcase';
 import { TabsChipsDemo } from './TabsChipsDemo';
 import { TypeScale } from './TypeScale';
@@ -50,6 +51,13 @@ export default function DesignPage() {
         note="Keyboard: Tab to the selected tab; the arrow keys move (the set chips select on Enter). Chips grow to 44 px on a touch screen. The scrim is only for badges and buttons on a photo."
       >
         <TabsChipsDemo />
+      </DesignSection>
+      <DesignSection
+        id="progress"
+        title="Progress"
+        note="Accent fill on the line track; past the maximum the bar stays full in the alert colour and the text says how many over. No animation under reduced motion."
+      >
+        <ProgressDemo />
       </DesignSection>
       <DesignSection id="shapes" title="Pills, cards, radii, focus">
         <ShapesShowcase />

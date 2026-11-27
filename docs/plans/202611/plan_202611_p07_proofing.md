@@ -512,6 +512,13 @@ scripts/guards/visitor-routes-require-visitor.test.ts      D7.5
   the nudge.
 - **T7.7** `Progress` in `packages/ui` (+ `/admin/design` section, `primitives.test.tsx`), and
   `UploadPanel` switched to it.
+  - *Built (2026-11-27, lane C):* `packages/ui/progress.tsx` (`Progress`, `progressValueText`). The
+    default value text is "12 of 50" ("53 of 50, 3 over"); a caller passes its own ("… included").
+    `aria-valuenow` is clamped to 0…max (ARIA), the value text carries the real count. A max that is
+    missing, zero, negative or NaN renders nothing. The track is `line`, not `wash`: `wash` is a
+    gallery's own surface. `UploadPanel` passes `max={100}` and "50%". The design page has a live
+    section (−5/+5, *Go over*). For commit 4: `alert` is the studio's orange in every gallery theme
+    (gallery.mjs *unused*), so check the over-max fill against the dark gallery's track.
 - **T7.8** Studio: proofing fields in New gallery and the *Client proofing* settings card; grid heart
   badges; the *Proofing* card; the delete card's warning.
 
@@ -663,7 +670,7 @@ Milestones:
 - [ ] T7.4 `POST /g/<slug>/proof` in `worker.ts`, page state, filenames (S7.1)
 - [ ] T7.5 Client: store and queue, hearts, identify dialog, favourites bar, review, mobile bar
 - [ ] T7.6 Submit, reopen, `proofing.submitted`
-- [ ] T7.7 `Progress` primitive
+- [x] T7.7 `Progress` primitive
 - [ ] T7.8 Studio: proofing settings, heart badges, Proofing card
 - [ ] T7.9 Notes: threads, reply, unread, digest (M2)
 - [ ] T7.10 Retouch requests (M2)
