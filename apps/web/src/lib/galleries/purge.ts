@@ -19,7 +19,7 @@ import { jobStatement, type JobCondition } from '@/lib/jobs/enqueue';
 import type { JobKind } from '@/lib/jobs/types';
 
 import { photoKeys } from './keys';
-import { PHOTO_DEPENDENT_DELETES } from './photoDependents';
+import { GALLERY_DEPENDENT_DELETES, PHOTO_DEPENDENT_DELETES } from './photoDependents';
 
 /**
  * The purge jobs (plan p05 → Jobs, D5.17), run by the relay. RELAY-SAFE: query modules, `keys.ts`,
@@ -185,6 +185,7 @@ export const galleryPurgeJob: JobKind<GalleryPurgePayload> = {
     } else {
       await batch([
         ...rows,
+        ...GALLERY_DEPENDENT_DELETES.map((build) => build({ galleryId, purgeBefore })),
         deletePurgedGallerySetsStatement({ galleryId, purgeBefore }),
         deleteGalleryStatement({ id: galleryId, purgeBefore }),
         conditionalAuditStatement(

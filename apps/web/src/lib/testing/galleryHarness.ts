@@ -1,9 +1,11 @@
-import { batch, type Db } from '@repo/db/client';
+import { batch, statement, type Db } from '@repo/db/client';
 
 import { markReadyStatement, insertUploadingPhotoStatement } from '@/lib/db/queries/photos';
 import { photoUpload } from '@/lib/db/queries/galleries/testFixtures';
 import { incrementSetCountsStatement, listSets } from '@/lib/db/queries/photo_sets';
-import { coverDefaultStatement, galleryCountStatement } from '@/lib/db/queries/galleries';
+import { coverDefaultStatement, galleryCountStatement, publishStatement } from '@/lib/db/queries/galleries';
+import { insertSystemListsStatement } from '@/lib/db/queries/favorite_lists';
+import { insertVisitorStatement } from '@/lib/db/queries/visitors';
 import { createGallery } from '@/lib/galleries/galleries';
 import { parseGalleryInput } from '@/lib/galleries/parseGalleryInput';
 import { BRANDING_DEFAULTS } from '@/lib/settings/parseBrandingInput';
@@ -35,4 +37,32 @@ export async function makeReadyPhotos(db: Db, galleryId: string, setId: string, 
     { db },
   );
   return photos.map((p) => p.id);
+}
+
+/**
+ * Test-only (plan p07): publishes the gallery, then a visitor with its two system lists, its hearts
+ * (raw rows: the proof ops are worker.ts's) and, with `submit`, a submitted selection.
+ */
+export async function makeVisitor(
+  db: Db,
+  galleryId: string,
+  over: { name?: string | null; email?: string | null; hearts?: readonly string[]; submit?: boolean; now?: string } = {},
+): Promise<{ id: string; favouritesId: string; rejectedId: string }> {
+  const now = over.now ?? new Date().toISOString();
+  const id = crypto.randomUUID();
+  const favouritesId = crypto.randomUUID();
+  const rejectedId = crypto.randomUUID();
+  await batch(
+    [
+      publishStatement({ id: galleryId, now }),
+      insertVisitorStatement({ id, galleryId, mvId: null, name: over.name === undefined ? 'Maria' : over.name, email: over.email ?? null, now }),
+      insertSystemListsStatement({ visitorId: id, galleryId, favouritesId, rejectedId, now }),
+      ...(over.hearts ?? []).map((photoId) =>
+        statement('INSERT INTO favorites (list_id, photo_id, gallery_id, created_at) VALUES (?, ?, ?, ?)', [favouritesId, photoId, galleryId, now]),
+      ),
+      ...(over.submit ? [statement('UPDATE favorite_lists SET submitted_at = ?, submit_count = 1 WHERE id = ?', [now, favouritesId])] : []),
+    ],
+    { db },
+  );
+  return { id, favouritesId, rejectedId };
 }

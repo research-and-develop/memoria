@@ -8,7 +8,7 @@ import { hashPassword } from '@/lib/auth/password';
 import { getGallery } from '@/lib/db/queries/galleries';
 import { listSets } from '@/lib/db/queries/photo_sets';
 import { getPhotos } from '@/lib/db/queries/photos';
-import { makeGallery, makeReadyPhotos } from '@/lib/testing/galleryHarness';
+import { makeGallery, makeReadyPhotos, makeVisitor } from '@/lib/testing/galleryHarness';
 import { adminCookie, jsonRequest, params } from '@/lib/testing/routeHarness';
 import { TEST_TOTP_KEY_B64 } from '@/lib/testing/twoFactorHarness';
 
@@ -142,6 +142,27 @@ describe('bulk', () => {
     await flushDeferred();
     expect(nudgeCount()).toBe(2);
     expect(await getGallery(g.id, db())).toMatchObject({ photo_count: 0, cover_photo_id: null });
+  });
+
+  it('a photo in a submitted selection cannot be hidden or deleted (409 with the count); move and show still work (p07 D7.11)', async () => {
+    const g = await makeGallery(testDb.db);
+    const [a, b, c] = await makeReadyPhotos(testDb.db, g.id, g.setId, 3);
+    await makeVisitor(testDb.db, g.id, { hearts: [a!, b!], submit: true });
+    for (const action of ['hide', 'delete']) {
+      const res = await bulk(g.id, { action, ids: [a, b, c] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ errorCode: 'PHOTO_IN_SELECTION', details: { count: 2, message: '2 of these photos are in a submitted selection. Ask the client to reopen it first.' } });
+    }
+    expect((await getPhotos({ galleryId: g.id, ids: [a!, b!, c!] }, db())).map((p) => [p.status, p.hidden])).toEqual([
+      ['ready', false],
+      ['ready', false],
+      ['ready', false],
+    ]);
+    const add = await setsRoute.POST(jsonRequest(`/api/admin/galleries/${g.id}/sets`, { name: 'Two' }, { cookie }), params({ id: g.id }));
+    const two = ((await json(add)).data as { id: string }).id;
+    expect((await json(await bulk(g.id, { action: 'move', ids: [a], setId: two }))).data).toEqual({ changed: 1 });
+    expect((await json(await bulk(g.id, { action: 'hide', ids: [c] }))).data).toEqual({ changed: 1 });
+    expect((await json(await bulk(g.id, { action: 'show', ids: [c] }))).data).toEqual({ changed: 1 });
   });
 
   it('refuses more than 90 ids or an unknown action (400)', async () => {

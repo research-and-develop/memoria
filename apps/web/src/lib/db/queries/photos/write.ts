@@ -125,21 +125,24 @@ export function bulkMoveStatement(input: { galleryId: string; ids: readonly stri
   );
 }
 
-/** Hide or show ready photos; a photo already in that state is not written (no bump, no audit). */
-export function bulkHideStatement(input: { galleryId: string; ids: readonly string[]; hidden: boolean; batchNow: string }): Statement {
+/**
+ * Hide or show ready photos; a photo already in that state is not written (no bump, no audit). `unless`:
+ * an SQL condition on `photos` that keeps a photo untouched (Phase 7's lock, `PHOTO_LOCK_CONDITION`).
+ */
+export function bulkHideStatement(input: { galleryId: string; ids: readonly string[]; hidden: boolean; batchNow: string; unless?: string }): Statement {
   checkIds('bulkHideStatement', input.ids);
   const to = input.hidden ? 1 : 0;
   return statement(
-    `UPDATE photos SET hidden = ?, updated_at = ? WHERE gallery_id = ? AND id IN (${ids(input.ids.length)}) AND status = 'ready' AND hidden = ?`,
+    `UPDATE photos SET hidden = ?, updated_at = ? WHERE gallery_id = ? AND id IN (${ids(input.ids.length)}) AND status = 'ready' AND hidden = ?${input.unless ? ` AND NOT (${input.unless})` : ''}`,
     [to, input.batchNow, input.galleryId, ...input.ids, 1 - to],
   );
 }
 
-/** Delete ready photos: `deleted`, and the hash released (D5.9) so dropping the file again uploads it anew. */
-export function bulkDeleteStatement(input: { galleryId: string; ids: readonly string[]; batchNow: string }): Statement {
+/** Delete ready photos: `deleted`, and the hash released (D5.9) so dropping the file again uploads it anew. `unless`: as for hide. */
+export function bulkDeleteStatement(input: { galleryId: string; ids: readonly string[]; batchNow: string; unless?: string }): Statement {
   checkIds('bulkDeleteStatement', input.ids);
   return statement(
-    `UPDATE photos SET status = 'deleted', sha256 = NULL, updated_at = ? WHERE gallery_id = ? AND id IN (${ids(input.ids.length)}) AND status = 'ready'`,
+    `UPDATE photos SET status = 'deleted', sha256 = NULL, updated_at = ? WHERE gallery_id = ? AND id IN (${ids(input.ids.length)}) AND status = 'ready'${input.unless ? ` AND NOT (${input.unless})` : ''}`,
     [input.batchNow, input.galleryId, ...input.ids],
   );
 }

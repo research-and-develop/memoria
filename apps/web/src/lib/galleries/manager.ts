@@ -23,7 +23,7 @@ import { nudgeRelay } from '@/lib/jobs/enqueue';
 
 import { adminThumbs } from './adminImages';
 import { requireGallery } from './galleries';
-import { photoChangeGuard, type PhotoChange } from './photoDependents';
+import { lockedAgainst, PHOTO_LOCK_CONDITION, photoChangeGuard, type PhotoChange } from './photoDependents';
 import { mediaPurgeJobStatement } from './purge';
 import { endBound, keysBetween } from './orderKeys';
 import type { SplitInput } from './parseManagerInput';
@@ -125,7 +125,8 @@ export async function bulkPhotos(galleryId: string, ids: readonly string[], bulk
   if (bulk.action === 'move' && !gallery.sets.some((s) => s.id === bulk.setId)) {
     throw new AppError('Set of another gallery', 'INVALID_SET', { status: 400, field: 'setId', message: 'Choose a set of this gallery.' });
   }
-  await photoChangeGuard(galleryId, ids, bulk.action as PhotoChange);
+  await photoChangeGuard(ids, bulk.action as PhotoChange, opts);
+  const unless = lockedAgainst(bulk.action as PhotoChange) ? PHOTO_LOCK_CONDITION : undefined;
   const before = await getPhotos({ galleryId, ids }, opts);
   const touchedSets = [...new Set([...before.map((p) => p.set_id), ...(bulk.action === 'move' ? [bulk.setId] : [])])];
   const batchNow = new Date().toISOString();
@@ -133,8 +134,8 @@ export async function bulkPhotos(galleryId: string, ids: readonly string[], bulk
     bulk.action === 'move'
       ? bulkMoveStatement({ galleryId, ids, setId: bulk.setId, batchNow })
       : bulk.action === 'delete'
-        ? bulkDeleteStatement({ galleryId, ids, batchNow })
-        : bulkHideStatement({ galleryId, ids, hidden: bulk.action === 'hide', batchNow });
+        ? bulkDeleteStatement({ galleryId, ids, batchNow, unless })
+        : bulkHideStatement({ galleryId, ids, hidden: bulk.action === 'hide', batchNow, unless });
   const statements: Statement[] = [
     change,
     audit(galleryId, `Photos: ${bulk.action}`, { event: `photos.${bulk.action}`, count: ids.length }),

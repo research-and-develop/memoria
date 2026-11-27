@@ -31,6 +31,28 @@ export type Processing = {
   ext: 'webp';
 };
 
+/** How a client chooses (plan p07 D7.2): hearts, or approve/reject (D7.18). */
+export type ProofingMode = 'favourites' | 'approval';
+
+/**
+ * Proofing (plan p07 D7.2). `enabled: null` = by purpose (on for selection galleries, off for sharing
+ * ones: `proofingOn`); `included` = the number of photos included, or null for none.
+ */
+export type Proofing = {
+  enabled: boolean | null;
+  mode: ProofingMode;
+  included: number | null;
+  notes: boolean;
+  retouch: boolean;
+  filenames: boolean;
+};
+
+/**
+ * What a visitor is asked before their first heart or download (plan p07 D7.23, shared with Phase 9):
+ * nothing, a name (email optional), an email (name optional), or one *Email or name* box.
+ */
+export type VisitorIdentify = 'none' | 'name' | 'email' | 'either';
+
 export type GallerySettings = {
   processing: Processing;
   theme: GalleryTheme;
@@ -42,12 +64,18 @@ export type GallerySettings = {
   sort: GallerySort;
   /** Plain text shown under the cover (never HTML). */
   welcome: string;
+  proofing: Proofing;
+  identify: VisitorIdentify;
 };
 
 export const GALLERY_THEME_IDS: readonly GalleryTheme[] = ['light', 'dark', 'auto'];
 export const GALLERY_GRIDS: readonly GalleryGrid[] = ['masonry', 'justified', 'square'];
 export const GALLERY_SORTS: readonly GallerySort[] = ['filename', 'taken', 'custom'];
 export const WELCOME_MAX = 1000;
+export const PROOFING_MODES: readonly ProofingMode[] = ['favourites', 'approval'];
+export const VISITOR_IDENTIFY: readonly VisitorIdentify[] = ['none', 'name', 'email', 'either'];
+/** The bounds of `proofing.included` (D7.2). */
+export const INCLUDED_BOUNDS = [1, 5000] as const;
 /** Phase 4's bounds of a generated size (LONG_EDGE_MIN/MAX, QUALITY_MIN/MAX): pinned by the test. */
 export const SIZE_BOUNDS = { longEdge: [400, 4096], quality: [40, 95] } as const;
 
@@ -60,7 +88,14 @@ export const DEFAULT_GALLERY_SETTINGS: GallerySettings = {
   grid: 'masonry',
   sort: 'filename',
   welcome: '',
+  proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false },
+  identify: 'name',
 };
+
+/** Whether a gallery takes hearts (D7.2): the explicit switch, else by purpose. */
+export function proofingOn(settings: Pick<GallerySettings, 'proofing'>, purpose: 'selection' | 'sharing'): boolean {
+  return settings.proofing.enabled ?? purpose === 'selection';
+}
 
 const ID_RE = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -72,6 +107,32 @@ function parseSize(value: unknown): ProcessingSize | null {
   if (!isRecord(value)) return null;
   const { longEdge, quality } = value;
   return isIntIn(longEdge, SIZE_BOUNDS.longEdge) && isIntIn(quality, SIZE_BOUNDS.quality) ? { longEdge, quality } : null;
+}
+
+/** Field by field: an invalid field reads as its default and is named `proofing.<field>`. */
+function parseProofing(value: unknown, invalid: string[]): Proofing {
+  const d = DEFAULT_GALLERY_SETTINGS.proofing;
+  if (value === undefined) return d;
+  if (!isRecord(value)) {
+    invalid.push('proofing');
+    return d;
+  }
+  const field = <K extends keyof Proofing>(key: K, ok: (v: unknown) => boolean): Proofing[K] => {
+    const v = value[key];
+    if (v === undefined) return d[key];
+    if (ok(v)) return v as Proofing[K];
+    invalid.push(`proofing.${key}`);
+    return d[key];
+  };
+  const isBool = (v: unknown) => typeof v === 'boolean';
+  return {
+    enabled: field('enabled', (v) => v === null || isBool(v)),
+    mode: field('mode', (v) => typeof v === 'string' && (PROOFING_MODES as readonly string[]).includes(v)),
+    included: field('included', (v) => v === null || isIntIn(v, INCLUDED_BOUNDS)),
+    notes: field('notes', isBool),
+    retouch: field('retouch', isBool),
+    filenames: field('filenames', isBool),
+  };
 }
 
 function parseProcessing(value: unknown): Processing | null {
@@ -128,6 +189,8 @@ export function parseGallerySettings(json: unknown): { value: GallerySettings; i
       grid: pick('grid', oneOf(GALLERY_GRIDS), d.grid),
       sort: pick('sort', oneOf(GALLERY_SORTS), d.sort),
       welcome: pick('welcome', isWelcome, d.welcome),
+      proofing: parseProofing(source.proofing, invalid),
+      identify: pick('identify', oneOf(VISITOR_IDENTIFY), d.identify),
     },
     invalid,
   };

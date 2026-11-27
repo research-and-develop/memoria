@@ -8,7 +8,7 @@ import { DEFAULT_PAIRING } from '@repo/ui/theme/galleryFonts';
 import { BRANDING_DEFAULTS, GRID_STYLES } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS, LONG_EDGE_MAX, LONG_EDGE_MIN, QUALITY_MAX, QUALITY_MIN } from '@/lib/settings/parseGalleryDefaultsInput';
 
-import { DEFAULT_GALLERY_SETTINGS, GALLERY_GRIDS, GALLERY_THEME_IDS, parseGallerySettings, SIZE_BOUNDS } from './gallerySettings';
+import { DEFAULT_GALLERY_SETTINGS, GALLERY_GRIDS, GALLERY_THEME_IDS, parseGallerySettings, proofingOn, SIZE_BOUNDS } from './gallerySettings';
 
 describe('gallerySettings', () => {
   it('has no imports at all (worker.ts and the relay reach it)', () => {
@@ -39,6 +39,8 @@ describe('gallerySettings', () => {
     ['grid', { grid: 'grid' }],
     ['sort', { sort: 'random' }],
     ['welcome', { welcome: 'x'.repeat(1001) }],
+    ['identify', { identify: 'phone' }],
+    ['proofing', { proofing: 'on' }],
     ['processing', { processing: { display: { longEdge: 100, quality: 75 }, thumb: { longEdge: 800, quality: 70 } } }],
     ['processing', { processing: { display: { longEdge: 1600, quality: 75 }, thumb: { longEdge: 800, quality: 70 }, watermark: 'yes' } }],
   ])('an invalid %s reads as its default and is reported', (field, settings) => {
@@ -53,5 +55,43 @@ describe('gallerySettings', () => {
     const processing = { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 800, quality: 70 }, watermark, ext: 'webp' };
     expect(parseGallerySettings({ processing, accent: 'rose', welcome: 'Hello' }).value).toMatchObject({ processing, accent: 'rose', welcome: 'Hello' });
     expect(parseGallerySettings('not json').invalid).toEqual(['settings']);
+  });
+});
+
+describe('gallerySettings: proofing (plan p07 D7.2, D7.23)', () => {
+  it('defaults: by purpose, hearts, no number, notes and retouch on, filenames off; asks a name', () => {
+    expect(DEFAULT_GALLERY_SETTINGS.proofing).toEqual({ enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false });
+    expect(DEFAULT_GALLERY_SETTINGS.identify).toBe('name');
+  });
+
+  it.each([
+    [null, 'selection', true],
+    [null, 'sharing', false],
+    [true, 'sharing', true],
+    [false, 'selection', false],
+  ] as const)('enabled %s on a %s gallery → proofing on: %s', (enabled, purpose, on) => {
+    expect(proofingOn({ proofing: { ...DEFAULT_GALLERY_SETTINGS.proofing, enabled } }, purpose)).toBe(on);
+  });
+
+  it('keeps valid fields', () => {
+    const proofing = { enabled: true, mode: 'approval', included: 50, notes: false, retouch: false, filenames: true };
+    expect(parseGallerySettings({ proofing, identify: 'either' })).toEqual({ value: { ...DEFAULT_GALLERY_SETTINGS, proofing, identify: 'either' }, invalid: [] });
+  });
+
+  it.each([
+    ['enabled', 'yes'],
+    ['mode', 'stars'],
+    ['included', 0],
+    ['included', 5001],
+    ['included', 2.5],
+    ['notes', 1],
+    ['retouch', null],
+    ['filenames', 'true'],
+  ])('an invalid proofing.%s (%j) reads as its default, the other fields kept', (field, bad) => {
+    const { value, invalid } = parseGallerySettings({ proofing: { included: 12, [field]: bad } });
+    expect(invalid).toEqual([`proofing.${field}`]);
+    const key = field as keyof typeof value.proofing;
+    expect(value.proofing[key]).toEqual(DEFAULT_GALLERY_SETTINGS.proofing[key]);
+    if (field !== 'included') expect(value.proofing.included).toBe(12);
   });
 });

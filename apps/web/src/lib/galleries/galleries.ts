@@ -29,7 +29,7 @@ import { readWatermark, watermarkImageUrl } from '@/lib/settings/watermark';
 import { settingsCipher } from '@/lib/settings/secrets';
 
 import { adminThumbs } from './adminImages';
-import { parseGallerySettings, type GallerySettings } from './gallerySettings';
+import { DEFAULT_GALLERY_SETTINGS, parseGallerySettings, type GallerySettings } from './gallerySettings';
 import type { GalleryCreateInput, GalleryPatchInput } from './parseGalleryInput';
 import { sealGalleryPassword } from './password';
 import { GALLERY_PURGE_AFTER_MS, galleryPurgeJobStatement, galleryPurgeRef } from './purge';
@@ -103,6 +103,8 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
     grid: input.grid,
     sort: input.sort,
     welcome: input.welcome,
+    proofing: DEFAULT_GALLERY_SETTINGS.proofing, // plan p07 T7.8 adds the New gallery fields
+    identify: DEFAULT_GALLERY_SETTINGS.identify,
   };
   const base = input.slugBase ?? slugBase(input.title);
   const now = new Date().toISOString();

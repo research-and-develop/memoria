@@ -483,6 +483,11 @@ D1 for tests. Rules: [AGENTS.md → Data rules](../AGENTS.md#data-rules-d1--non-
 | `galleries` | one per client gallery (Phase 5): slug, purpose, status, access (the password **sealed**, never hashed), `settings` JSON (processing profile, look, sort), stored counts, `content_version`, soft delete |
 | `photo_sets` | a gallery's sets (≤ 50), ordered by `position`, with a stored count of visible ready photos |
 | `photos` | one per uploaded photo: the original's metadata, the derivatives' `rev`/extension, `sha256` (unique per gallery until deleted), `sort_key`, `status` (`uploading` → `ready` → `deleted`), `hidden` |
+| `visitors` | a client in one gallery (Phase 7), recognised by the signed `mp_` cookie: what they typed (name and/or email, or nothing: `settings.identify`) |
+| `favorite_lists` | a visitor's lists: `favourites` (the selection; locked while `submitted_at` is set), `rejected` (approval mode), `named` (shareable by token) |
+| `favorites` | a photo in a list |
+| `retouch_requests` | one per (visitor, photo, kind) |
+| `photo_comments` | notes: one thread per (photo, visitor), the visitor's notes and the studio's replies |
 
 **Galleries, sets and photos** (plan p05 → Data, migration `0006`):
 
@@ -508,3 +513,18 @@ D1 for tests. Rules: [AGENTS.md → Data rules](../AGENTS.md#data-rules-d1--non-
 - **Budgets**: an 800-photo upload writes ≈ 6,000 rows (of 100k a day); a sort change of 800 photos ≈
   1,600. Query modules: `lib/db/queries/galleries`, `photo_sets`, `photos`; `GalleryRow` never carries the
   sealed password (`getGalleryPasswordSealed` only).
+
+**Proofing** (plan p07 → Data, migration `0008`):
+
+- **Every proofing row names its gallery and references the photo AND the gallery** (`uq_photos_id_gallery`,
+  composite FKs, like `fk_photos_set`), so no heart, request or note can point at another gallery's photo.
+  Visitors and lists are tied the same way (`uq_visitors_id_gallery`, `uq_favorite_lists_id_gallery`).
+- **The hooks** live in `lib/galleries/photoDependents.ts`: `PHOTO_DEPENDENT_DELETES` (hearts, retouch
+  requests, notes of ≤ 90 photos, each only while its photo is still purgeable: deleted, or its gallery
+  deleted) run before every purge's photo delete; `GALLERY_DEPENDENT_DELETES` (lists, then visitors,
+  guarded by the purge condition) run in `gallery.purge`'s last batch. A restore racing a purge keeps
+  everything.
+- **The lock**: a photo in a submitted selection cannot be hidden or deleted. The manager pre-checks
+  (409 `PHOTO_IN_SELECTION` with the count) and the bulk statement carries the condition
+  (`PHOTO_LOCK_CONDITION`), so a submit landing in between still loses no photo. Move and show stay allowed.
+- Counts are derived (no counter columns): the caps are bounded reads in the writes.

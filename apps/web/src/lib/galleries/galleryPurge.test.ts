@@ -13,6 +13,7 @@ import { insertUploadingPhotoStatement, markReadyStatement, PURGE_BATCH, type Ph
 import { jobStatement } from '@/lib/jobs/enqueue';
 import { housekeepingJob } from '@/lib/jobs/housekeeping';
 import { runDueJobs } from '@/lib/jobs/runner';
+import { makeVisitor } from '@/lib/testing/galleryHarness';
 
 import { photoKeys } from './keys';
 import { galleryPurgeJobStatement, galleryPurgeRef } from './purge';
@@ -83,6 +84,30 @@ describe('gallery.purge', () => {
     expect(await count('photos', other.id)).toBe(1);
     const audit = await all<{ summary: string }>(statement(`SELECT summary FROM audit_log WHERE entity_id = ? AND action = 'delete'`, [id]));
     expect(audit).toEqual([{ summary: 'Purged a deleted gallery' }]);
+  });
+
+  it('deletes the proofing rows: the photos’ hearts, retouch and notes, then the lists and the visitors (p07 D7.12)', async () => {
+    const { id, setId } = await gallery();
+    const p = photoUpload(id, setId, { now: at(1) });
+    await stored(p);
+    const v = await makeVisitor(testDb.db, id, { hearts: [p.id], submit: true, now: at(2) });
+    await run(statement('INSERT INTO retouch_requests (visitor_id, photo_id, kind, gallery_id) VALUES (?, ?, ?, ?)', [v.id, p.id, 'crop', id]));
+    await run(statement(`INSERT INTO photo_comments (id, gallery_id, photo_id, visitor_id, author, body) VALUES (?, ?, ?, ?, 'visitor', 'Hi')`, [uuid('c0'), id, p.id, v.id]));
+    await deleted(id, 10);
+
+    expect(await runAt(10 + 7 * DAY + 1)).toMatchObject({ done: 1 });
+    for (const table of ['favorites', 'retouch_requests', 'photo_comments', 'favorite_lists', 'visitors', 'galleries']) expect(await count(table, id)).toBe(0);
+  });
+
+  it('a gallery restored before its purge keeps its visitors and their hearts', async () => {
+    const { id, setId } = await gallery();
+    const p = photoUpload(id, setId, { now: at(1) });
+    await stored(p);
+    await makeVisitor(testDb.db, id, { hearts: [p.id], now: at(2) });
+    await deleted(id, 10, 10);
+    await run(restoreGalleryStatement({ id, now: at(20), windowStart: at(20 - 7 * DAY) }));
+    await runAt(10 + 7 * DAY + 1);
+    expect([await count('visitors', id), await count('favorites', id)]).toEqual([1, 1]);
   });
 
   it('run early (clock skew): reschedules itself for deleted_at + 7 days and deletes nothing', async () => {

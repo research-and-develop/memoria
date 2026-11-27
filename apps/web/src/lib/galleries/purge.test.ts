@@ -13,6 +13,7 @@ import { bulkDeleteStatement, insertUploadingPhotoStatement, markReadyStatement,
 import { housekeepingJob } from '@/lib/jobs/housekeeping';
 import { jobStatement } from '@/lib/jobs/enqueue';
 import { runDueJobs } from '@/lib/jobs/runner';
+import { makeVisitor } from '@/lib/testing/galleryHarness';
 
 import { photoKeys } from './keys';
 import { mediaPurgeIfNeededStatement, mediaPurgeJob } from './purge';
@@ -90,6 +91,20 @@ describe('media.purge', () => {
     for (const bucket of ['media', 'originals'] as const) {
       for (const key of [keys.thumb, keys.display]) expect(await getPlatform().blobs(bucket).head(key)).toBeNull();
     }
+  });
+
+  it('deletes a deleted photo’s hearts first (p07 D7.12); a live photo’s stay', async () => {
+    const { id, setId } = await gallery();
+    const gone = photoUpload(id, setId, { now: at(1) });
+    const kept = photoUpload(id, setId, { now: at(1) });
+    await stored(gone, true);
+    await stored(kept, true);
+    await makeVisitor(testDb.db, id, { hearts: [gone.id, kept.id], now: at(2) });
+    await run(bulkDeleteStatement({ galleryId: id, ids: [gone.id], batchNow: at(3) }));
+    await run(jobStatement(mediaPurgeJob, {}, { now: NOW }).statement);
+    await runJobs();
+    expect(await photoIds()).toEqual([kept.id]);
+    expect(await all(statement('SELECT photo_id FROM favorites'))).toEqual([{ photo_id: kept.id }]);
   });
 
   it('chains a next run when it found a full batch, and never two pending', async () => {
