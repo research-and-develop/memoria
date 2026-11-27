@@ -88,3 +88,52 @@ describe('parseGalleryPatch', () => {
     expect(parseGalleryPatch(body)).toMatchObject({ ok: false, field });
   });
 });
+
+describe('client proofing (plan p07 T7.8)', () => {
+  it('a new gallery: proofing by purpose with no number, and the studio’s default question', () => {
+    expect(parse({})).toMatchObject({
+      ok: true,
+      value: { proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false }, identify: 'name' },
+    });
+    const studio = parseGalleryInput({ title: 'T' }, { ...ctx, defaults: { ...GALLERY_DEFAULTS, identify: 'either' } });
+    expect(studio).toMatchObject({ ok: true, value: { identify: 'either' } });
+  });
+
+  it('takes the fields sent over the defaults', () => {
+    expect(parse({ proofing: { enabled: false, included: 50, filenames: true }, identify: 'none' })).toMatchObject({
+      ok: true,
+      value: { proofing: { enabled: false, mode: 'favourites', included: 50, notes: true, retouch: true, filenames: true }, identify: 'none' },
+    });
+    expect(parse({ proofing: { included: null, enabled: null } })).toMatchObject({ ok: true, value: { proofing: { enabled: null, included: null } } });
+  });
+
+  it.each([
+    ['proofing', { proofing: 'on' }],
+    ['proofing.enabled', { proofing: { enabled: 'yes' } }],
+    ['proofing.included', { proofing: { included: 0 } }],
+    ['proofing.included', { proofing: { included: 5001 } }],
+    ['proofing.included', { proofing: { included: 12.5 } }],
+    ['proofing.included', { proofing: { included: Number.NaN } }],
+    ['proofing.mode', { proofing: { mode: 'stars' } }],
+    ['proofing.filenames', { proofing: { filenames: 1 } }],
+    ['identify', { identify: 'phone' }],
+  ])('refuses %s (%j)', (field, body) => {
+    expect(parse(body)).toMatchObject({ ok: false, field });
+  });
+
+  it('the bounds of the number included are inclusive (1–5000)', () => {
+    expect(parse({ proofing: { included: 1 } })).toMatchObject({ ok: true });
+    expect(parse({ proofing: { included: 5000 } })).toMatchObject({ ok: true });
+  });
+
+  it('a patch carries only the proofing fields sent (merged by the write); an empty one is nothing to change', () => {
+    expect(parseGalleryPatch({ proofing: { included: 40 } })).toEqual({ ok: true, value: { proofing: { included: 40 } } });
+    expect(parseGalleryPatch({ proofing: { enabled: true, included: null, filenames: false }, identify: 'email' })).toEqual({
+      ok: true,
+      value: { proofing: { enabled: true, included: null, filenames: false }, identify: 'email' },
+    });
+    expect(parseGalleryPatch({ proofing: {} })).toMatchObject({ ok: false, field: 'proofing' });
+    expect(parseGalleryPatch({ proofing: { included: -1 } })).toMatchObject({ ok: false, field: 'proofing.included' });
+    expect(parseGalleryPatch({ identify: 'x' })).toMatchObject({ ok: false, field: 'identify' });
+  });
+});

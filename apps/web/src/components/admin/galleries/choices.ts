@@ -41,3 +41,13 @@ export const GRIDS = [
   { value: 'justified', label: 'Justified' },
   { value: 'square', label: 'Square' },
 ] as const;
+/**
+ * What a visitor is asked before their first heart (plan p07 D7.23; Phase 9's downloads too). The
+ * studio sees the name, else the email, else *Guest N*. Emails are never checked or written to.
+ */
+export const IDENTIFY = [
+  { value: 'name', label: 'Their name', description: 'A name is required; an email is optional.' },
+  { value: 'email', label: 'Their email', description: 'An email is required; a name is optional. It is never checked or written to.' },
+  { value: 'either', label: 'Name or email', description: 'One box: they type whichever they like.' },
+  { value: 'none', label: 'Nothing', description: 'No question. You see them as Guest 1, Guest 2…' },
+] as const;

@@ -18,7 +18,7 @@ import { Caption, Display, Mono, Text } from '@repo/ui/typography';
 import { GALLERY_FONT_CLASSES } from '@/app/galleryFonts';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
-import type { GalleryGrid, GallerySort, GalleryTheme } from '@/lib/galleries/gallerySettings';
+import type { GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
 import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galleries/password';
 import { slugBase as slugFromTitle, SUFFIX_LENGTH } from '@/lib/galleries/slug';
 import { applyPreset, defaultChoices, type GalleryChoices } from '@/lib/galleries/presetChoices';
@@ -26,6 +26,8 @@ import type { DeliveryMode, GalleryDefaults, Size } from '@/lib/settings/parseGa
 import { presetSummary, type PresetSettings } from '@/lib/settings/presets';
 
 import { ACCESS, DELIVERY, GRIDS, PURPOSES, THEMES } from './choices';
+import { ProofingFields } from './ProofingFields';
+import { proofingBody, type ProofingValue } from './proofingValue';
 import { browserStorage, clearDraft, DRAFT_SAVE_DELAY_MS, readDraft, writeDraft, type DraftFields, type NewGalleryDraft } from './newGalleryDraft';
 
 type Branding = { theme: GalleryTheme; accent: string; font: string; grid: GalleryGrid };
@@ -80,11 +82,23 @@ export function NewGalleryForm({
   const [watermarkOn, setWatermarkOn] = useState(hasWatermark && defaults.purpose === 'selection' && defaults.watermarkSelection);
   const [display, setDisplay] = useState<Record<Purpose, Size>>(defaults.display);
   const [thumb, setThumb] = useState<Size>(defaults.thumb);
+  // Client proofing (plan p07 T7.8): `enabled` stays null (by purpose) until the switch is flipped.
+  const [proofingEnabled, setProofingEnabled] = useState<boolean | null>(null);
+  const [included, setIncluded] = useState('');
+  const [filenames, setFilenames] = useState(false);
+  const [identify, setIdentify] = useState<VisitorIdentify>(defaults.identify);
+  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, identify };
+  const setProofing = (next: ProofingValue) => {
+    setProofingEnabled(next.enabled);
+    setIncluded(next.included);
+    setFilenames(next.filenames);
+    setIdentify(next.identify);
+  };
   const { execute, loading, error } = useApi<Created>('/api/admin/galleries', { method: 'POST' });
 
   // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
   // visit until the photographer restores it, discards it or starts typing (which replaces it).
-  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb };
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, identify };
   const fieldsJson = JSON.stringify(fields);
   const [initialJson] = useState(fieldsJson);
   const dirty = fieldsJson !== initialJson;
@@ -119,6 +133,10 @@ export function NewGalleryForm({
     if (f.watermarkOn !== undefined) setWatermarkOn(hasWatermark && f.watermarkOn);
     if (f.display !== undefined) setDisplay(f.display);
     if (f.thumb !== undefined) setThumb(f.thumb);
+    if (f.proofingEnabled !== undefined) setProofingEnabled(f.proofingEnabled);
+    if (f.included !== undefined) setIncluded(f.included);
+    if (f.filenames !== undefined) setFilenames(f.filenames);
+    if (f.identify !== undefined) setIdentify(f.identify);
     setOffer(null);
   };
   const discard = () => {
@@ -180,6 +198,7 @@ export function NewGalleryForm({
       grid,
       sort,
       ...(welcome ? { welcome } : {}),
+      ...proofingBody(proofing),
     });
     if (result.data) {
       created.current = true;
@@ -340,6 +359,10 @@ export function NewGalleryForm({
 
         <SettingsCard id="order" title="Order" description="Lightroom exports are numbered in shooting order, so filename usually works best.">
           <Segmented options={SORTS} value={sort} onValueChange={setSort} aria-label="Photo order" />
+        </SettingsCard>
+
+        <SettingsCard id="proofing" title="Client proofing" description="How your client chooses their favourites. You can change this later in the gallery’s Settings tab.">
+          <ProofingFields value={proofing} purpose={purpose} onChange={setProofing} errorFor={errorFor} />
         </SettingsCard>
 
         <SettingsCard id="watermark" title="Watermark">

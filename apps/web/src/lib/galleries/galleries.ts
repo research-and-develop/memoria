@@ -22,6 +22,7 @@ import {
   type GalleryCursor,
   type GalleryRow,
 } from '@/lib/db/queries/galleries';
+import { countSubmittedSelections } from '@/lib/db/queries/favorite_lists';
 import { cancelPendingJobsStatement } from '@/lib/db/queries/jobs';
 import { insertSetStatement, listSets, type PhotoSetRow } from '@/lib/db/queries/photo_sets';
 import { countUnfinishedUploads, getCoverPhotos, resortStatement } from '@/lib/db/queries/photos';
@@ -29,7 +30,7 @@ import { readWatermark, watermarkImageUrl } from '@/lib/settings/watermark';
 import { settingsCipher } from '@/lib/settings/secrets';
 
 import { adminThumbs } from './adminImages';
-import { DEFAULT_GALLERY_SETTINGS, parseGallerySettings, type GallerySettings } from './gallerySettings';
+import { parseGallerySettings, type GallerySettings } from './gallerySettings';
 import type { GalleryCreateInput, GalleryPatchInput } from './parseGalleryInput';
 import { sealGalleryPassword } from './password';
 import { GALLERY_PURGE_AFTER_MS, galleryPurgeJobStatement, galleryPurgeRef } from './purge';
@@ -103,8 +104,8 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
     grid: input.grid,
     sort: input.sort,
     welcome: input.welcome,
-    proofing: DEFAULT_GALLERY_SETTINGS.proofing, // plan p07 T7.8 adds the New gallery fields
-    identify: DEFAULT_GALLERY_SETTINGS.identify,
+    proofing: input.proofing,
+    identify: input.identify,
   };
   const base = input.slugBase ?? slugBase(input.title);
   const now = new Date().toISOString();
@@ -194,6 +195,10 @@ export async function patchGallery(id: string, patch: GalleryPatchInput, opts?: 
   for (const key of ['theme', 'accent', 'font', 'grid', 'sort', 'welcome'] as const) {
     if (patch[key] !== undefined) settingsPatch[key] = patch[key];
   }
+  // Proofing (plan p07 T7.8): merged field by field; the content version bump below makes the cached
+  // photo JSON pick up `filenames`.
+  if (patch.proofing !== undefined) settingsPatch.proofing = patch.proofing;
+  if (patch.identify !== undefined) settingsPatch.identify = patch.identify;
   const now = new Date().toISOString();
   const statements: Statement[] = [
     updateGalleryStatement({
@@ -375,9 +380,10 @@ export async function listGalleryCards(input: { deleted?: boolean; cursor?: Gall
 export async function galleryView(detail: GalleryDetail) {
   const { settingsParsed, sets, settings: _raw, ...gallery } = detail;
   const watermark = settingsParsed.processing.watermark;
-  const [imageUrl, unfinishedUploads] = await Promise.all([
+  const [imageUrl, unfinishedUploads, submittedSelections] = await Promise.all([
     watermark && watermark.kind === 'image' && typeof watermark.key === 'string' ? watermarkImageUrl(watermark.key) : null,
     countUnfinishedUploads(gallery.id),
+    countSubmittedSelections(gallery.id),
   ]);
   return {
     ...gallery,
@@ -388,5 +394,7 @@ export async function galleryView(detail: GalleryDetail) {
     imageUrl,
     /** `uploading` rows (<= 1000): the manager's "N unfinished uploads" banner (D5.9). */
     unfinishedUploads,
+    /** Submitted client selections (plan p07 D7.19): the delete card warns they go with the gallery. */
+    submittedSelections,
   };
 }

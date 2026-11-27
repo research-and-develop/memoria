@@ -12,7 +12,7 @@ import { Segmented } from '@repo/ui/segmented';
 import { Toggle } from '@repo/ui/toggle';
 import { Caption, Text } from '@repo/ui/typography';
 
-import { ACCESS, DELIVERY, PURPOSES } from '@/components/admin/galleries/choices';
+import { ACCESS, DELIVERY, IDENTIFY, PURPOSES } from '@/components/admin/galleries/choices';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import {
   LONG_EDGE_MAX,
@@ -41,7 +41,7 @@ const withSize = (d: GalleryDefaults, key: SizeKey, size: Size): GalleryDefaults
 
 /**
  * Settings → Galleries (plan p04 T4.4): what a new gallery starts with: its purpose, the sizes made
- * at upload, watermarking, access and image delivery. A gallery that exists keeps its own (D4.3).
+ * at upload, watermarking, access, image delivery and what visitors are asked (plan p07 D7.23). A gallery that exists keeps its own (D4.3).
  * `initial` is the row as saved: the watermark choice stays the photographer's while no watermark is
  * set (the toggle is then off and disabled, D4.2).
  */
@@ -158,6 +158,11 @@ export function GalleriesSection({ initial, hasWatermark, presets }: { initial: 
         <SettingsCard id="delivery" title="Image delivery" description="How a new gallery’s photos reach your client. A gallery keeps its choice once it has photos.">
           <RadioCards name="delivery" value={defaults.delivery} options={DELIVERY} onChange={(v) => update({ ...defaults, delivery: v })} aria-label="Image delivery" />
           <FormNote message={errorFor('delivery')} />
+        </SettingsCard>
+
+        <SettingsCard id="identify" title="Ask visitors who they are" description="Before a visitor’s first favourite. A gallery can change it in its Settings tab.">
+          <RadioCards name="identify" value={defaults.identify} options={IDENTIFY} onChange={(v) => update({ ...defaults, identify: v })} aria-label="Ask visitors who they are" />
+          <FormNote message={errorFor('identify')} />
         </SettingsCard>
 
         <FormNote message={error && !error.field ? error.message : null} />

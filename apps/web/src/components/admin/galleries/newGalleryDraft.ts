@@ -1,4 +1,4 @@
-import type { GalleryGrid, GallerySort, GalleryTheme } from '@/lib/galleries/gallerySettings';
+import type { GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
 import type { Size } from '@/lib/settings/parseGalleryDefaultsInput';
 
 /**
@@ -37,6 +37,12 @@ export type DraftFields = {
   watermarkOn: boolean;
   display: { selection: Size; sharing: Size };
   thumb: Size;
+  /** Client proofing (plan p07 T7.8): null = by purpose, until the photographer flips the switch. */
+  proofingEnabled: boolean | null;
+  /** The *Photos included* box as typed (blank = no number). */
+  included: string;
+  filenames: boolean;
+  identify: VisitorIdentify;
 };
 
 export type NewGalleryDraft = {
@@ -76,6 +82,10 @@ const FIELDS: Record<keyof DraftFields, Check> = {
   watermarkOn: (v) => typeof v === 'boolean',
   display: (v) => isSize((v as DraftFields['display'] | null)?.selection) && isSize((v as DraftFields['display'] | null)?.sharing),
   thumb: isSize,
+  proofingEnabled: (v) => v === null || typeof v === 'boolean',
+  included: (v) => typeof v === 'string' && /^\d{0,4}$/.test(v),
+  filenames: (v) => typeof v === 'boolean',
+  identify: oneOf('none', 'name', 'email', 'either'),
 };
 const KEYS = Object.keys(FIELDS) as (keyof DraftFields)[];
 

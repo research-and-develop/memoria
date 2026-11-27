@@ -521,6 +521,19 @@ scripts/guards/visitor-routes-require-visitor.test.ts      D7.5
     (gallery.mjs *unused*), so check the over-max fill against the dark gallery's track.
 - **T7.8** Studio: proofing fields in New gallery and the *Client proofing* settings card; grid heart
   badges; the *Proofing* card; the delete card's warning.
+  - *Built (2026-11-27, lane C):* M1's fields only: the switch (`enabled` stays null, by purpose,
+    until it is flipped), *Photos included* (blank = none), *Show filenames* and D7.23's *Ask visitors
+    who they are* (`IDENTIFY` in `choices.ts`). *How they choose* (M3) and the notes and retouch switches
+    (M2) come with their features. `ProofingFields` is shared by New gallery (and its draft) and the
+    manager's `ProofingSettingsCard` (one Save: PATCH `{ proofing, identify }`, merged by `json_patch`;
+    null clears a field to its default; the content version moves). Settings → Galleries gains only the
+    `identify` default; the other proofing defaults wait for a need. Reads: `favorite_lists/read.ts`
+    (`listVisitorSelections`: visitors-driven, in `listGalleryVisitors`' order, counting ready visible
+    photos; `countSubmittedSelections`, capped at 1000) and `favorites/read.ts` `countPageHearts` (4
+    parameters). `lib/proofing/admin.ts` merges them for `GET /api/admin/galleries/[id]/proofing`
+    (`ProofingCard`); `lib/proofing/label.ts` is the pure `visitorLabel`. `galleryView` carries
+    `submittedSelections` for `DeleteGalleryCard`. Badges: hearts only; the note dot and retouch mark
+    (D7.19) come with M2.
 
 ### D. Notes and retouch (M2)
 
@@ -705,7 +718,7 @@ Milestones:
 - [ ] T7.5 Client: store and queue, hearts, identify dialog, favourites bar, review, mobile bar
 - [ ] T7.6 Submit, reopen, `proofing.submitted`
 - [x] T7.7 `Progress` primitive
-- [ ] T7.8 Studio: proofing settings, heart badges, Proofing card
+- [x] T7.8 Studio: proofing settings, heart badges, Proofing card
 - [ ] T7.9 Notes: threads, reply, unread, digest (M2)
 - [ ] T7.10 Retouch requests (M2)
 - [ ] T7.11 Named lists (M3)

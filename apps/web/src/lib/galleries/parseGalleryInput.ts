@@ -14,7 +14,19 @@ import {
   type Size,
 } from '@/lib/settings/parseGalleryDefaultsInput';
 
-import { GALLERY_SORTS, WELCOME_MAX, type GalleryGrid, type GallerySort, type GalleryTheme } from './gallerySettings';
+import {
+  DEFAULT_GALLERY_SETTINGS,
+  GALLERY_SORTS,
+  INCLUDED_BOUNDS,
+  PROOFING_MODES,
+  VISITOR_IDENTIFY,
+  WELCOME_MAX,
+  type GalleryGrid,
+  type GallerySort,
+  type GalleryTheme,
+  type Proofing,
+  type VisitorIdentify,
+} from './gallerySettings';
 import { PASSWORD_MAX, PASSWORD_MIN } from './password';
 import { isSlug, SLUG_BASE_MAX } from './slug';
 
@@ -48,6 +60,10 @@ export type GalleryCreateInput = {
   grid: GalleryGrid;
   sort: GallerySort;
   welcome: string;
+  /** Client proofing (plan p07 D7.2); `enabled: null` = by purpose. */
+  proofing: Proofing;
+  /** What a visitor is asked (D7.23). */
+  identify: VisitorIdentify;
 };
 
 export type GalleryPatchInput = Partial<
@@ -59,6 +75,9 @@ export type GalleryPatchInput = Partial<
   password?: string | null;
   /** Sent on its own (D6.22): it is refused once the gallery holds photos, and must not take other edits down with it. */
   delivery?: DeliveryMode;
+  /** Only the proofing fields sent, merged into the stored ones (`json_patch`: null clears a field to its default). */
+  proofing?: Partial<Proofing>;
+  identify?: VisitorIdentify;
 };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; field: string; message: string };
@@ -131,6 +150,42 @@ function size(v: unknown, fallback: Size, label: string): Check<Size> {
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
 const ACCENTS = SWATCHES.map((s) => s.id as string);
 const FONTS = PAIRINGS.map((p) => p.id as string);
+
+/**
+ * The proofing fields sent (plan p07 D7.2), each checked; the ones not sent are left out. `enabled`
+ * null = by purpose; `included` null (or blank) = no number.
+ */
+function proofingFields(v: unknown): { ok: true; value: Partial<Proofing> } | { ok: false; field: string; message: string } {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail('proofing', 'Invalid proofing settings.');
+  const input = v as Record<string, unknown>;
+  const value: Partial<Proofing> = {};
+  if (input.enabled !== undefined) {
+    if (input.enabled !== null && typeof input.enabled !== 'boolean') return fail('proofing.enabled', 'Choose whether your client can choose favourites.');
+    value.enabled = input.enabled;
+  }
+  if (input.mode !== undefined) {
+    if (!oneOf(PROOFING_MODES, input.mode)) return fail('proofing.mode', 'Choose hearts or approve and reject.');
+    value.mode = input.mode;
+  }
+  if (input.included !== undefined) {
+    const n = input.included;
+    const [min, max] = INCLUDED_BOUNDS;
+    if (n !== null && !(typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max)) {
+      return fail('proofing.included', `Enter a number of photos from ${min} to ${max}, or leave it blank.`);
+    }
+    value.included = n;
+  }
+  for (const key of ['notes', 'retouch', 'filenames'] as const) {
+    if (input[key] === undefined) continue;
+    if (typeof input[key] !== 'boolean') return fail(`proofing.${key}`, 'Choose on or off.');
+    value[key] = input[key];
+  }
+  return { ok: true, value };
+}
+
+function identify(v: unknown): Check<VisitorIdentify> {
+  return oneOf(VISITOR_IDENTIFY, v) ? { ok: true, value: v } : { ok: false, message: 'Choose what visitors are asked.' };
+}
 
 /** The look fields of either form, with their messages. */
 function look(input: Record<string, unknown>, fallback: { theme: GalleryTheme; accent: string; font: string; grid: GalleryGrid; sort: GallerySort; welcome: string }) {
@@ -213,6 +268,15 @@ export function parseGalleryInput(
   const lookParsed = look(input, { ...ctx.branding, sort: 'filename', welcome: '' });
   if (!lookParsed.ok) return lookParsed;
 
+  let proofing = DEFAULT_GALLERY_SETTINGS.proofing;
+  if (input.proofing !== undefined) {
+    const p = proofingFields(input.proofing);
+    if (!p.ok) return p;
+    proofing = { ...proofing, ...p.value };
+  }
+  const asked = input.identify === undefined ? { ok: true as const, value: ctx.defaults.identify } : identify(input.identify);
+  if (!asked.ok) return fail('identify', asked.message);
+
   return {
     ok: true,
     value: {
@@ -229,11 +293,13 @@ export function parseGalleryInput(
       thumb: thumb.value,
       watermark,
       ...lookParsed.value,
+      proofing,
+      identify: asked.value,
     },
   };
 }
 
-const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password', 'delivery'];
+const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password', 'delivery', 'proofing', 'identify'];
 
 /** The gallery PATCH: only the fields sent. Never the processing profile, purpose or sizes (D5.4). */
 export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
@@ -294,6 +360,17 @@ export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
     const p = password(input.password);
     if (!p.ok) return fail('password', p.message);
     value.password = p.value;
+  }
+  if (input.proofing !== undefined) {
+    const p = proofingFields(input.proofing);
+    if (!p.ok) return p;
+    if (Object.keys(p.value).length === 0) return fail('proofing', 'Nothing to change.');
+    value.proofing = p.value;
+  }
+  if (input.identify !== undefined) {
+    const asked = identify(input.identify);
+    if (!asked.ok) return fail('identify', asked.message);
+    value.identify = asked.value;
   }
   if (!Object.keys(input).some((k) => PATCHABLE.includes(k))) return fail('body', 'Nothing to change.');
   return { ok: true, value };

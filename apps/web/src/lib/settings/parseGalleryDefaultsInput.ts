@@ -1,9 +1,11 @@
 /**
  * The defaults of a new gallery (plan p04): purpose, generated sizes, watermarking, access and image
- * delivery. Phase 5's New gallery starts from them and copies them into the gallery (D4.3). M1 reads
+ * delivery, and what a visitor is asked (plan p07 D7.23). Phase 5's New gallery starts from them and copies them into the gallery (D4.3). M1 reads
  * the built-in defaults; M2 adds Settings → Galleries and its write route; Phases 7, 9 and 10 add
  * their defaults as new fields (a missing field reads as its default: no migration). Pure.
  */
+import { VISITOR_IDENTIFY, type VisitorIdentify } from '@/lib/galleries/gallerySettings';
+
 export const PURPOSES = ['selection', 'sharing'] as const;
 export type Purpose = (typeof PURPOSES)[number];
 export const ACCESS_MODES = ['link', 'password'] as const;
@@ -23,6 +25,8 @@ export type GalleryDefaults = {
   watermarkSelection: boolean;
   access: AccessMode;
   delivery: DeliveryMode;
+  /** What a visitor is asked before their first heart or download (plan p07 D7.23; Phase 9 too). */
+  identify: VisitorIdentify;
 };
 
 export const LONG_EDGE_MIN = 400;
@@ -38,9 +42,10 @@ export const GALLERY_DEFAULTS: GalleryDefaults = {
   watermarkSelection: true,
   access: 'link',
   delivery: 'public',
+  identify: 'name',
 };
 
-export type GalleryDefaultsField = 'purpose' | 'display.selection' | 'display.sharing' | 'thumb' | 'watermarkSelection' | 'access' | 'delivery';
+export type GalleryDefaultsField = 'purpose' | 'display.selection' | 'display.sharing' | 'thumb' | 'watermarkSelection' | 'access' | 'delivery' | 'identify';
 export type GalleryDefaultsParse = { ok: true; value: GalleryDefaults } | { ok: false; field: GalleryDefaultsField; message: string };
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
@@ -84,8 +89,11 @@ export function parseGalleryDefaultsInput(body: unknown): GalleryDefaultsParse {
   const delivery = parseChoice(input.delivery, DELIVERY_MODES, GALLERY_DEFAULTS.delivery);
   if (!delivery) return { ok: false, field: 'delivery', message: 'Choose public links or protected delivery.' };
 
+  const identify = parseChoice(input.identify, VISITOR_IDENTIFY, GALLERY_DEFAULTS.identify);
+  if (!identify) return { ok: false, field: 'identify', message: 'Choose what visitors are asked.' };
+
   return {
     ok: true,
-    value: { purpose, display: { selection: selection.value, sharing: sharing.value }, thumb: thumb.value, watermarkSelection, access, delivery },
+    value: { purpose, display: { selection: selection.value, sharing: sharing.value }, thumb: thumb.value, watermarkSelection, access, delivery, identify },
   };
 }

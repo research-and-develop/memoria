@@ -22,6 +22,10 @@ const FIELDS: DraftFields = {
   watermarkOn: true,
   display: { selection: { longEdge: 1600, quality: 80 }, sharing: { longEdge: 2560, quality: 85 } },
   thumb: { longEdge: 800, quality: 75 },
+  proofingEnabled: true,
+  included: '50',
+  filenames: true,
+  identify: 'either',
 };
 const stored = (fields: Record<string, unknown>, savedAt = NOW, v = 1) => JSON.stringify({ v, savedAt, fields });
 

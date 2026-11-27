@@ -10,7 +10,7 @@ import { Caption } from '@repo/ui/typography';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import { ConfirmDialog } from '@/components/admin/security/ConfirmDialog';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
-import type { GallerySort } from '@/lib/galleries/gallerySettings';
+import type { GallerySort, Proofing, VisitorIdentify } from '@/lib/galleries/gallerySettings';
 
 import { adminFetch } from './adminFetch';
 import { BulkBar } from './BulkBar';
@@ -18,6 +18,9 @@ import { DeleteGalleryCard } from './DeleteGalleryCard';
 import { DeliveryCard } from './DeliveryCard';
 import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
+import { ProofingCard } from './ProofingCard';
+import { proofingValue, type ProofingValue } from './proofingValue';
+import { ProofingSettingsCard } from './ProofingSettingsCard';
 import { SaveAsPresetCard } from './SaveAsPresetCard';
 import { SetsRail, type ManagerSet } from './SetsRail';
 import { GalleryUploader, type UploadProfile } from './upload/GalleryUploader';
@@ -33,6 +36,11 @@ export type ManagerGallery = {
   upload: UploadProfile;
   /** Photos still `uploading` on the server (the uploader's banner). */
   unfinishedUploads: number;
+  purpose: 'selection' | 'sharing';
+  /** Client proofing as saved (plan p07 T7.8). */
+  proofing: ProofingValue;
+  /** Submitted client selections: the delete card warns they go with the gallery (D7.19). */
+  submittedSelections: number;
 };
 
 type Tab = 'photos' | 'settings';
@@ -54,15 +62,18 @@ const FILTERS = [
 
 type GalleryResponse = UploadProfile & {
   cover_photo_id: string | null;
-  settings: { sort: GallerySort };
+  settings: { sort: GallerySort; proofing: Proofing; identify: VisitorIdentify };
   delivery: 'public' | 'protected';
+  purpose: 'selection' | 'sharing';
   sets: ManagerSet[];
   unfinishedUploads?: number;
+  submittedSelections?: number;
 };
 
 /**
  * The gallery manager (plan p05 → Screens): *Photos* (sets rail, the uploader, grid, selection, bulk
- * bar) and *Settings* (order, save as preset, delete). Selections, Downloads and
+ * bar) and *Settings* (order, delivery, client proofing and the visitors' selections, save as preset,
+ * delete). Selections, Downloads and
  * Activity tabs come with Phases 8, 9 and 11. Every change reloads the gallery from the API.
  */
 export function GalleryManager({ initial, title }: { initial: ManagerGallery; title: string }) {
@@ -100,6 +111,9 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
       // The dev read route's watermark URL expires: take the fresh one.
       upload: { processing, watermark, imageUrl },
       unfinishedUploads: result.data.unfinishedUploads ?? 0,
+      purpose: result.data.purpose,
+      proofing: proofingValue(result.data.settings.proofing, result.data.settings.identify),
+      submittedSelections: result.data.submittedSelections ?? 0,
     });
     setSetId((current) => (sets.some((s) => s.id === current) ? current : (sets[0]?.id ?? '')));
     if (!keepSelection) setSelected(new Set());
@@ -225,8 +239,10 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
             locked={gallery.unfinishedUploads > 0 || gallery.sets.some((s) => s.photoCount > 0)}
             onChanged={() => void reload()}
           />
+          <ProofingSettingsCard key={JSON.stringify(gallery.proofing)} galleryId={gallery.id} purpose={gallery.purpose} saved={gallery.proofing} onChanged={() => void reload()} />
+          <ProofingCard galleryId={gallery.id} version={version} />
           <SaveAsPresetCard galleryId={gallery.id} />
-          <DeleteGalleryCard galleryId={gallery.id} title={title} />
+          <DeleteGalleryCard galleryId={gallery.id} title={title} submittedSelections={gallery.submittedSelections} />
         </div>
       </TabPanel>
     </div>

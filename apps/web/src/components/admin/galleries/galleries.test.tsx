@@ -88,6 +88,57 @@ describe('NewGalleryForm', () => {
   });
 });
 
+describe('NewGalleryForm: client proofing (p07 T7.8)', () => {
+  const create = async () => {
+    replies.push({ status: 201, body: { data: { id: 'g1', slug: 's-abcdefghij' } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+  };
+
+  it('untouched, proofing follows the purpose (null) and asks the studio default; the fields are sent', async () => {
+    render(<NewGalleryForm defaults={{ ...GALLERY_DEFAULTS, identify: 'either' }} branding={BRANDING_DEFAULTS} watermark={{ kind: 'text', label: 'W' }} presets={[]} />);
+    expect(screen.getByRole('switch', { name: 'Let your client choose favourites' })).toBeChecked();
+    expect(screen.getByText('On for selection galleries unless you change it.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Name or email/ })).toBeChecked();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Shoot');
+    await userEvent.type(screen.getByLabelText('Photos included'), '4x0');
+    expect(screen.getByLabelText('Photos included')).toHaveValue('40');
+    await userEvent.click(screen.getByRole('switch', { name: 'Show filenames' }));
+    await userEvent.click(screen.getByRole('radio', { name: /^Nothing/ }));
+    await create();
+    expect(lastBody()).toMatchObject({ proofing: { enabled: null, included: 40, filenames: true }, identify: 'none' });
+  });
+
+  it('a sharing gallery starts with proofing off and hides its fields; switched on, it is sent as true', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'Final');
+    await userEvent.click(screen.getByRole('radio', { name: /Sharing/ }));
+    const toggle = screen.getByRole('switch', { name: 'Let your client choose favourites' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText('Photos included')).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByLabelText('Photos included')).toHaveValue('');
+    await create();
+    expect(lastBody()).toMatchObject({ purpose: 'sharing', proofing: { enabled: true, included: null, filenames: false }, identify: 'name' });
+  });
+
+  it('a server error on the number included shows next to it', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Gallery name'), 'A');
+    await userEvent.type(screen.getByLabelText('Photos included'), '9999');
+    replies.push({ status: 400, body: { error: 'x', errorCode: 'INVALID_PARAMS', details: { field: 'proofing.included', message: 'Enter a number of photos from 1 to 5000, or leave it blank.' } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Create gallery' }));
+    expect(await screen.findByText('Enter a number of photos from 1 to 5000, or leave it blank.')).toBeInTheDocument();
+  });
+
+  it('the draft keeps the proofing fields', async () => {
+    renderForm();
+    await userEvent.type(screen.getByLabelText('Photos included'), '30');
+    await userEvent.click(screen.getByRole('radio', { name: /Their email/ }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}').fields).toMatchObject({ included: '30', identify: 'email', proofingEnabled: null }));
+  });
+});
+
 describe('NewGalleryForm: Start from a preset (T5.10)', () => {
   it('a built-in lays its choices over the defaults; title and client stay as typed; a password preset asks for one', async () => {
     renderForm();

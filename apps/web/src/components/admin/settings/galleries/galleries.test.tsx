@@ -81,6 +81,16 @@ describe('Settings → Galleries', () => {
     expect(lastBody().delivery).toBe('protected');
   });
 
+  it('what visitors are asked: the studio default for new galleries, saved with the rest (p07 D7.23)', async () => {
+    const user = userEvent.setup();
+    mount();
+    const asked = card('Ask visitors who they are');
+    expect(within(asked).getByRole('radio', { name: /Their name/ })).toBeChecked();
+    await user.click(within(asked).getByRole('radio', { name: /^Nothing/ }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(lastBody().identify).toBe('none');
+  });
+
   describe('Presets (T4.9)', () => {
     const presets = () => within(card('Presets'));
 

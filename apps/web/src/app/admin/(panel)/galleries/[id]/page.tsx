@@ -6,6 +6,7 @@ import { Pill } from '@repo/ui/layout';
 import { Mono } from '@repo/ui/typography';
 
 import { GalleryManager } from '@/components/admin/galleries/GalleryManager';
+import { proofingValue } from '@/components/admin/galleries/proofingValue';
 import { PublishButton } from '@/components/admin/galleries/PublishButton';
 import { ShareButton } from '@/components/admin/galleries/SharingPanel';
 import { ViewAsClientButton } from '@/components/admin/galleries/ViewAsClientButton';
@@ -76,6 +77,9 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
           sets: sets.map((s) => ({ id: s.id, name: s.name, photoCount: s.photo_count })),
           upload: { processing: view.processing, watermark: view.watermark, imageUrl: view.imageUrl },
           unfinishedUploads: view.unfinishedUploads,
+          purpose: gallery.purpose,
+          proofing: proofingValue(view.settings.proofing, view.settings.identify),
+          submittedSelections: view.submittedSelections,
         }}
       />
     </div>

@@ -4,6 +4,7 @@ import { AppError } from '@repo/core/error';
 import { batch, type Options, type Statement } from '@repo/db/client';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
+import { countPageHearts } from '@/lib/db/queries/favorites';
 import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement, switchToCustomSortStatement } from '@/lib/db/queries/galleries';
 import { deleteSetStatement, insertSetStatement, insertSplitSetStatement, recountSetsStatement, requireSplitSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
 import {
@@ -93,6 +94,8 @@ export type ManagerPhoto = {
   status: PhotoRow['status'];
   /** The thumbnail URL (public media domain, or the dev read route), or null without either. */
   thumbUrl: string | null;
+  /** How many visitors have it in their favourites (plan p07 D7.19: the grid's heart badge). */
+  hearts: number;
 };
 
 export async function listManagerPhotos(
@@ -105,8 +108,24 @@ export async function listManagerPhotos(
   const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after, hiddenOnly: input.hiddenOnly }, opts);
   const thumbs = adminThumbs();
   const thumbUrl = async (p: PhotoRow) => (p.status === 'ready' ? thumbs(gallery, { id: p.id, rev: p.rev, ext: p.derivative_ext }) : null);
+  // One grouped read for the page's heart badges, bounded by its first and last sort key (D7.19).
+  const hearts = new Map<string, number>();
+  if (rows.length > 0) {
+    const counted = await countPageHearts({ galleryId, setId: input.setId, from: rows[0]!.sort_key, to: rows[rows.length - 1]!.sort_key }, opts);
+    for (const h of counted) hearts.set(h.photo_id, h.hearts);
+  }
   const photos = await Promise.all(
-    rows.map(async (p) => ({ id: p.id, filename: p.filename, width: p.width, height: p.height, color: p.color, hidden: p.hidden, status: p.status, thumbUrl: await thumbUrl(p) })),
+    rows.map(async (p) => ({
+      id: p.id,
+      filename: p.filename,
+      width: p.width,
+      height: p.height,
+      color: p.color,
+      hidden: p.hidden,
+      status: p.status,
+      thumbUrl: await thumbUrl(p),
+      hearts: hearts.get(p.id) ?? 0,
+    })),
   );
   const last = rows.length === 200 ? rows[rows.length - 1] : undefined;
   return { photos, next: last ? encodeCursor(last.sort_key) : null };

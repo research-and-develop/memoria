@@ -27,7 +27,8 @@ const PHOTOS = [
   { id: 'p2', filename: 'IMG_2.jpg', width: 3, height: 2, color: '#777777', hidden: true, status: 'ready', thumbUrl: '/t/2' },
 ];
 const UPLOAD = { processing: { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 600, quality: 78 } }, watermark: null, imageUrl: null };
-const GALLERY = { cover_photo_id: 'p1', settings: { sort: 'filename' }, delivery: 'public', sets: SETS, ...UPLOAD, unfinishedUploads: 0 };
+const PROOFING_VIEW = { purpose: 'selection' as const, proofing: { enabled: null, included: '', filenames: false, identify: 'name' as const }, submittedSelections: 0 };
+const GALLERY = { cover_photo_id: 'p1', settings: { sort: 'filename', proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false }, identify: 'name' }, delivery: 'public', purpose: 'selection', sets: SETS, ...UPLOAD, unfinishedUploads: 0 };
 
 beforeEach(() => {
   routes = {};
@@ -44,7 +45,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const renderManager = (unfinishedUploads = 0) =>
-  render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: 'p1', sort: 'filename', delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads }} />);
+  render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: 'p1', sort: 'filename', delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads, ...PROOFING_VIEW }} />);
 
 describe('DeleteGalleryCard', () => {
   it('asks for the title before deleting, then goes back to the galleries', async () => {
@@ -161,7 +162,7 @@ describe('GalleryManager', () => {
     routes[`PATCH /api/admin/galleries/${G}`] = [
       { status: 409, body: { error: 'x', errorCode: 'DELIVERY_LOCKED', details: { field: 'delivery', message: 'The image delivery can change only while the gallery has no photos.' } } },
     ];
-    render(<GalleryManager title="Empty" initial={{ id: G, coverPhotoId: null, sort: 'filename', delivery: 'public', sets: empty, upload: UPLOAD, unfinishedUploads: 0 }} />);
+    render(<GalleryManager title="Empty" initial={{ id: G, coverPhotoId: null, sort: 'filename', delivery: 'public', sets: empty, upload: UPLOAD, unfinishedUploads: 0, ...PROOFING_VIEW }} />);
     await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await userEvent.click(screen.getByRole('radio', { name: /^Protected/ }));
     expect(await screen.findByText('The image delivery can change only while the gallery has no photos.')).toBeInTheDocument();

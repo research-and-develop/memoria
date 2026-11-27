@@ -21,12 +21,14 @@ export type ManagerPhoto = {
   hidden: boolean;
   status: 'uploading' | 'ready' | 'deleted';
   thumbUrl: string | null;
+  /** Visitors with it in their favourites (plan p07 D7.19); absent before Phase 7. */
+  hearts?: number;
 };
 
 /**
  * One set's photos (plan p05 → Screens, D5.14): pages of 200 from the API, thumbs at their aspect
  * ratio on the placeholder colour, lazily loaded; a checkbox per ready photo; *Cover* and *Hidden*
- * badges. T5.13: Shift-click selects a range, *Select all* / *Clear* the loaded photos; `hiddenOnly`
+ * badges, and a heart badge with how many visitors chose it (p07 D7.19). T5.13: Shift-click selects a range, *Select all* / *Clear* the loaded photos; `hiddenOnly`
  * lists the hidden ones; with `onDrop` the ready photos can be dragged into place (`usePhotoDrag`), a
  * bar marking where they would land. `onLoaded` reports the loaded order (the bulk bar's moves).
  * `version` changes whenever the parent wants a reload (after a bulk action or an upload).
@@ -156,6 +158,15 @@ export function PhotoGrid({
                     aria-label={`Select ${photo.filename}`}
                     className="absolute left-2 top-2 size-5 accent-accent"
                   />
+                ) : null}
+                {photo.hearts ? (
+                  <span className="absolute right-2 top-2">
+                    <Badge>
+                      <span aria-hidden="true">♥ </span>
+                      {photo.hearts}
+                      <span className="sr-only">{photo.hearts === 1 ? ' visitor’s favourite' : ' visitors’ favourite'}</span>
+                    </Badge>
+                  </span>
                 ) : null}
                 <span className="absolute bottom-2 left-2 flex gap-1">
                   {photo.id === coverId ? <Badge>Cover</Badge> : null}

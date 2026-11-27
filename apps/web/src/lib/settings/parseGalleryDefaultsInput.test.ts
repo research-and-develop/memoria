@@ -42,4 +42,12 @@ describe('parseGalleryDefaultsInput', () => {
   it('protected delivery is a choice from Phase 6 M2 (D6.22, lifting D4.13)', () => {
     expect(parseGalleryDefaultsInput({ delivery: 'protected' })).toMatchObject({ ok: true, value: { delivery: 'protected' } });
   });
+
+  it('what visitors are asked (plan p07 D7.23): name by default, one of four, else refused', () => {
+    expect(GALLERY_DEFAULTS.identify).toBe('name');
+    for (const identify of ['none', 'name', 'email', 'either']) {
+      expect(parseGalleryDefaultsInput({ identify })).toMatchObject({ ok: true, value: { identify } });
+    }
+    expect(parseGalleryDefaultsInput({ identify: 'phone' })).toMatchObject({ ok: false, field: 'identify' });
+  });
 });
