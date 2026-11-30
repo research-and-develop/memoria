@@ -123,9 +123,12 @@ describe('publicPhotosStatement', () => {
 
     const first = await photos(publicPhotosStatement(g.id, g.setId, '', 2));
     expect(first.map((p) => p.id)).toEqual([a, b]);
-    expect(first[0]).toEqual({ id: a, w: 1600, h: 1067, color: PLACEHOLDER, rev: 'abcd2345', ext: 'webp', sort_key: expect.any(String) });
+    expect(first[0]).toEqual({ id: a, w: 1600, h: 1067, color: PLACEHOLDER, rev: 'abcd2345', ext: 'webp', sort_key: expect.any(String), filename: null });
     const rest = await photos(publicPhotosStatement(g.id, g.setId, first[1]!.sort_key));
     expect(rest.map((p) => p.id)).toEqual([c]);
+    // Filenames only when the gallery shows them (plan p07 D7.8).
+    const named = await photos(publicPhotosStatement(g.id, g.setId, '', 2, true));
+    expect(named[0]!.filename).toEqual(expect.stringMatching(/^IMG_\d{4}\.jpg$/));
   });
 
   it("returns nothing for a set of another gallery (the join), even when it exists", async () => {
