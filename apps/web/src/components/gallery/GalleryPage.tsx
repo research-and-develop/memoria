@@ -12,9 +12,15 @@ import { Cover } from './Cover';
 import { GalleryHeader } from './GalleryHeader';
 import { usePreviewToken } from './hooks';
 import { Lightbox } from './Lightbox';
-import { mediaRoot, toPhotoRef } from './media';
-import { closePhoto, openPhoto, showPhoto, usePhotoHash } from './photoHash';
+import { mediaRoot, toPhotoRef, type PhotoRef } from './media';
+import { closePhoto, openPhoto, showPhoto, usePhotoHash, useSelectionHash } from './photoHash';
 import { PhotoGrid } from './PhotoGrid';
+import { ProofingProvider } from './proofing/context';
+import { FavouritesBar } from './proofing/FavouritesBar';
+import { HeartButton } from './proofing/HeartButton';
+import { IdentifyDialog } from './proofing/IdentifyDialog';
+import { SelectionReview } from './proofing/SelectionReview';
+import { ProofingStore, browserDeps } from './proofing/store';
 import { SETS_ID, SetNav } from './SetNav';
 import { useSetPages } from './useSetPages';
 
@@ -44,6 +50,41 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
   const current = setId ? pages[setId] : undefined;
   const photos = useMemo(() => (current?.photos ?? []).map(toPhotoRef), [current?.photos]);
   const set = sets.find((s) => s.id === setId);
+
+  // Proofing (plan p07 D7.20): one store per page, from the view's settings and the visitor's state.
+  const store = useMemo(
+    () => (view.proofing ? new ProofingStore({ slug: gallery.slug, proofing: view.proofing, me: view.me }, browserDeps()) : null),
+    [view.proofing, view.me, gallery.slug],
+  );
+  // The page being hidden (a tab switch, closing it): what is queued goes now, outliving the page.
+  useEffect(() => {
+    if (!store) return;
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void store.flush({ keepalive: true });
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [store]);
+  const reviewing = useSelectionHash() && store !== null;
+
+  // The review shows every selected photo: load the sets' further pages while one is missing.
+  const known = useMemo(() => {
+    const map = new Map<string, PhotoRef>();
+    for (const page of Object.values(pages)) for (const p of page.photos) map.set(p[0], toPhotoRef(p));
+    return map;
+  }, [pages]);
+  useEffect(() => {
+    if (!reviewing || !store || loading) return;
+    const missing = [...store.getSnapshot().favourites].some((id) => !known.has(id));
+    if (!missing) return;
+    const unloaded = sets.find((s) => !pages[s.id] && failed !== s.id);
+    if (unloaded) {
+      void load(unloaded.id, null);
+      return;
+    }
+    const more = sets.find((s) => pages[s.id]?.next && failed !== s.id);
+    if (more) void load(more.id, pages[more.id]!.next);
+  }, [reviewing, store, loading, known, sets, pages, failed, load]);
 
   // A set seen for the first time: its first page.
   useEffect(() => {
@@ -106,7 +147,16 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
 
   const grid = setId ? (
     <>
-      <PhotoGrid photos={photos} total={set?.count ?? photos.length} kind={gallery.grid} media={media} galleryId={gallery.id} protect={gallery.protect} onOpen={open} />
+      <PhotoGrid
+        photos={photos}
+        total={set?.count ?? photos.length}
+        kind={gallery.grid}
+        media={media}
+        galleryId={gallery.id}
+        protect={gallery.protect}
+        onOpen={open}
+        overlay={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} /> : undefined}
+      />
       <div ref={sentinel} aria-hidden />
       <div className="flex min-h-12 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
         {failed === setId ? (
@@ -134,43 +184,55 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
   );
 
   return (
-    <main id="gallery" className="min-h-dvh bg-ground text-ink">
-      <GalleryHeader studio={view.studio} theme={gallery.theme} title={gallery.title}>
-        {setId ? <SetNav sets={sets} value={setId} onChange={setSetId} /> : null}
-      </GalleryHeader>
-      <Cover gallery={gallery} media={media} onView={scrollToPhotos} />
-      {gallery.welcome ? (
-        <Text as="p" size="body-lg" tone="ink2" className="mx-auto max-w-prose whitespace-pre-line px-4 py-10 text-center">
-          {gallery.welcome}
-        </Text>
-      ) : null}
-      <section id={PHOTOS_ID} aria-label="Photos" className="mx-auto max-w-content scroll-mt-28 px-1 pt-4 sm:px-8">
-        {setId && sets.length > 1 ? (
-          <TabPanel id={SETS_ID} value={setId} selected className="rounded-control">
-            {grid}
-          </TabPanel>
+    <ProofingProvider value={store}>
+      <main id="gallery" className="min-h-dvh bg-ground text-ink max-sm:pb-24">
+        <GalleryHeader studio={view.studio} theme={gallery.theme} title={gallery.title}>
+          {setId && !reviewing ? <SetNav sets={sets} value={setId} onChange={setSetId} /> : null}
+        </GalleryHeader>
+        <FavouritesBar />
+        <IdentifyDialog studioName={view.studio.name} theme={gallery.theme} />
+        {reviewing ? (
+          <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} />
         ) : (
-          grid
+          <>
+            <Cover gallery={gallery} media={media} onView={scrollToPhotos} />
+            {gallery.welcome ? (
+              <Text as="p" size="body-lg" tone="ink2" className="mx-auto max-w-prose whitespace-pre-line px-4 py-10 text-center">
+                {gallery.welcome}
+              </Text>
+            ) : null}
+            <section id={PHOTOS_ID} aria-label="Photos" className="mx-auto max-w-content scroll-mt-28 px-1 pt-4 sm:px-8">
+              {setId && sets.length > 1 ? (
+                <TabPanel id={SETS_ID} value={setId} selected className="rounded-control">
+                  {grid}
+                </TabPanel>
+              ) : (
+                grid
+              )}
+            </section>
+          </>
         )}
-      </section>
-      {openIndex >= 0 ? (
-        <Lightbox
-          photos={photos}
-          index={openIndex}
-          total={set?.count ?? photos.length}
-          hasMore={Boolean(current?.next)}
-          media={media}
-          galleryId={gallery.id}
-          protect={gallery.protect}
-          onShow={(i) => {
-            const p = photos[i];
-            if (p) showPhoto(p.id);
-          }}
-          onLoadMore={loadMore}
-          onNextPage={nextPage}
-          onClose={closePhoto}
-        />
-      ) : null}
-    </main>
+        {openIndex >= 0 && !reviewing ? (
+          <Lightbox
+            photos={photos}
+            index={openIndex}
+            total={set?.count ?? photos.length}
+            hasMore={Boolean(current?.next)}
+            media={media}
+            galleryId={gallery.id}
+            protect={gallery.protect}
+            onShow={(i) => {
+              const p = photos[i];
+              if (p) showPhoto(p.id);
+            }}
+            onLoadMore={loadMore}
+            onNextPage={nextPage}
+            onClose={closePhoto}
+            favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
+            onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
+          />
+        ) : null}
+      </main>
+    </ProofingProvider>
   );
 }

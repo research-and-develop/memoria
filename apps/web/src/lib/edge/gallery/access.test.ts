@@ -156,7 +156,8 @@ describe('the proofing cookie (plan p07 D7.4)', () => {
     const [v, id, mac] = (await signProofCookie(keys.proof, { galleryId: A, visitorId: V })).split('.') as [string, string, string];
     const otherId = `${id.slice(0, -1)}${id.endsWith('3') ? '4' : '3'}`;
     expect(await verifyProofCookie(keys.proof, `${v}.${otherId}.${mac}`, { galleryId: A })).toBeNull();
-    const flipped = `${mac.slice(0, -2)}${mac.endsWith('AA') ? 'AB' : 'AA'}`;
+    // A middle character: the last one carries 2 padding bits a decoder ignores.
+    const flipped = `${mac.slice(0, 10)}${mac[10] === 'A' ? 'B' : 'A'}${mac.slice(11)}`;
     expect(await verifyProofCookie(keys.proof, `${v}.${id}.${flipped}`, { galleryId: A })).toBeNull();
   });
 

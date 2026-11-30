@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 
 import { galleryLayout, type GridKind } from '@/lib/gallery/layout';
 
@@ -22,6 +22,7 @@ export function PhotoGrid({
   galleryId,
   protect,
   onOpen,
+  overlay,
 }: {
   photos: readonly PhotoRef[];
   /** The set's photo count (M in "Photo N of M"). */
@@ -31,6 +32,8 @@ export function PhotoGrid({
   galleryId: string;
   protect: boolean;
   onOpen: (index: number) => void;
+  /** Drawn over a tile's corner, beside its button (a button cannot hold another): the heart (p07 D7.20). */
+  overlay?: (photo: PhotoRef, label: string) => ReactNode;
 }) {
   const ref = useRef<HTMLUListElement>(null);
   const width = useElementWidth(ref);
@@ -68,6 +71,7 @@ export function PhotoGrid({
                     <span className="sr-only">{`Photo ${index + 1} of ${of}`}</span>
                   )}
                 </button>
+                {overlay ? <div className="absolute right-2 top-2">{overlay(photo, `Photo ${index + 1} of ${of}`)}</div> : null}
               </li>
             );
           })

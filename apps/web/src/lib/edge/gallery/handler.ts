@@ -271,7 +271,7 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
       const first = await firstView(gallery, deps);
       hit = first.hit;
       const me = await visitorState(request, gallery, state, deps);
-      view = galleryPageView({ gallery, studio, mediaBaseUrl: deps.config.mediaBaseUrl, ...first.value, hasKeys: deps.config.keys !== null, me });
+      view = galleryPageView({ gallery, studio, mediaBaseUrl: deps.config.mediaBaseUrl, ...first.value, hasKeys: deps.config.keys !== null, turnstileSiteKey: deps.config.turnstileSiteKey, me });
     }
     let html: string;
     try {

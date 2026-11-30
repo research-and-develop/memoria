@@ -113,7 +113,9 @@ describe('the order of the checks: nothing written until all pass', () => {
   it("a tampered cookie, or another gallery's → 401 after one read, nothing counted or written", async () => {
     const w = await world();
     const other = await world();
-    for (const cookie of [w.cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')), `${proofCookieName(w.galleryId)}=${other.cookie.split('=')[1]}`]) {
+    const at = w.cookie.length - 10;
+    const tampered = `${w.cookie.slice(0, at)}${w.cookie[at] === 'A' ? 'B' : 'A'}${w.cookie.slice(at + 1)}`;
+    for (const cookie of [tampered, `${proofCookieName(w.galleryId)}=${other.cookie.split('=')[1]}`]) {
       const s = setup();
       const res = await proof(s, w, [heart(w.photos[0]!)], { cookie });
       expect(res.status).toBe(401);

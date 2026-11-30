@@ -45,6 +45,7 @@ const SENTENCES: Record<string, string> = {
   ACCOUNT_MISSING: 'There is no sign-in account to send it to.',
   GALLERY_GONE: 'The gallery was deleted before the email went out.',
   GALLERY_UNPUBLISHED: 'The gallery was unpublished before the email went out: publish it and send again.',
+  SELECTION_REOPENED: 'The client reopened the selection before the email went out; their next submit sends a new one.',
   SMTP_TIMEOUT: 'The mail server did not answer in time.',
   SMTP_CONNECTION: 'The mail server could not be reached.',
   SMTP_TLS: 'A secure connection to the mail server failed (its certificate?).',

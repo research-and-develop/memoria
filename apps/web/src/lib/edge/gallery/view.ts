@@ -72,6 +72,8 @@ export type ViewProofing = {
   filenames: boolean;
   identify: 'none' | 'name' | 'email' | 'either';
   readOnly: boolean;
+  /** The identify dialog's Turnstile (D7.3). */
+  turnstileSiteKey: string;
 };
 
 export type GalleryPageView = {
@@ -158,11 +160,17 @@ export function showsFilenames(settings: GallerySettings, purpose: PublicGallery
   return proofingOn(settings, purpose) && settings.proofing.filenames;
 }
 
-export function viewProofing(input: { settings: GallerySettings; purpose: PublicGalleryRow['purpose']; status: PublicGalleryRow['status']; hasKeys: boolean }): ViewProofing | null {
+export function viewProofing(input: {
+  settings: GallerySettings;
+  purpose: PublicGalleryRow['purpose'];
+  status: PublicGalleryRow['status'];
+  hasKeys: boolean;
+  turnstileSiteKey?: string;
+}): ViewProofing | null {
   const { settings } = input;
   if (!input.hasKeys || !proofingOn(settings, input.purpose)) return null;
   const p = settings.proofing;
-  return { mode: p.mode, included: p.included, notes: p.notes, retouch: p.retouch, filenames: p.filenames, identify: settings.identify, readOnly: input.status !== 'published' };
+  return { mode: p.mode, included: p.included, notes: p.notes, retouch: p.retouch, filenames: p.filenames, identify: settings.identify, readOnly: input.status !== 'published', turnstileSiteKey: input.turnstileSiteKey ?? '' };
 }
 
 export function viewSets(rows: readonly PublicSetRow[]): ViewSet[] {
@@ -176,6 +184,7 @@ export function galleryPageView(input: {
   sets: ViewSet[];
   page: ViewPage | null;
   hasKeys?: boolean;
+  turnstileSiteKey?: string;
   me?: VisitorState | null;
 }): GalleryPageView {
   const { gallery: g } = input;
@@ -201,7 +210,7 @@ export function galleryPageView(input: {
     media: input.mediaBaseUrl,
     sets: input.sets,
     page: input.page,
-    proofing: viewProofing({ settings, purpose: g.purpose, status: g.status, hasKeys: input.hasKeys ?? false }),
+    proofing: viewProofing({ settings, purpose: g.purpose, status: g.status, hasKeys: input.hasKeys ?? false, turnstileSiteKey: input.turnstileSiteKey }),
     me: input.me ?? null,
   };
 }

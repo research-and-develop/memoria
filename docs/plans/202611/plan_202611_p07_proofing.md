@@ -709,14 +709,58 @@ Milestones:
 - **Docs:** AGENTS.md has the visitor-write exception (approved wording), the *Proof writes* edge rule, a `lib/proofing/` row and the guard. architecture.md has *Proofing: who you are and the proof writes*.
 - **Open:** S7.1's bundle-size check (the Worker grows < 20 KB) needs `npm run build:worker`, which waits for the owner's approval. On 2026-11-27 heavy builds were also on hold, because the machine was low on memory.
 
+**Commit 4 (T7.5, T7.6), lane B, 2026-11-30.**
+- **Submit and reopen** (`lib/proofing/selection.ts`, `app/api/g/[slug]/selection/{submit,reopen}/route.ts`), both after `requireVisitor` with the `selection` rule (20 an hour). Both answer `{ data: { selection, count } }`, `no-store`.
+  - **Submit** is ONE batch: `submitSelectionStatement` locks the favourites list only while it is open and holds a visible photo. The `proofing.submitted` job joins the batch only when mail is configured, with `when: changes() > 0`, so a lost race writes no email. Then `nudgeRelay()`.
+  - **Before the batch:** the note (NFC, no control or bidi character, line breaks kept, ≤ 1000) and D7.23's re-check of what the gallery now asks, which fails with 409 `IDENTITY_REQUIRED`. Hearts do not re-check.
+  - **Other answers:** an empty selection is 400 `EMPTY_SELECTION`. Already submitted is 200 with the state, so a retry is harmless. A visitor row that is gone is 401 `NOT_IDENTIFIED`.
+  - **Reopen** unlocks and sends nothing; the next submit emails again (`submit_count` counts them).
+- **`proofing.submitted`** (`lib/email/templates/proofing.ts`), the second `load` model (recipes.md):
+  - **Params:** `{ galleryId, listId }` only. `load` reads the gallery (deleted → `GALLERY_GONE`) and the list. A list that is no longer submitted is a permanent `SELECTION_REOPENED`, with its sentence in `views.ts`.
+  - **The label** is the name, else the email, else *Guest N* (`lib/proofing/label.ts`). `load` also reads the visible count, the number included and the note.
+  - **The words:** "Maria submitted 48 photos (of 50 included)." Over the number: "…: 2 over the 50 included". The subject is "<title> — a selection was submitted", with no name in it. The note is escaped text. *Open the gallery* links to the manager, only when the website address is set.
+- **The client** (`components/gallery/proofing/`):
+  - **`queue.ts`** is pure. The last op per target wins, and an op that restores the confirmed state is dropped.
+  - **`ProofingStore`** (`store.ts`, read with `useSyncExternalStore`):
+    - Hearts are optimistic.
+    - **Flushes:** 800 ms after the last change, at once at 50 queued changes, and on `visibilitychange` with `keepalive`.
+    - **Failures:** a failed flush keeps the hearts and retries after 1, 5 and 15 s, then shows "not saved" with *Try again*. Refused ops roll back, with one line per reason.
+    - **401 answers:** `GALLERY_LOCKED` reloads the page (the gate). `NOT_IDENTIFIED` opens the dialog.
+    - **The first heart** without an identity (or without what D7.23 now asks) opens `IdentifyDialog` and is applied after it succeeds; cancel drops it.
+    - Submit flushes first.
+  - **Components:** `HeartButton` on grid tiles (PhotoGrid's new `overlay` slot) and in the lightbox header (`favourite` slot, the `F` key). `FavouritesBar` has a banner from `sm` up, with *Not you?*, and a fixed phone bar with the safe-area inset. `SelectionReview` is the `#selection` view (`photoHash.ts`). While it is open, it loads the sets' further pages until every selected photo is known.
+- **Deviations:**
+  - The heart's name follows the tile's: "Favourite photo 12 of 50", plus pressed.
+  - **No Gallery/Favourites bottom nav on phones.** The phone bar's *Review* is the favourites destination, and Back returns to the grid. The nav comes with Phase 9's Download, its third item.
+  - **Not here, by milestone:** approval mode's review (M3) and the lightbox panel's lists, retouch and notes (M2, M3). Approval mode and a preview show no hearts; a preview shows a read-only note.
+- **A fix outside proofing:** in `packages/ui/dialog.tsx`, a `Dialog` MOUNTED open closed itself at once under StrictMode (`next dev`).
+  - Browsers fire `close` as a queued task, so the "we closed it" flag was already cleared when the double effect's event arrived. The owner heard a close.
+  - The lightbox on master had it too: a tile did not open in `next dev`.
+  - The flag now stays set until its own event arrives. Two tests with a queued `close` (the jsdom polyfill fires it synchronously) fail before the fix.
+- **Tests:** `store.test.ts` (the queue and the store, with fake timers and a scripted fetch), `proofing.test.tsx` (the components), the submit route (9), `proofing.test.ts` (the template, 17). Three existing tamper tests flipped the last base64url character, whose low bits a decoder ignores, so they failed at random. They now flip a middle one.
+- **Verification 2, locally** (`next dev`, Chromium, a protected gallery of 24 photos with 20 included), 2026-11-30:
+  - **1440 px:**
+    - The first heart opened the name dialog (Turnstile test key). Six hearts went in 2 flushes, and a reload kept them.
+    - The review removed a photo with Undo, then removed another.
+    - **Submit with a note:** the job holds ids only. The hearts locked.
+    - **The lightbox:** `F` toggled the heart, the arrows moved, Esc closed it.
+  - **360 px, touch:**
+    - The heart's hit area is 44 px. The bar sits at the bottom, with no horizontal scroll. Hearts are disabled while submitted.
+    - *Make a change* reopened the selection, and hearts worked again. A second submit queued a second email (`submit_count` 2).
+  - **`Progress` over the number in the dark theme** (T7.7's note): the bar is full, so the `alert` fill sits on the dark surface at 3.70:1 (≥ 3:1 for graphics), and the text says how many over.
+  - **Not run here:**
+    - The relay and Mailpit (port 8790 is another lane's): the email's render is covered by tests.
+    - `npm run preview`.
+    - The studio-side steps (hide, delete → 409, password change, *New link*, purge), which are lane C's commit 5 and the shared Verification 2.
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
 - [x] T7.2 Photo and gallery purge hooks, the lock condition and pre-check, `settings.proofing`
 - [x] T7.3 Proof key, `mp_`, `requireVisitor`, identify/forget routes, guard `visitor-routes-require-visitor`
 - [x] T7.4 `POST /g/<slug>/proof` in `worker.ts`, page state, filenames (S7.1: statements and parameters tested; the bundle size waits for `build:worker`)
-- [ ] T7.5 Client: store and queue, hearts, identify dialog, favourites bar, review, mobile bar
-- [ ] T7.6 Submit, reopen, `proofing.submitted`
+- [x] T7.5 Client: store and queue, hearts, identify dialog, favourites bar, review, mobile bar (the bottom nav waits for Phase 9)
+- [x] T7.6 Submit, reopen, `proofing.submitted`
 - [x] T7.7 `Progress` primitive
 - [x] T7.8 Studio: proofing settings, heart badges, Proofing card
 - [ ] T7.9 Notes: threads, reply, unread, digest (M2)

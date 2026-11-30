@@ -67,3 +67,34 @@ export function usePhotoHash(): string | null {
     () => null,
   );
 }
+
+/**
+ * The selection review (plan p07 D7.20) is the hash `#selection`: *Review & submit* pushes it, so Back
+ * returns to the grid; closing it is that Back (or the hash dropped in place when a link opened it).
+ */
+export const SELECTION_HASH = '#selection';
+const PUSHED_SELECTION = 'gallerySelection';
+
+export function openSelection() {
+  window.history.pushState({ [PUSHED_SELECTION]: true }, '', SELECTION_HASH);
+  announce();
+}
+
+export function closeSelection() {
+  const state: unknown = window.history.state;
+  if (state && typeof state === 'object' && PUSHED_SELECTION in state) {
+    window.history.back();
+    return;
+  }
+  window.history.replaceState(state, '', `${window.location.pathname}${window.location.search}`);
+  announce();
+}
+
+/** Whether the review is open (false on the server). */
+export function useSelectionHash(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => window.location.hash === SELECTION_HASH,
+    () => false,
+  );
+}

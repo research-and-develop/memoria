@@ -91,7 +91,7 @@ describe('the visitor state on the page', () => {
     const w = await world();
     const s = setup();
     const view = await viewOf(await page(s, `/g/${w.slug}`, w.cookie));
-    expect(view.proofing).toEqual({ mode: 'favourites', included: null, notes: true, retouch: true, filenames: false, identify: 'name', readOnly: false });
+    expect(view.proofing).toEqual({ mode: 'favourites', included: null, notes: true, retouch: true, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: '' });
     expect(view.me).toMatchObject({ name: 'Maria', email: 'maria@example.com', favourites: [w.photos[0], w.photos[1]].sort(), rejected: [], retouch: { [w.photos[0]!]: ['crop'] } });
     expect(view.me?.favourites.slice().sort()).toEqual([w.photos[0]!, w.photos[1]!].sort());
     // The state reads joined the FIRST batch (the gallery, the studio, then four state reads).
@@ -116,7 +116,9 @@ describe('the visitor state on the page', () => {
     const other = await world();
     const foreign = `${proofCookieName(w.galleryId)}=${other.cookie.split('=')[1]}`;
     expect((await viewOf(await page(setup(), `/g/${w.slug}`, foreign))).me).toBeNull();
-    expect((await viewOf(await page(setup(), `/g/${w.slug}`, `${w.cookie.slice(0, -2)}xx`))).me).toBeNull();
+    const at = w.cookie.length - 10;
+    const tampered = `${w.cookie.slice(0, at)}${w.cookie[at] === 'A' ? 'B' : 'A'}${w.cookie.slice(at + 1)}`;
+    expect((await viewOf(await page(setup(), `/g/${w.slug}`, tampered))).me).toBeNull();
     expect((await viewOf(await page(setup(), `/g/${w.slug}`, other.cookie))).me).toBeNull();
     const s = setup();
     expect((await viewOf(await page(s, `/g/${w.slug}`))).me).toBeNull();

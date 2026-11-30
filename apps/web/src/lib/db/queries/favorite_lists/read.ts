@@ -2,6 +2,8 @@ import { all, first, statement, type Options } from '@repo/db/client';
 
 import { VISITOR_LIST_LIMIT } from '../visitors/types';
 
+import { FAVORITE_LIST_COLUMNS, type FavoriteListRow } from './types';
+
 /** A visitor's selection as the studio's Proofing card shows it (plan p07 D7.19). */
 export type VisitorSelectionRow = {
   visitor_id: string;
@@ -51,4 +53,30 @@ export async function countSubmittedSelections(galleryId: string, opts?: Options
     opts,
   );
   return row?.n ?? 0;
+}
+
+/** A list with the number of its ready, visible photos (what the client and the studio count). */
+export type SelectionRow = FavoriteListRow & { visible: number };
+
+const VISIBLE_COUNT = `(SELECT count(*) FROM favorites f JOIN photos p ON p.id = f.photo_id AND p.gallery_id = l.gallery_id
+    AND p.status = 'ready' AND p.hidden = 0 WHERE f.list_id = l.id) AS visible`;
+
+const LIST_COLUMNS = FAVORITE_LIST_COLUMNS.split(', ')
+  .map((c) => `l.${c}`)
+  .join(', ');
+
+/** The visitor's favourites list in this gallery (the selection, D7.9), or null. */
+export function getSelection(input: { visitorId: string; galleryId: string }, opts?: Options): Promise<SelectionRow | null> {
+  return first<SelectionRow>(
+    statement(`SELECT ${LIST_COLUMNS}, ${VISIBLE_COUNT} FROM favorite_lists l WHERE l.visitor_id = ? AND l.gallery_id = ? AND l.kind = 'favourites'`, [
+      input.visitorId,
+      input.galleryId,
+    ]),
+    opts,
+  );
+}
+
+/** A list of this gallery by id (the `proofing.submitted` email's `load`, D7.13), or null. */
+export function getListInGallery(input: { id: string; galleryId: string }, opts?: Options): Promise<SelectionRow | null> {
+  return first<SelectionRow>(statement(`SELECT ${LIST_COLUMNS}, ${VISIBLE_COUNT} FROM favorite_lists l WHERE l.id = ? AND l.gallery_id = ?`, [input.id, input.galleryId]), opts);
 }

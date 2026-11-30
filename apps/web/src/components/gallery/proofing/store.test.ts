@@ -1,0 +1,234 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { ViewProofing } from '@/lib/edge/gallery/view';
+import type { VisitorState } from '@/lib/proofing/state';
+
+import { enqueue, opKey, requeue, takeBatch } from './queue';
+import { NOT_SAVED, ProofingStore, REFUSAL_MESSAGES, type ProofingDeps } from './store';
+
+const PROOFING: ViewProofing = { mode: 'favourites', included: 50, notes: true, retouch: true, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'k' };
+const ME: VisitorState = {
+  name: 'Maria',
+  email: null,
+  selection: { submittedAt: null, reopenedAt: null, submitCount: 0, note: null },
+  favourites: ['p0'],
+  rejected: [],
+  lists: [],
+  retouch: {},
+};
+const p = (n: number) => `p${n}`;
+
+type Call = { url: string; init: RequestInit; body: unknown };
+
+/** Fake timers and a scripted fetch: each call takes the next answer (default: everything applied). */
+function harness(over: { me?: VisitorState | null; proofing?: Partial<ViewProofing>; answers?: (Response | 'network')[] } = {}) {
+  const timers: { fn: () => void; ms: number; id: number }[] = [];
+  let nextId = 1;
+  const calls: Call[] = [];
+  const answers = [...(over.answers ?? [])];
+  const reload = vi.fn();
+  const deps: ProofingDeps = {
+    fetch: (async (url: string, init: RequestInit) => {
+      const body = init.body ? JSON.parse(init.body as string) : null;
+      calls.push({ url, init, body });
+      const next = answers.shift();
+      if (next === 'network') throw new TypeError('network');
+      return next ?? Response.json({ data: { applied: (body as { ops?: unknown[] })?.ops?.length ?? 0, refused: [], counts: { favourites: 0, rejected: 0 } } });
+    }) as typeof fetch,
+    setTimeout: (fn, ms) => {
+      const id = nextId++;
+      timers.push({ fn, ms, id });
+      return id;
+    },
+    clearTimeout: (id) => {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    reload,
+  };
+  const store = new ProofingStore({ slug: 's-1', proofing: { ...PROOFING, ...over.proofing }, me: over.me === undefined ? ME : over.me }, deps);
+  /** Run the pending timer (the flush) and let its promise settle. */
+  const tick = async () => {
+    const t = timers.shift();
+    t?.fn();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    return t?.ms;
+  };
+  return { store, calls, timers, tick, reload };
+}
+
+const proofCalls = (calls: Call[]) => calls.filter((c) => c.url === '/g/s-1/proof');
+
+describe('the queue (D7.6)', () => {
+  const confirmed = new Set(['p0']);
+  const isConfirmed = (op: { op: string; photo: string; on?: boolean }) => op.op === 'heart' && op.on === confirmed.has(op.photo);
+
+  it('the last op wins per target; an op that restores the confirmed state is dropped (an undo costs nothing)', () => {
+    let q = enqueue(new Map(), { op: 'heart', photo: 'p1', on: true }, isConfirmed);
+    q = enqueue(q, { op: 'heart', photo: 'p2', on: true }, isConfirmed);
+    q = enqueue(q, { op: 'heart', photo: 'p1', on: false }, isConfirmed);
+    expect([...q.values()]).toEqual([{ op: 'heart', photo: 'p2', on: true }]);
+    q = enqueue(q, { op: 'heart', photo: 'p0', on: false }, isConfirmed);
+    expect(q.size).toBe(2);
+  });
+
+  it('takes ≤ 50, and a failed batch goes back unless a newer op came', () => {
+    let q: Map<string, { op: 'heart'; photo: string; on: boolean }> = new Map();
+    for (let n = 1; n <= 60; n++) q.set(`heart|p${n}`, { op: 'heart', photo: p(n), on: true });
+    const { batch, rest } = takeBatch(q);
+    expect(batch).toHaveLength(50);
+    expect(rest.size).toBe(10);
+    const newer = enqueue(rest, { op: 'heart', photo: 'p1', on: false }, () => false);
+    const back = requeue(newer, batch);
+    expect(back.size).toBe(60);
+    expect(back.get(opKey({ op: 'heart', photo: 'p1', on: true }))).toEqual({ op: 'heart', photo: 'p1', on: false });
+  });
+});
+
+describe('ProofingStore', () => {
+  it('a heart is optimistic and flushes 800 ms after the last change, as one batch', async () => {
+    const h = harness();
+    h.store.toggleHeart(p(1));
+    h.store.toggleHeart(p(2));
+    expect(h.store.getSnapshot().favourites.has(p(1))).toBe(true);
+    expect(h.store.getSnapshot().pending).toBe(2);
+    expect(h.timers).toHaveLength(1);
+    expect(await h.tick()).toBe(800);
+    expect(proofCalls(h.calls)).toHaveLength(1);
+    expect(proofCalls(h.calls)[0]!.body).toEqual({ v: 1, ops: [{ op: 'heart', photo: p(1), on: true }, { op: 'heart', photo: p(2), on: true }] });
+    expect(h.store.getSnapshot().pending).toBe(0);
+  });
+
+  it('an undo before the flush sends nothing', async () => {
+    const h = harness();
+    h.store.toggleHeart(p(1));
+    h.store.toggleHeart(p(1));
+    expect(h.store.getSnapshot().pending).toBe(0);
+    await h.tick();
+    expect(proofCalls(h.calls)).toEqual([]);
+  });
+
+  it('flushes at once at 50 queued changes', async () => {
+    const h = harness();
+    for (let n = 1; n <= 50; n++) h.store.toggleHeart(p(n));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(proofCalls(h.calls)).toHaveLength(1);
+    expect((proofCalls(h.calls)[0]!.body as { ops: unknown[] }).ops).toHaveLength(50);
+  });
+
+  it('keepalive on hide', async () => {
+    const h = harness();
+    h.store.toggleHeart(p(1));
+    await h.store.flush({ keepalive: true });
+    expect(proofCalls(h.calls)[0]!.init.keepalive).toBe(true);
+  });
+
+  it('a refused heart rolls back with one message per reason', async () => {
+    const refused = Response.json({ data: { applied: 1, refused: [{ i: 1, reason: 'photo' }], counts: { favourites: 2, rejected: 0 } } });
+    const h = harness({ answers: [refused] });
+    h.store.toggleHeart(p(1));
+    h.store.toggleHeart(p(2));
+    await h.tick();
+    const snap = h.store.getSnapshot();
+    expect(snap.favourites.has(p(1))).toBe(true);
+    expect(snap.favourites.has(p(2))).toBe(false);
+    expect(snap.message).toBe(REFUSAL_MESSAGES.photo);
+  });
+
+  it('a failed flush keeps the hearts and retries after 1, 5 and 15 s, then says so', async () => {
+    const h = harness({ answers: ['network', new Response(null, { status: 503 }), 'network', 'network'] });
+    h.store.toggleHeart(p(1));
+    await h.tick();
+    expect(h.timers[0]!.ms).toBe(1000);
+    await h.tick();
+    expect(h.timers[0]!.ms).toBe(5000);
+    await h.tick();
+    expect(h.timers[0]!.ms).toBe(15000);
+    await h.tick();
+    const snap = h.store.getSnapshot();
+    expect(snap.failed).toBe(true);
+    expect(snap.message).toBe(NOT_SAVED);
+    expect(snap.favourites.has(p(1))).toBe(true);
+    expect(snap.pending).toBe(1);
+    // Try again: sent, and saved.
+    h.store.retry();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.store.getSnapshot()).toMatchObject({ failed: false, pending: 0 });
+  });
+
+  it('401 GALLERY_LOCKED reloads (the gate)', async () => {
+    const h = harness({ answers: [Response.json({ errorCode: 'GALLERY_LOCKED' }, { status: 401 })] });
+    h.store.toggleHeart(p(1));
+    await h.tick();
+    expect(h.reload).toHaveBeenCalled();
+  });
+
+  it('not identified: the first heart opens the dialog; identify applies it; cancel drops it', async () => {
+    const h = harness({
+      me: null,
+      answers: [Response.json({ data: { me: { ...ME, favourites: [] } } })],
+    });
+    h.store.toggleHeart(p(3));
+    expect(h.store.getSnapshot()).toMatchObject({ identify: 'first', pending: 0 });
+    h.store.cancelIdentify();
+    expect(h.store.getSnapshot().identify).toBeNull();
+    h.store.toggleHeart(p(3));
+    expect(await h.store.identify({ name: 'Maria', turnstileToken: 't' })).toEqual({ ok: true });
+    expect(h.calls[0]).toMatchObject({ url: '/api/g/s-1/visitor', init: { method: 'POST' }, body: { name: 'Maria', turnstileToken: 't' } });
+    expect(h.store.getSnapshot()).toMatchObject({ identify: null, pending: 1 });
+    expect(h.store.getSnapshot().favourites.has(p(3))).toBe(true);
+  });
+
+  it('the gallery now asks for more (D7.23): the dialog in `more`, a PATCH', async () => {
+    const h = harness({ proofing: { identify: 'email' }, answers: [Response.json({ data: { name: 'Maria', email: 'm@example.com' } })] });
+    h.store.toggleHeart(p(1));
+    expect(h.store.getSnapshot().identify).toBe('more');
+    await h.store.identify({ email: 'm@example.com' });
+    expect(h.calls[0]).toMatchObject({ url: '/api/g/s-1/visitor', init: { method: 'PATCH' } });
+    expect(h.store.getSnapshot().me?.email).toBe('m@example.com');
+    expect(h.store.getSnapshot().favourites.has(p(1))).toBe(true);
+  });
+
+  it('submit flushes first, then locks; hearts are then disabled; reopen unlocks', async () => {
+    const submitted = { submittedAt: '2026-11-27T10:00:00.000Z', reopenedAt: null, submitCount: 1, note: 'Hi' };
+    const h = harness({
+      answers: [
+        Response.json({ data: { applied: 1, refused: [], counts: { favourites: 2, rejected: 0 } } }),
+        Response.json({ data: { selection: submitted, count: 2 } }),
+        Response.json({ data: { selection: { ...submitted, submittedAt: null, reopenedAt: '2026-11-27T11:00:00.000Z' }, count: 2 } }),
+      ],
+    });
+    h.store.toggleHeart(p(1));
+    expect(await h.store.submit('Hi')).toBe(true);
+    expect(h.calls.map((c) => c.url)).toEqual(['/g/s-1/proof', '/api/g/s-1/selection/submit']);
+    expect(h.calls[1]!.body).toEqual({ note: 'Hi' });
+    expect(h.store.locked).toBe(true);
+    h.store.toggleHeart(p(2));
+    expect(h.store.getSnapshot().favourites.has(p(2))).toBe(false);
+    expect(await h.store.reopen()).toBe(true);
+    expect(h.store.locked).toBe(false);
+  });
+
+  it('submit: 409 IDENTITY_REQUIRED opens the dialog; EMPTY_SELECTION shows its message', async () => {
+    const h = harness({
+      answers: [
+        Response.json({ errorCode: 'IDENTITY_REQUIRED' }, { status: 409 }),
+        Response.json({ errorCode: 'EMPTY_SELECTION', details: { message: 'Choose at least one photo first.' } }, { status: 400 }),
+      ],
+    });
+    expect(await h.store.submit('')).toBe(false);
+    expect(h.store.getSnapshot().identify).toBe('more');
+    h.store.cancelIdentify();
+    expect(await h.store.submit('')).toBe(false);
+    expect(h.store.getSnapshot().message).toBe('Choose at least one photo first.');
+  });
+
+  it('no hearts in approval mode or a preview', () => {
+    for (const proofing of [{ mode: 'approval' as const }, { readOnly: true }]) {
+      const h = harness({ proofing });
+      h.store.toggleHeart(p(1));
+      expect(h.store.getSnapshot().favourites.has(p(1))).toBe(false);
+    }
+  });
+});

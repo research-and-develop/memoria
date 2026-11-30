@@ -1,0 +1,359 @@
+import type { ProofOp } from '@/lib/edge/gallery/proofOps';
+import type { ViewProofing } from '@/lib/edge/gallery/view';
+import { identityComplete } from '@/lib/proofing/parseVisitorInput';
+import type { VisitorState } from '@/lib/proofing/state';
+
+import { FLUSH_DELAY_MS, FLUSH_MAX_OPS, RETRY_DELAYS_MS, enqueue, opKey, requeue, takeBatch, type Queue } from './queue';
+
+/**
+ * The visitor's proofing in the browser (plan p07 D7.6, D7.20): outside React, read through
+ * `useSyncExternalStore` (like Phase 5's uploader store). Hearts are optimistic: a click changes the
+ * screen at once and queues an op; the queue flushes to `POST /g/<slug>/proof` 800 ms after the last
+ * change, at 50 queued changes, when the page is hidden (`keepalive`) and before a submit. A refused op
+ * rolls back with one message per reason; a failed flush keeps the optimistic state and retries after
+ * 1, 5 and 15 s, then says so. Every request goes through the injected `fetch` and timers (tests).
+ */
+export type ProofingDeps = {
+  fetch: typeof fetch;
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+  /** The gallery's access ended (a new password) or proofing went away: the page shows what is true now. */
+  reload: () => void;
+};
+
+export type IdentifyInput = { name?: string; email?: string; contact?: string; turnstileToken?: string };
+export type IdentifyResult = { ok: true } | { ok: false; field: string | null; message: string };
+
+export type ProofingSnapshot = {
+  me: VisitorState | null;
+  /** What the visitor sees as hearted (optimistic). */
+  favourites: ReadonlySet<string>;
+  /** Changes not yet confirmed by the server (queued or in flight). */
+  pending: number;
+  /** Three flushes failed: the changes are kept but not saved. */
+  failed: boolean;
+  message: string | null;
+  /** The identify dialog: `first` (no visitor yet) or `more` (the gallery now asks for more, D7.23). */
+  identify: 'first' | 'more' | null;
+  busy: 'submit' | 'reopen' | null;
+};
+
+export const REFUSAL_MESSAGES: Record<string, string> = {
+  photo: 'Some photos are no longer in the gallery.',
+  locked: 'Your selection is submitted. Choose Make a change to edit it.',
+  cap: 'A list holds up to 2,000 photos.',
+  off: 'That is not available in this gallery.',
+};
+export const NOT_SAVED = 'Your last changes were not saved. Try again.';
+const FALLBACK = 'Something went wrong. Try again.';
+
+type Envelope<T> = { data?: T; error?: string; errorCode?: string; details?: { message?: string; field?: string; retryAfterSeconds?: number } };
+type ProofAnswer = { applied: number; refused: { i: number; reason: string }[]; counts: { favourites: number; rejected: number } };
+type SelectionAnswer = { selection: VisitorState['selection']; count: number };
+
+export class ProofingStore {
+  private snapshot: ProofingSnapshot;
+  private readonly listeners = new Set<() => void>();
+  private queue: Queue = new Map();
+  private confirmed: Set<string>;
+  private inflight: ProofOp[] | null = null;
+  private timer: unknown = null;
+  private attempts = 0;
+  private pendingHeart: string | null = null;
+  private settled: (() => void)[] = [];
+
+  constructor(
+    private readonly input: { slug: string; proofing: ViewProofing; me: VisitorState | null },
+    private readonly deps: ProofingDeps,
+  ) {
+    this.confirmed = new Set(input.me?.favourites ?? []);
+    this.snapshot = { me: input.me, favourites: new Set(this.confirmed), pending: 0, failed: false, message: null, identify: null, busy: null };
+  }
+
+  // ── the external store ────────────────────────────────────────────────────
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): ProofingSnapshot => this.snapshot;
+
+  private set(patch: Partial<ProofingSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch, pending: this.queue.size + (this.inflight?.length ?? 0) };
+    for (const listener of this.listeners) listener();
+  }
+
+  get proofing(): ViewProofing {
+    return this.input.proofing;
+  }
+
+  /** Hearts show: favourites mode, a published gallery. */
+  get heartsShown(): boolean {
+    return this.input.proofing.mode === 'favourites' && !this.input.proofing.readOnly;
+  }
+
+  get locked(): boolean {
+    return (this.snapshot.me?.selection.submittedAt ?? null) !== null;
+  }
+
+  // ── hearts ────────────────────────────────────────────────────────────────
+
+  toggleHeart(photoId: string): void {
+    if (!this.heartsShown || this.locked) return;
+    const me = this.snapshot.me;
+    if (!me || !identityComplete(me, this.input.proofing.identify)) {
+      // Asked first (D7.3, D7.23); the heart is applied once they answer, dropped if they cancel.
+      this.pendingHeart = photoId;
+      this.set({ identify: me ? 'more' : 'first' });
+      return;
+    }
+    this.setHeart(photoId, !this.snapshot.favourites.has(photoId));
+  }
+
+  private setHeart(photoId: string, on: boolean): void {
+    const favourites = new Set(this.snapshot.favourites);
+    if (on) favourites.add(photoId);
+    else favourites.delete(photoId);
+    this.queue = enqueue(this.queue, { op: 'heart', photo: photoId, on }, (op) => op.op === 'heart' && op.on === this.confirmed.has(op.photo));
+    this.attempts = 0;
+    this.set({ favourites, failed: false });
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.timer !== null) this.deps.clearTimeout(this.timer);
+    this.timer = null;
+    if (this.inflight || this.queue.size === 0) return;
+    if (this.queue.size >= FLUSH_MAX_OPS) {
+      void this.flush();
+      return;
+    }
+    this.timer = this.deps.setTimeout(() => {
+      this.timer = null;
+      void this.flush();
+    }, FLUSH_DELAY_MS);
+  }
+
+  private retryLater(ms: number): void {
+    if (this.timer !== null) this.deps.clearTimeout(this.timer);
+    this.timer = this.deps.setTimeout(() => {
+      this.timer = null;
+      void this.flush();
+    }, ms);
+  }
+
+  /** Send up to 50 queued ops. `keepalive` when the page is being hidden (the request outlives it). */
+  async flush(opts: { keepalive?: boolean } = {}): Promise<void> {
+    if (this.inflight || this.queue.size === 0) return this.idle();
+    if (this.timer !== null) this.deps.clearTimeout(this.timer);
+    this.timer = null;
+    const { batch, rest } = takeBatch(this.queue);
+    this.queue = rest;
+    this.inflight = batch;
+    this.set({});
+    let res: Response | null = null;
+    try {
+      res = await this.deps.fetch(`/g/${this.input.slug}/proof`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, ops: batch }),
+        credentials: 'same-origin',
+        keepalive: opts.keepalive === true,
+      });
+    } catch {
+      res = null;
+    }
+    this.inflight = null;
+    // Only an answered flush goes on with what is queued; a retry keeps its own timer.
+    if ((await this.answer(batch, res)) === 'next') this.schedule();
+    this.notifyIdle();
+  }
+
+  private async answer(batch: ProofOp[], res: Response | null): Promise<'next' | 'wait'> {
+    const body = res ? ((await res.json().catch(() => ({}))) as Envelope<ProofAnswer>) : {};
+    if (res?.ok && body.data) {
+      this.attempts = 0;
+      const refused = new Map(body.data.refused.map((r) => [r.i, r.reason]));
+      const favourites = new Set(this.snapshot.favourites);
+      const reasons = new Set<string>();
+      batch.forEach((op, i) => {
+        const reason = refused.get(i);
+        if (op.op !== 'heart') return;
+        if (reason === undefined) {
+          if (op.on) this.confirmed.add(op.photo);
+          else this.confirmed.delete(op.photo);
+          return;
+        }
+        reasons.add(reason);
+        // Roll back, unless a newer change for this photo is already queued (it decides).
+        if (!this.queue.has(opKey(op))) {
+          if (this.confirmed.has(op.photo)) favourites.add(op.photo);
+          else favourites.delete(op.photo);
+        }
+      });
+      const message = [...reasons].map((r) => REFUSAL_MESSAGES[r] ?? FALLBACK).join(' ') || null;
+      this.set({ favourites, failed: false, ...(message ? { message } : {}) });
+      return 'next';
+    }
+    const code = body.errorCode;
+    if ((res?.status === 401 && code === 'GALLERY_LOCKED') || res?.status === 404) {
+      this.deps.reload();
+      return 'wait';
+    }
+    if (res?.status === 401 && code === 'NOT_IDENTIFIED') {
+      // The cookie is gone: ask again, keep the changes for the new visitor.
+      this.queue = requeue(this.queue, batch);
+      this.set({ me: null, identify: 'first', failed: true });
+      return 'wait';
+    }
+    if (res?.status === 400) {
+      // A request the server cannot read changes nothing: show what is saved.
+      const favourites = new Set(this.snapshot.favourites);
+      for (const op of batch) if (op.op === 'heart' && !this.queue.has(opKey(op))) (this.confirmed.has(op.photo) ? favourites.add(op.photo) : favourites.delete(op.photo));
+      this.set({ favourites, message: FALLBACK });
+      return 'next';
+    }
+    this.queue = requeue(this.queue, batch);
+    if (res?.status === 429) {
+      this.set({});
+      this.retryLater(Math.max(1, body.details?.retryAfterSeconds ?? 60) * 1000);
+      return 'wait';
+    }
+    // A network error or a 5xx: retry after 1, 5 and 15 s, keeping the optimistic state.
+    const delay = RETRY_DELAYS_MS[this.attempts];
+    this.attempts += 1;
+    if (delay === undefined) {
+      this.set({ failed: true, message: NOT_SAVED });
+      return 'wait';
+    }
+    this.set({});
+    this.retryLater(delay);
+    return 'wait';
+  }
+
+  /** Retry now (the "Try again" of `NOT_SAVED`). */
+  retry(): void {
+    this.attempts = 0;
+    this.set({ failed: false, message: null });
+    void this.flush();
+  }
+
+  private idle(): Promise<void> {
+    if (!this.inflight) return Promise.resolve();
+    return new Promise((resolve) => this.settled.push(resolve));
+  }
+
+  private notifyIdle(): void {
+    for (const resolve of this.settled.splice(0)) resolve();
+  }
+
+  /** Everything queued saved (before a submit): true when nothing is left. */
+  async flushAll(): Promise<boolean> {
+    for (let rounds = 0; rounds < 10 && (this.queue.size > 0 || this.inflight); rounds += 1) {
+      await this.idle();
+      await this.flush();
+      if (this.snapshot.failed || this.snapshot.identify) return false;
+    }
+    return this.queue.size === 0 && !this.inflight;
+  }
+
+  dismissMessage(): void {
+    this.set({ message: null });
+  }
+
+  // ── who you are ───────────────────────────────────────────────────────────
+
+  private async call<T>(url: string, method: 'POST' | 'PATCH', body: unknown): Promise<{ status: number; body: Envelope<T> }> {
+    try {
+      const res = await this.deps.fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+      return { status: res.status, body: (await res.json().catch(() => ({}))) as Envelope<T> };
+    } catch {
+      return { status: 0, body: {} };
+    }
+  }
+
+  /** The dialog's answer: identify (Turnstile) the first time, PATCH what is missing after that. */
+  async identify(input: IdentifyInput): Promise<IdentifyResult> {
+    const more = this.snapshot.identify === 'more';
+    const url = `/api/g/${this.input.slug}/visitor`;
+    const { status, body } = more ? await this.call<{ name: string | null; email: string | null }>(url, 'PATCH', input) : await this.call<{ me: VisitorState }>(url, 'POST', input);
+    if (status === 401 && body.errorCode === 'GALLERY_LOCKED') {
+      this.deps.reload();
+      return { ok: false, field: null, message: 'Enter the gallery password first.' };
+    }
+    if (status !== 200 || !body.data) {
+      return { ok: false, field: body.details?.field ?? null, message: body.details?.message ?? (status === 429 ? 'Too many tries. Try again later.' : FALLBACK) };
+    }
+    let me: VisitorState;
+    if (more) {
+      const who = body.data as { name: string | null; email: string | null };
+      me = { ...(this.snapshot.me as VisitorState), name: who.name, email: who.email };
+    } else {
+      // A new visitor: what the server holds is empty; the hearts already queued go to them.
+      me = (body.data as { me: VisitorState }).me;
+      this.confirmed = new Set(me.favourites);
+    }
+    this.set({ me, identify: null, failed: false, message: null });
+    const heart = this.pendingHeart;
+    this.pendingHeart = null;
+    if (heart && !this.snapshot.favourites.has(heart)) this.setHeart(heart, true);
+    else this.schedule();
+    return { ok: true };
+  }
+
+  cancelIdentify(): void {
+    this.pendingHeart = null;
+    this.set({ identify: null });
+  }
+
+  /** *Not you?* (D7.4): the cookie cleared; the next heart asks again. The selection stays for the studio. */
+  async forget(): Promise<void> {
+    await this.flushAll();
+    await this.call(`/api/g/${this.input.slug}/visitor/forget`, 'POST', {});
+    this.queue = new Map();
+    this.confirmed = new Set();
+    this.set({ me: null, favourites: new Set(), failed: false, message: null });
+  }
+
+  // ── submit and reopen (D7.9) ──────────────────────────────────────────────
+
+  async submit(note: string): Promise<boolean> {
+    this.set({ busy: 'submit', message: null });
+    if (!(await this.flushAll())) {
+      this.set({ busy: null, message: this.snapshot.message ?? NOT_SAVED });
+      return false;
+    }
+    const { status, body } = await this.call<SelectionAnswer>(`/api/g/${this.input.slug}/selection/submit`, 'POST', { note });
+    if (status === 200 && body.data && this.snapshot.me) {
+      this.set({ busy: null, me: { ...this.snapshot.me, selection: body.data.selection } });
+      return true;
+    }
+    if (status === 409 && body.errorCode === 'IDENTITY_REQUIRED') this.set({ busy: null, identify: 'more' });
+    else if (status === 401 && body.errorCode === 'NOT_IDENTIFIED') this.set({ busy: null, me: null, identify: 'first' });
+    else if (status === 401 && body.errorCode === 'GALLERY_LOCKED') this.deps.reload();
+    else this.set({ busy: null, message: body.details?.message ?? FALLBACK });
+    return false;
+  }
+
+  async reopen(): Promise<boolean> {
+    this.set({ busy: 'reopen', message: null });
+    const { status, body } = await this.call<SelectionAnswer>(`/api/g/${this.input.slug}/selection/reopen`, 'POST', {});
+    if (status === 200 && body.data && this.snapshot.me) {
+      this.set({ busy: null, me: { ...this.snapshot.me, selection: body.data.selection } });
+      return true;
+    }
+    if (status === 401 && body.errorCode === 'GALLERY_LOCKED') this.deps.reload();
+    this.set({ busy: null, message: body.details?.message ?? FALLBACK });
+    return false;
+  }
+}
+
+export function browserDeps(): ProofingDeps {
+  return {
+    fetch: (...args) => fetch(...args),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (handle) => window.clearTimeout(handle as number),
+    reload: () => window.location.reload(),
+  };
+}

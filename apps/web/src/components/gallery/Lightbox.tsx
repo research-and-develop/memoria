@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@repo/ui/button';
 import { Dialog } from '@repo/ui/dialog';
@@ -32,6 +32,10 @@ export type LightboxProps = {
   onNextPage: () => void;
   /** Close (Esc, the button, Back is handled by the hash). */
   onClose: () => void;
+  /** The favourite control in the header's left slot (p07 D7.20), for the photo shown. */
+  favourite?: (photo: PhotoRef, label: string) => ReactNode;
+  /** `F` toggles the favourite (p07 D7.20). */
+  onFavourite?: (photo: PhotoRef) => void;
 };
 
 /**
@@ -41,7 +45,7 @@ export type LightboxProps = {
  * closes; the counter is announced; a filmstrip of thumbnails from `sm` up (a phone swipes). The
  * favourite, download and comment controls arrive with Phases 7 and 9.
  */
-export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose }: LightboxProps) {
+export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite }: LightboxProps) {
   const photo = photos[index];
   const of = Math.max(total, photos.length);
   const hasPrev = index > 0;
@@ -88,13 +92,14 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') step(-1);
         else if (e.key === 'ArrowRight') step(1);
+        else if ((e.key === 'f' || e.key === 'F') && onFavourite && !e.metaKey && !e.ctrlKey && !e.altKey) onFavourite(photo);
         else return;
         e.preventDefault();
       }}
     >
       <div className="flex h-full flex-col">
         <header className="flex items-center gap-3 px-3 py-2 sm:px-6">
-          <span className="size-10" aria-hidden />
+          {favourite ? <div className="flex size-11 items-center justify-center">{favourite(photo, label)}</div> : <span className="size-10" aria-hidden />}
           <Text as="p" size="body-sm" tone="muted" aria-live="polite" aria-atomic="true" className="flex-1 text-center tabular-nums">
             {`${index + 1} of ${of}`}
           </Text>

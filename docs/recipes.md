@@ -126,6 +126,11 @@ An email is an `email` job rendered by the relay when it sends (architecture.md 
    then takes what `load` returned. Throw `JobError(code, { permanent: true })` for "never sendable" (a
    sentence for the code in `views.ts`), `MailError(code, { configuration: true })` for "fix and retry".
    `load` must stay relay-safe (guard `relay-graph`). A preview: `loadAndRenderEmail`.
+   A second model, `templates/proofing.ts` (plan p07 D7.13): `params` = `{ galleryId, listId }` only;
+   `load` reads the visitor's label, the count and the note at send time, and a state that changed since
+   the enqueue (the selection reopened) is a permanent code, because the next submit queues its own
+   email. When the email must follow a guarded write, give the job `when: { sql: 'changes() > 0' }`
+   so it is written only when the write changed a row (`lib/proofing/selection.ts`).
 2. Register it in `templates/registry.ts`. Deploy the relay before the app enqueues it; never remove one
    while queued jobs may use it.
 3. Enqueue: `const job = emailJobStatement({ template, to, params, now }); await batch([...change,

@@ -1,6 +1,7 @@
 import type { AnyEmailTemplate, EmailContext, EmailLoadContext, RenderedEmail } from '../types';
 
 import { galleryReadyTemplate } from './galleryReady';
+import { proofingSubmittedTemplate } from './proofing';
 
 import { SECURITY_TEMPLATES } from './security';
 import { testTemplate } from './test';
@@ -12,7 +13,7 @@ import { testTemplate } from './test';
  * still use it. No `server-only`, so the app can render a preview (Phase 5); a template's `load` reads D1 (relay-safe).
  */
 export const EMAIL_TEMPLATES: Readonly<Record<string, AnyEmailTemplate>> = Object.fromEntries(
-  [testTemplate, ...SECURITY_TEMPLATES, galleryReadyTemplate].map((t) => [t.id, t as AnyEmailTemplate]),
+  [testTemplate, ...SECURITY_TEMPLATES, galleryReadyTemplate, proofingSubmittedTemplate].map((t) => [t.id, t as AnyEmailTemplate]),
 );
 
 export function emailTemplate(id: string): AnyEmailTemplate | null {

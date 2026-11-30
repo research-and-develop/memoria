@@ -1,0 +1,164 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+import { Button } from '@repo/ui/button';
+import { FormField, Textarea } from '@repo/ui/input';
+import { Progress } from '@repo/ui/progress';
+import { Display, Text } from '@repo/ui/typography';
+
+import { ChevronLeftIcon } from '../icons';
+import { thumbUrl, type MediaRoot, type PhotoRef } from '../media';
+import { closeSelection } from '../photoHash';
+import { useProofing, useProofingStore } from './context';
+
+export const UNDO_MS = 6000;
+const NOTE_MAX = 1000;
+
+/** The status line under the count (D7.9: over is allowed, in the alert tone; no price). */
+export function selectionStatus(count: number, included: number | null): { text: string; over: boolean } {
+  const photos = (n: number) => `${n} photo${n === 1 ? '' : 's'}`;
+  if (included === null) return { text: `${photos(count)} selected`, over: false };
+  if (count === included) return { text: `Perfect — exactly your ${included}`, over: false };
+  if (count < included) {
+    const left = included - count;
+    return { text: `${left} more included photo${left === 1 ? '' : 's'} available`, over: false };
+  }
+  return { text: `${count} selected — ${count - included} over the ${included} included`, over: true };
+}
+
+/**
+ * Review & submit (plan p07 D7.9, D7.20; the ClientSelection mockup), the `#selection` view: Back
+ * returns to the grid. The selected photos in a square grid, each with *Remove* (an *Undo* for 6 s; an
+ * undo before the flush costs nothing); the count against the number included with the `Progress` and
+ * a status line; an optional note; *Submit N photos* (the queue is flushed first). Submitted: "Sent to
+ * <studio>" and *Make a change* (reopen). A selected photo not loaded yet shows its placeholder until
+ * the page loads it (`photoOf` returns null meanwhile).
+ */
+export function SelectionReview({
+  studioName,
+  media,
+  galleryId,
+  photoOf,
+}: {
+  studioName: string;
+  media: MediaRoot;
+  galleryId: string;
+  photoOf: (id: string) => PhotoRef | null;
+}) {
+  const store = useProofingStore();
+  const state = useProofing();
+  const [note, setNote] = useState(state?.me?.selection.note ?? '');
+  const [removed, setRemoved] = useState<string | null>(null);
+  const undoTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    document.getElementById('selection-title')?.focus();
+    return () => {
+      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
+    };
+  }, []);
+
+  if (!store || !state) return null;
+  const ids = [...state.favourites];
+  const count = ids.length;
+  const included = store.proofing.included;
+  const status = selectionStatus(count, included);
+  const submitted = store.locked;
+
+  const remove = (id: string) => {
+    store.toggleHeart(id);
+    setRemoved(id);
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setRemoved(null), UNDO_MS);
+  };
+  const undo = () => {
+    if (removed && !state.favourites.has(removed)) store.toggleHeart(removed);
+    setRemoved(null);
+  };
+
+  return (
+    <section aria-labelledby="selection-title" className="mx-auto flex max-w-content flex-col gap-6 px-4 pb-32 pt-6 sm:px-8">
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" size="sm" onClick={closeSelection}>
+          <ChevronLeftIcon className="size-4" />
+          Back to the gallery
+        </Button>
+      </div>
+      <Display size="md" as="h2" id="selection-title" tabIndex={-1} className="focus:outline-none">
+        Your selection
+      </Display>
+
+      <div className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-5 sm:p-6">
+        {submitted ? (
+          <>
+            <Text as="p" weight="semibold">{`Sent to ${studioName}`}</Text>
+            <Text as="p" tone="ink2">{`${count} photo${count === 1 ? ' is' : 's are'} on their way. You can still make a change.`}</Text>
+            <div>
+              <Button variant="secondary" loading={state.busy === 'reopen'} onClick={() => void store.reopen()}>
+                Make a change
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <Text as="p" weight="semibold">
+                {included === null ? `${count} selected` : `${count} of ${included} included`}
+              </Text>
+              {included !== null ? <Progress value={count} max={included} aria-label="Photos selected" /> : null}
+              <Text as="p" size="body-sm" tone={status.over ? 'alert' : 'ink2'}>
+                {status.text}
+              </Text>
+            </div>
+            <FormField label="A note for the studio (optional)" hint={`Up to ${NOTE_MAX} characters.`}>
+              {(fieldIds) => <Textarea {...fieldIds} value={note} maxLength={NOTE_MAX} rows={3} onChange={(e) => setNote(e.target.value)} />}
+            </FormField>
+            <div>
+              <Button variant="primary" size="lg" disabled={count === 0} loading={state.busy === 'submit'} onClick={() => void store.submit(note)}>
+                {`Submit ${count} photo${count === 1 ? '' : 's'}`}
+              </Button>
+            </div>
+          </>
+        )}
+        {state.message ? (
+          <Text as="p" size="body-sm" tone="alert" role="alert">
+            {state.message}
+          </Text>
+        ) : null}
+      </div>
+
+      {count === 0 ? (
+        <Text as="p" tone="muted">
+          No favourites yet. Tap the heart on a photo to add it.
+        </Text>
+      ) : (
+        <ul aria-label="Selected photos" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+          {ids.map((id, i) => {
+            const photo = photoOf(id);
+            const src = photo ? thumbUrl(media, galleryId, photo) : null;
+            return (
+              <li key={id} className="relative aspect-square overflow-hidden rounded-control bg-wash" style={photo ? { backgroundColor: photo.color } : undefined}>
+                {src ? <img src={src} alt={`Selected photo ${i + 1}`} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="sr-only">{`Selected photo ${i + 1}`}</span>}
+                {submitted ? null : (
+                  <Button variant="scrim" size="sm" pill className="absolute bottom-2 right-2" aria-label={`Remove selected photo ${i + 1}`} onClick={() => remove(id)}>
+                    Remove
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {removed ? (
+        <div role="status" className="fixed inset-x-0 bottom-24 z-30 mx-auto flex w-fit items-center gap-3 rounded-full bg-scrim/90 px-4 py-2 text-scrim-ink sm:bottom-8">
+          <span className="text-body-sm">Removed from your selection.</span>
+          <Button variant="scrim" size="sm" pill onClick={undo}>
+            Undo
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

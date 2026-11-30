@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './dialog';
 
@@ -73,5 +73,48 @@ describe('Dialog', () => {
     dialog().close();
     expect(onClose).toHaveBeenCalled();
     expect(dialog()).not.toHaveAttribute('open');
+  });
+
+  describe('as browsers do it: `close` fires as a queued task, after close() returns', () => {
+    const syncClose = HTMLDialogElement.prototype.close;
+    const queued = () => {
+      HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+        setTimeout(() => this.dispatchEvent(new Event('close')), 0);
+      };
+    };
+    const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
+    afterEach(() => {
+      HTMLDialogElement.prototype.close = syncClose;
+    });
+
+    it('mounted open under StrictMode (the double effect closes and reopens it): stays open, the owner hears nothing', async () => {
+      queued();
+      const onClose = vi.fn();
+      render(
+        <StrictMode>
+          <Dialog open onClose={onClose} aria-label="Example">
+            x
+          </Dialog>
+        </StrictMode>,
+      );
+      await tick();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(dialog()).toHaveAttribute('open');
+      // A close from the browser afterwards still tells the owner.
+      dialog().close();
+      await tick();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closed with the prop: the owner hears nothing', async () => {
+      queued();
+      const onClose = vi.fn();
+      render(<Harness onClose={onClose} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      await tick();
+      expect(onClose).not.toHaveBeenCalled();
+    });
   });
 });

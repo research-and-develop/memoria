@@ -198,6 +198,7 @@ describe('proofing on the page (plan p07 D7.2, D7.8, D7.23)', () => {
       filenames: true,
       identify: 'either',
       readOnly: false,
+      turnstileSiteKey: '',
     });
     expect(viewProofing({ settings: s, purpose: 'selection', status: 'draft', hasKeys: true })?.readOnly).toBe(true);
   });

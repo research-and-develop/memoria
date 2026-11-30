@@ -34,7 +34,10 @@ export const Dialog = React.forwardRef<HTMLDialogElement, DialogProps>(
     const ref = React.useRef<HTMLDialogElement | null>(null);
     const onCloseRef = React.useRef(onClose);
     onCloseRef.current = onClose;
-    /** Set while WE close it (the prop went false): that close is not news to the owner. */
+    /**
+     * Set when WE close it (the prop went false, or StrictMode's double effect), until that close's
+     * event arrives: browsers fire `close` as a queued task, after `close()` returns. Not news to the owner.
+     */
     const closingRef = React.useRef(false);
 
     const setRef = (node: HTMLDialogElement | null) => {
@@ -57,7 +60,6 @@ export const Dialog = React.forwardRef<HTMLDialogElement, DialogProps>(
         if (dialog.open) {
           closingRef.current = true;
           dialog.close();
-          closingRef.current = false;
         }
         returnTo?.focus();
       };
@@ -68,7 +70,8 @@ export const Dialog = React.forwardRef<HTMLDialogElement, DialogProps>(
       const dialog = ref.current;
       if (!dialog) return;
       const handle = () => {
-        if (!closingRef.current) onCloseRef.current();
+        if (closingRef.current) closingRef.current = false;
+        else onCloseRef.current();
       };
       dialog.addEventListener('close', handle);
       return () => dialog.removeEventListener('close', handle);
