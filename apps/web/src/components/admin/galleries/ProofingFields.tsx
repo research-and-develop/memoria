@@ -14,8 +14,8 @@ import type { ProofingValue } from './proofingValue';
 
 /**
  * The client proofing fields (plan p07 T7.8, D7.2, D7.23), shared by New gallery and the manager's
- * *Client proofing* card. M1's fields: the switch, the number included, filenames, and what visitors
- * are asked. *How they choose* (M3) and the notes and retouch switches (M2) come with their features.
+ * *Client proofing* card: the switch, the number included, filenames, notes on photos (M2) and what
+ * visitors are asked. *How they choose* (M3) and the retouch switch (T7.10) come with their features.
  */
 export function ProofingFields({
   value,
@@ -66,6 +66,13 @@ export function ProofingFields({
             disabled={disabled}
             label="Show filenames"
             description="Under each photo, so your client can name a frame."
+          />
+          <Toggle
+            checked={value.notes}
+            onCheckedChange={(notes) => onChange({ ...value, notes })}
+            disabled={disabled}
+            label="Notes on photos"
+            description="Your client can write to you about a photo. Only you see their notes, and you can answer."
           />
           <div className="flex flex-col gap-2">
             <Text as="p" size="body-sm" weight="semibold" id={askedId}>

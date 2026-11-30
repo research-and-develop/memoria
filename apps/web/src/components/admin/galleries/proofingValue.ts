@@ -10,14 +10,16 @@ export type ProofingValue = {
   /** The box as typed: digits only, blank = no number. */
   included: string;
   filenames: boolean;
+  /** Visitors may leave a note on a photo (M2, D7.14); on by default. */
+  notes: boolean;
   identify: VisitorIdentify;
 };
 
-export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'included' | 'filenames'>, identify: VisitorIdentify): ProofingValue {
-  return { enabled: proofing.enabled, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, identify };
+export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'included' | 'filenames' | 'notes'>, identify: VisitorIdentify): ProofingValue {
+  return { enabled: proofing.enabled, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, notes: proofing.notes, identify };
 }
 
 /** What the API takes: blank = no number; the server checks the bounds (1–5000). */
-export function proofingBody(value: ProofingValue): { proofing: { enabled: boolean | null; included: number | null; filenames: boolean }; identify: VisitorIdentify } {
-  return { proofing: { enabled: value.enabled, included: value.included === '' ? null : Number(value.included), filenames: value.filenames }, identify: value.identify };
+export function proofingBody(value: ProofingValue): { proofing: { enabled: boolean | null; included: number | null; filenames: boolean; notes: boolean }; identify: VisitorIdentify } {
+  return { proofing: { enabled: value.enabled, included: value.included === '' ? null : Number(value.included), filenames: value.filenames, notes: value.notes }, identify: value.identify };
 }

@@ -539,6 +539,32 @@ scripts/guards/visitor-routes-require-visitor.test.ts      D7.5
 
 - **T7.9** Notes: the routes (visitor and admin), `NotesThread`, the photo drawer with reply/delete/mark
   read, note badges, the `proofing.notes` digest.
+  - *Built (2026-11-30, lane C):* Visitor: `GET`/`POST /api/g/[slug]/notes` through `requireVisitor`
+    (`threads` 120/10 min for reads, `notes` 30/10 min for writes) then `galleryNotesRule` (1000 a day
+    per gallery, `limits.ts`); `lib/proofing/notes.ts`. Notes off → 404. A thread is the visitor's own
+    notes and the studio's replies to them (≤ 100, the most recent). The insert carries its invariants
+    (a ready, visible photo; < 200 notes per visitor, a bounded count): 0 changes → `PHOTO_UNAVAILABLE`
+    404 or `NOTES_LIMIT` 409. `parseNoteInput.ts`: NFC, line breaks kept, other control/format/bidi
+    characters dropped, 1–1000 characters (code points, as SQLite counts). The digest joins the note's
+    batch when mail is set up: `proofing.notes`, deduped `proofing.notes:<galleryId>:<UTC hour>`,
+    `runAfter` +15 min, no nudge (the relay's cron). A dedupe key cannot take a `when`, so a refused
+    note may still queue it; `load` then counts nothing and ends `NO_NEW_NOTES` (permanent). The email
+    says how many notes from how many people, never a text or a name. Studio: reply (`POST …/notes`),
+    delete (`DELETE …/notes/[noteId]`), each with its audit row (ids only) in one batch;
+    `GET …/photos/[photoId]/proofing` (the drawer: everyone who hearted the photo or wrote on it, each
+    thread) and `POST …/proofing/read` (`{ marked }`). `ManagerPhoto.notes` (`unread`/`read`/`none`,
+    `listPageNoteStates`, 4 parameters). UI: *Notes on photos* in `ProofingFields` (and the draft);
+    the grid's badge (♥ n, a note mark with a dot while unread) is a button, outside the checkbox's
+    label, that opens `PhotoProofingDrawer` (`@repo/ui/dialog` drawer; marks read on open; a reply
+    or a delete redraws the badges on close; delete asks first). `components/gallery/proofing/NotesThread`
+    is prop-driven (notes in, `onSend` out, text only). In the lightbox, a *Notes* toggle in the header
+    opens `NotesPanel` (beside the photo from `sm`, under it on a phone; it follows the photo shown):
+    through `ProofingStore` (`notesShown`, `canWriteNotes`, `askIdentify`, `loadThread`, `addNote`), the
+    thread loaded on open; someone not yet identified gets the identify dialog first. Keys typed into a
+    field no longer move or favourite the photo.
+    Tests: the visitor and admin routes, the template, `photo_comments.test.ts`, `parseNoteInput`, the
+    thread, drawer and badge. A route test's cross-origin case sends `sec-fetch-site: cross-site`:
+    `isSameOrigin` trusts that header first and the harness sets it to same-origin.
 - **T7.10** Retouch: `retouch.ts`, the proof op, `RetouchChips`, retouch badges and the drawer list.
 
 ### E. Lists, sharing, approval (M3)
@@ -763,7 +789,7 @@ Milestones:
 - [x] T7.6 Submit, reopen, `proofing.submitted`
 - [x] T7.7 `Progress` primitive
 - [x] T7.8 Studio: proofing settings, heart badges, Proofing card
-- [ ] T7.9 Notes: threads, reply, unread, digest (M2)
+- [x] T7.9 Notes: threads, reply, unread, digest (M2)
 - [ ] T7.10 Retouch requests (M2)
 - [ ] T7.11 Named lists (M3)
 - [ ] T7.12 Shared lists, continue link (M3)

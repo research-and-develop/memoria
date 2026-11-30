@@ -3,6 +3,8 @@ import type { ViewProofing } from '@/lib/edge/gallery/view';
 import { identityComplete } from '@/lib/proofing/parseVisitorInput';
 import type { VisitorState } from '@/lib/proofing/state';
 
+import type { ThreadNote } from './NotesThread';
+
 import { FLUSH_DELAY_MS, FLUSH_MAX_OPS, RETRY_DELAYS_MS, enqueue, opKey, requeue, takeBatch, type Queue } from './queue';
 
 /**
@@ -23,6 +25,7 @@ export type ProofingDeps = {
 
 export type IdentifyInput = { name?: string; email?: string; contact?: string; turnstileToken?: string };
 export type IdentifyResult = { ok: true } | { ok: false; field: string | null; message: string };
+export type NotesResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
 export type ProofingSnapshot = {
   me: VisitorState | null;
@@ -91,6 +94,11 @@ export class ProofingStore {
   /** Hearts show: favourites mode, a published gallery. */
   get heartsShown(): boolean {
     return this.input.proofing.mode === 'favourites' && !this.input.proofing.readOnly;
+  }
+
+  /** Notes on photos (D7.14) are open: the gallery's switch, a published gallery. */
+  get notesShown(): boolean {
+    return this.input.proofing.notes && !this.input.proofing.readOnly;
   }
 
   get locked(): boolean {
@@ -314,6 +322,45 @@ export class ProofingStore {
     this.queue = new Map();
     this.confirmed = new Set();
     this.set({ me: null, favourites: new Set(), failed: false, message: null });
+  }
+
+  // ── notes on photos (plan p07 T7.9, D7.14) ────────────────────────────────
+
+  /** The visitor may write: identified as the gallery asks (D7.23). Notes stay open after a submit. */
+  canWriteNotes(): boolean {
+    const me = this.snapshot.me;
+    return me !== null && identityComplete(me, this.input.proofing.identify);
+  }
+
+  /** Ask who they are before a first note (the identify dialog, over the lightbox). */
+  askIdentify(): void {
+    this.set({ identify: this.snapshot.me ? 'more' : 'first' });
+  }
+
+  private notesFailed(status: number, body: Envelope<unknown>): { ok: false; message: string } {
+    if (status === 401 && body.errorCode === 'NOT_IDENTIFIED') this.set({ me: null, identify: 'first' });
+    else if ((status === 401 && body.errorCode === 'GALLERY_LOCKED') || (status === 404 && body.errorCode !== 'PHOTO_UNAVAILABLE')) this.deps.reload();
+    return { ok: false, message: body.details?.message ?? (status === 429 ? 'Too many notes for now. Try again later.' : FALLBACK) };
+  }
+
+  /** This visitor's thread on a photo: their notes and the studio's replies, oldest first. */
+  async loadThread(photoId: string): Promise<NotesResult<ThreadNote[]>> {
+    let status = 0;
+    let body: Envelope<ThreadNote[]> = {};
+    try {
+      const res = await this.deps.fetch(`/api/g/${this.input.slug}/notes?photo_id=${encodeURIComponent(photoId)}`, { credentials: 'same-origin' });
+      status = res.status;
+      body = (await res.json().catch(() => ({}))) as Envelope<ThreadNote[]>;
+    } catch {
+      // A network error: the message below.
+    }
+    return status === 200 && body.data ? { ok: true, value: body.data } : this.notesFailed(status, body);
+  }
+
+  /** Leave a note; the answer is the note as saved (its text cleaned). */
+  async addNote(photoId: string, text: string): Promise<NotesResult<ThreadNote>> {
+    const { status, body } = await this.call<ThreadNote>(`/api/g/${this.input.slug}/notes`, 'POST', { photoId, body: text });
+    return status === 201 && body.data ? { ok: true, value: body.data } : this.notesFailed(status, body);
   }
 
   // ── submit and reopen (D7.9) ──────────────────────────────────────────────

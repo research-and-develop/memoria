@@ -5,6 +5,7 @@ import { batch, type Options, type Statement } from '@repo/db/client';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { countPageHearts } from '@/lib/db/queries/favorites';
+import { listPageNoteStates } from '@/lib/db/queries/photo_comments';
 import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement, switchToCustomSortStatement } from '@/lib/db/queries/galleries';
 import { deleteSetStatement, insertSetStatement, insertSplitSetStatement, recountSetsStatement, requireSplitSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
 import {
@@ -96,6 +97,8 @@ export type ManagerPhoto = {
   thumbUrl: string | null;
   /** How many visitors have it in their favourites (plan p07 D7.19: the grid's heart badge). */
   hearts: number;
+  /** Visitor notes on it (D7.19): an unread one, all read, or none. */
+  notes: 'unread' | 'read' | 'none';
 };
 
 export async function listManagerPhotos(
@@ -108,11 +111,14 @@ export async function listManagerPhotos(
   const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after, hiddenOnly: input.hiddenOnly }, opts);
   const thumbs = adminThumbs();
   const thumbUrl = async (p: PhotoRow) => (p.status === 'ready' ? thumbs(gallery, { id: p.id, rev: p.rev, ext: p.derivative_ext }) : null);
-  // One grouped read for the page's heart badges, bounded by its first and last sort key (D7.19).
+  // The page's heart and note badges: two grouped reads, each bounded by its first and last sort key (D7.19).
   const hearts = new Map<string, number>();
+  const notes = new Map<string, 'unread' | 'read'>();
   if (rows.length > 0) {
-    const counted = await countPageHearts({ galleryId, setId: input.setId, from: rows[0]!.sort_key, to: rows[rows.length - 1]!.sort_key }, opts);
+    const page = { galleryId, setId: input.setId, from: rows[0]!.sort_key, to: rows[rows.length - 1]!.sort_key };
+    const [counted, noted] = await Promise.all([countPageHearts(page, opts), listPageNoteStates(page, opts)]);
     for (const h of counted) hearts.set(h.photo_id, h.hearts);
+    for (const n of noted) notes.set(n.photo_id, n.unread ? 'unread' : 'read');
   }
   const photos = await Promise.all(
     rows.map(async (p) => ({
@@ -125,6 +131,7 @@ export async function listManagerPhotos(
       status: p.status,
       thumbUrl: await thumbUrl(p),
       hearts: hearts.get(p.id) ?? 0,
+      notes: notes.get(p.id) ?? ('none' as const),
     })),
   );
   const last = rows.length === 200 ? rows[rows.length - 1] : undefined;

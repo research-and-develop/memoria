@@ -35,14 +35,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const G = 'g1';
-const SAVED = { enabled: null, included: '', filenames: false, identify: 'name' as const };
+const SAVED = { enabled: null, included: '', filenames: false, notes: true, identify: 'name' as const };
 
 describe('the proofing values', () => {
   it('stored settings → the form, and the form → the API body (blank = no number)', () => {
-    expect(proofingValue({ enabled: null, included: null, filenames: false }, 'name')).toEqual(SAVED);
-    expect(proofingValue({ enabled: true, included: 50, filenames: true }, 'none')).toEqual({ enabled: true, included: '50', filenames: true, identify: 'none' });
-    expect(proofingBody({ enabled: false, included: '', filenames: true, identify: 'either' })).toEqual({ proofing: { enabled: false, included: null, filenames: true }, identify: 'either' });
-    expect(proofingBody({ enabled: null, included: '012', filenames: false, identify: 'name' }).proofing.included).toBe(12);
+    expect(proofingValue({ enabled: null, included: null, filenames: false, notes: true }, 'name')).toEqual(SAVED);
+    expect(proofingValue({ enabled: true, included: 50, filenames: true, notes: false }, 'none')).toEqual({ enabled: true, included: '50', filenames: true, notes: false, identify: 'none' });
+    expect(proofingBody({ enabled: false, included: '', filenames: true, notes: false, identify: 'either' })).toEqual({ proofing: { enabled: false, included: null, filenames: true, notes: false }, identify: 'either' });
+    expect(proofingBody({ enabled: null, included: '012', filenames: false, notes: true, identify: 'name' }).proofing.included).toBe(12);
   });
 
   it.each([
@@ -72,9 +72,10 @@ describe('ProofingSettingsCard', () => {
     expect(save).toBeDisabled();
     await userEvent.type(screen.getByLabelText('Photos included'), '50');
     await userEvent.click(screen.getByRole('radio', { name: /Their email/ }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Notes on photos' }));
     await userEvent.click(save);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, included: 50, filenames: false }, identify: 'email' });
+    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, included: 50, filenames: false, notes: false }, identify: 'email' });
   });
 
   it('switching it off on a selection gallery sends false and hides the other fields; Undo changes brings them back', async () => {

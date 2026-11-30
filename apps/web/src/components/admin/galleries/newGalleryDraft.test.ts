@@ -25,6 +25,7 @@ const FIELDS: DraftFields = {
   proofingEnabled: true,
   included: '50',
   filenames: true,
+  notes: false,
   identify: 'either',
 };
 const stored = (fields: Record<string, unknown>, savedAt = NOW, v = 1) => JSON.stringify({ v, savedAt, fields });

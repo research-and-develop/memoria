@@ -18,6 +18,7 @@ import { DeleteGalleryCard } from './DeleteGalleryCard';
 import { DeliveryCard } from './DeliveryCard';
 import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
+import { PhotoProofingDrawer, type DrawerPhoto } from './PhotoProofingDrawer';
 import { ProofingCard } from './ProofingCard';
 import { proofingValue, type ProofingValue } from './proofingValue';
 import { ProofingSettingsCard } from './ProofingSettingsCard';
@@ -92,6 +93,17 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
   const router = useRouter();
   /** Where focus goes after a bulk action: the bar it was in is gone with the selection. */
   const photosRef = useRef<HTMLDivElement>(null);
+  /** The photo whose proofing drawer is open (p07 D7.14); a change in it redraws the badges on close. */
+  const [drawer, setDrawer] = useState<DrawerPhoto | null>(null);
+  const drawerChanged = useRef(false);
+  const onDrawerChanged = useCallback(() => {
+    drawerChanged.current = true;
+  }, []);
+  const closeDrawer = () => {
+    setDrawer(null);
+    if (drawerChanged.current) setVersion((v) => v + 1);
+    drawerChanged.current = false;
+  };
 
   /** `keepSelection`: after a move the same photos stay selected, so *Earlier* can be pressed again. */
   const reload = useCallback(async (keepSelection = false) => {
@@ -192,7 +204,9 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
                   hiddenOnly={filter === 'hidden'}
                   onDrop={ordering ? (placement) => void place(placement) : undefined}
                   onLoaded={onLoaded}
+                  onOpenProofing={(photo) => setDrawer({ id: photo.id, filename: photo.filename })}
                 />
+                <PhotoProofingDrawer galleryId={gallery.id} photo={drawer} onClose={closeDrawer} onChanged={onDrawerChanged} />
               </div>
             ) : null}
             {selected.size > 0 ? (

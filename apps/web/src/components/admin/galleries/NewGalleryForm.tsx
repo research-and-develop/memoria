@@ -86,19 +86,21 @@ export function NewGalleryForm({
   const [proofingEnabled, setProofingEnabled] = useState<boolean | null>(null);
   const [included, setIncluded] = useState('');
   const [filenames, setFilenames] = useState(false);
+  const [notes, setNotes] = useState(true);
   const [identify, setIdentify] = useState<VisitorIdentify>(defaults.identify);
-  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, identify };
+  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes, identify };
   const setProofing = (next: ProofingValue) => {
     setProofingEnabled(next.enabled);
     setIncluded(next.included);
     setFilenames(next.filenames);
+    setNotes(next.notes);
     setIdentify(next.identify);
   };
   const { execute, loading, error } = useApi<Created>('/api/admin/galleries', { method: 'POST' });
 
   // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
   // visit until the photographer restores it, discards it or starts typing (which replaces it).
-  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, identify };
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, notes, identify };
   const fieldsJson = JSON.stringify(fields);
   const [initialJson] = useState(fieldsJson);
   const dirty = fieldsJson !== initialJson;
@@ -136,6 +138,7 @@ export function NewGalleryForm({
     if (f.proofingEnabled !== undefined) setProofingEnabled(f.proofingEnabled);
     if (f.included !== undefined) setIncluded(f.included);
     if (f.filenames !== undefined) setFilenames(f.filenames);
+    if (f.notes !== undefined) setNotes(f.notes);
     if (f.identify !== undefined) setIdentify(f.identify);
     setOffer(null);
   };

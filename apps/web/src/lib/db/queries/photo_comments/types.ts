@@ -16,3 +16,14 @@ export type PhotoCommentRow = {
   read_at: string | null;
   created_at: string;
 };
+
+/** A thread returned to a visitor holds at most this many (the most recent, D7.14). */
+export const THREAD_LIMIT = 100;
+/** The studio's drawer reads at most this many notes of one photo. */
+export const PHOTO_NOTES_LIMIT = 500;
+/** Notes one visitor may leave in one gallery (D7.10). */
+export const NOTES_PER_VISITOR = 200;
+/** A note is 1–1000 characters (= `ck_photo_comments_body`). */
+export const NOTE_MAX = 1000;
+/** The digest counts at most this many notes ("more than 1000"). */
+export const NOTES_PER_DIGEST_CAP = 1000;

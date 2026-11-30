@@ -113,7 +113,11 @@ export function emailJobStatement(input: {
   id?: string;
   /** Write it only if this holds (a notice exists only if its event happened). */
   when?: JobCondition;
+  /** One job while a row with this key exists (a digest: plan p07 D7.13). Not with `when`. */
+  dedupeKey?: string;
+  /** Not before this (a digest waits for more notes). */
+  runAfter?: Date;
 }) {
   const payload = { template: input.template, to: input.to, params: input.params, ...(input.via ? { via: input.via } : {}) };
-  return jobStatement(emailJob, payload, { now: input.now, maxAttempts: input.maxAttempts, ref: input.ref, id: input.id, when: input.when });
+  return jobStatement(emailJob, payload, { now: input.now, maxAttempts: input.maxAttempts, ref: input.ref, id: input.id, when: input.when, dedupeKey: input.dedupeKey, runAfter: input.runAfter });
 }

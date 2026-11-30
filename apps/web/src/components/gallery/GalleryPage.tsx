@@ -19,6 +19,7 @@ import { ProofingProvider } from './proofing/context';
 import { FavouritesBar } from './proofing/FavouritesBar';
 import { HeartButton } from './proofing/HeartButton';
 import { IdentifyDialog } from './proofing/IdentifyDialog';
+import { NotesPanel } from './proofing/NotesPanel';
 import { SelectionReview } from './proofing/SelectionReview';
 import { ProofingStore, browserDeps } from './proofing/store';
 import { SETS_ID, SetNav } from './SetNav';
@@ -230,6 +231,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
             onClose={closePhoto}
             favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
             onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
+            notes={store?.notesShown ? (photo) => <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : undefined}
           />
         ) : null}
       </main>

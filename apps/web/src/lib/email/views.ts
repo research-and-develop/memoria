@@ -44,6 +44,7 @@ const SENTENCES: Record<string, string> = {
   SITE_URL_MISSING: 'The email links to your website, but no website address is set in Settings → Studio.',
   ACCOUNT_MISSING: 'There is no sign-in account to send it to.',
   GALLERY_GONE: 'The gallery was deleted before the email went out.',
+  NO_NEW_NOTES: 'The notes were deleted before the email went out: there was nothing to tell.',
   GALLERY_UNPUBLISHED: 'The gallery was unpublished before the email went out: publish it and send again.',
   SELECTION_REOPENED: 'The client reopened the selection before the email went out; their next submit sends a new one.',
   SMTP_TIMEOUT: 'The mail server did not answer in time.',

@@ -27,7 +27,7 @@ const PHOTOS = [
   { id: 'p2', filename: 'IMG_2.jpg', width: 3, height: 2, color: '#777777', hidden: true, status: 'ready', thumbUrl: '/t/2' },
 ];
 const UPLOAD = { processing: { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 600, quality: 78 } }, watermark: null, imageUrl: null };
-const PROOFING_VIEW = { purpose: 'selection' as const, proofing: { enabled: null, included: '', filenames: false, identify: 'name' as const }, submittedSelections: 0 };
+const PROOFING_VIEW = { purpose: 'selection' as const, proofing: { enabled: null, included: '', filenames: false, notes: true, identify: 'name' as const }, submittedSelections: 0 };
 const GALLERY = { cover_photo_id: 'p1', settings: { sort: 'filename', proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false }, identify: 'name' }, delivery: 'public', purpose: 'selection', sets: SETS, ...UPLOAD, unfinishedUploads: 0 };
 
 beforeEach(() => {

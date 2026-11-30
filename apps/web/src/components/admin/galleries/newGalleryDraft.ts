@@ -42,6 +42,7 @@ export type DraftFields = {
   /** The *Photos included* box as typed (blank = no number). */
   included: string;
   filenames: boolean;
+  notes: boolean;
   identify: VisitorIdentify;
 };
 
@@ -85,6 +86,7 @@ const FIELDS: Record<keyof DraftFields, Check> = {
   proofingEnabled: (v) => v === null || typeof v === 'boolean',
   included: (v) => typeof v === 'string' && /^\d{0,4}$/.test(v),
   filenames: (v) => typeof v === 'boolean',
+  notes: (v) => typeof v === 'boolean',
   identify: oneOf('none', 'name', 'email', 'either'),
 };
 const KEYS = Object.keys(FIELDS) as (keyof DraftFields)[];

@@ -1,9 +1,12 @@
 import 'server-only';
 
-import type { Options } from '@repo/db/client';
+import { AppError } from '@repo/core/error';
+import { batch, type Options } from '@repo/db/client';
 
+import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { listVisitorSelections } from '@/lib/db/queries/favorite_lists';
-import { listGalleryVisitors, VISITOR_LIST_LIMIT } from '@/lib/db/queries/visitors';
+import { deleteNoteStatement, insertStudioReplyStatement, listPhotoNotes, markPhotoNotesReadStatement } from '@/lib/db/queries/photo_comments';
+import { listGalleryVisitors, listPhotoVisitors, VISITOR_LIST_LIMIT } from '@/lib/db/queries/visitors';
 import { requireGallery } from '@/lib/galleries/galleries';
 import { proofingOn } from '@/lib/galleries/gallerySettings';
 
@@ -64,4 +67,81 @@ export async function proofingOverview(galleryId: string, opts?: Options): Promi
       };
     }),
   };
+}
+
+// ── the photo drawer and notes (plan p07 M2, D7.14) ─────────────────────────────────────────────
+
+/** A note as the studio sees it: `readAt` for a visitor note the studio has read. */
+export type StudioNote = { id: string; author: 'visitor' | 'studio'; body: string; createdAt: string; readAt: string | null };
+
+/** One visitor in a photo's drawer: their label, whether they hearted it, and their thread with the studio. */
+export type DrawerVisitor = { id: string; label: string; email: string | null; hearted: boolean; notes: StudioNote[] };
+
+/**
+ * The drawer of one photo (`GET …/photos/[photoId]/proofing`): every visitor who hearted it or wrote on
+ * it, oldest first, each with their thread. Retouch requests join in T7.10.
+ */
+export async function photoProofing(galleryId: string, photoId: string, opts?: Options): Promise<{ visitors: DrawerVisitor[] }> {
+  await requireGallery(galleryId, opts);
+  const [visitors, notes] = await Promise.all([listPhotoVisitors({ galleryId, photoId }, opts), listPhotoNotes({ galleryId, photoId }, opts)]);
+  const byVisitor = new Map<string, StudioNote[]>();
+  for (const n of notes) {
+    const list = byVisitor.get(n.visitor_id) ?? [];
+    list.push({ id: n.id, author: n.author, body: n.body, createdAt: n.created_at, readAt: n.read_at });
+    byVisitor.set(n.visitor_id, list);
+  }
+  return {
+    visitors: visitors.map((v) => ({
+      id: v.id,
+      label: visitorLabel({ name: v.name, email: v.email, guestNo: v.guest_no }),
+      email: v.name ? v.email : null,
+      hearted: v.hearted === 1,
+      notes: byVisitor.get(v.id) ?? [],
+    })),
+  };
+}
+
+const CHANGED = 'changes() > 0';
+
+/**
+ * The studio answers in a visitor's thread (D7.14): the reply and its audit row (ids only, never the
+ * text) in one batch. A photo or visitor not of this gallery → 404.
+ */
+export async function replyToVisitor(galleryId: string, input: { photoId: string; visitorId: string; body: string }, now: Date, opts?: Options): Promise<StudioNote> {
+  await requireGallery(galleryId, opts);
+  const id = crypto.randomUUID();
+  const iso = now.toISOString();
+  const [reply] = await batch(
+    [
+      insertStudioReplyStatement({ id, galleryId, photoId: input.photoId, visitorId: input.visitorId, body: input.body, now: iso }),
+      conditionalAuditStatement(
+        { action: 'create', entity: 'photo_comments', entityId: id, summary: 'Answered a note', details: { galleryId, photoId: input.photoId, visitorId: input.visitorId } },
+        CHANGED,
+        [],
+      ),
+    ],
+    opts,
+  );
+  if ((reply?.changes ?? 0) === 0) throw new AppError('No such thread', 'NOT_FOUND', { status: 404, message: 'This photo or visitor is no longer in the gallery.' });
+  return { id, author: 'studio', body: input.body, createdAt: iso, readAt: null };
+}
+
+/** The studio deletes a note (any author) with its audit row (ids only). Not of this gallery → 404. */
+export async function deleteNote(galleryId: string, noteId: string, opts?: Options): Promise<void> {
+  await requireGallery(galleryId, opts);
+  const [deleted] = await batch(
+    [
+      deleteNoteStatement({ id: noteId, galleryId }),
+      conditionalAuditStatement({ action: 'delete', entity: 'photo_comments', entityId: noteId, summary: 'Deleted a note', details: { galleryId } }, CHANGED, []),
+    ],
+    opts,
+  );
+  if ((deleted?.changes ?? 0) === 0) throw new AppError('No such note', 'NOT_FOUND', { status: 404, message: 'This note no longer exists.' });
+}
+
+/** Opening a photo's drawer marks its visitor notes read (D7.14). Returns how many were unread. */
+export async function markPhotoNotesRead(galleryId: string, photoId: string, now: Date, opts?: Options): Promise<number> {
+  await requireGallery(galleryId, opts);
+  const [marked] = await batch([markPhotoNotesReadStatement({ galleryId, photoId, now: now.toISOString() })], opts);
+  return marked?.changes ?? 0;
 }

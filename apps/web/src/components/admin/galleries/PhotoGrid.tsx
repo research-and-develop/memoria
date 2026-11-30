@@ -7,6 +7,8 @@ import { Button } from '@repo/ui/button';
 import { twMerge } from '@repo/ui/cn';
 import { Caption, Text } from '@repo/ui/typography';
 
+import { Icon } from '@/components/admin/icons';
+
 import { adminFetch } from './adminFetch';
 import type { Placement } from './dropTarget';
 import { clickSelection } from './selection';
@@ -23,6 +25,8 @@ export type ManagerPhoto = {
   thumbUrl: string | null;
   /** Visitors with it in their favourites (plan p07 D7.19); absent before Phase 7. */
   hearts?: number;
+  /** Visitor notes on it (p07 D7.14): one still unread, all read, or none. */
+  notes?: 'unread' | 'read' | 'none';
 };
 
 /**
@@ -32,6 +36,7 @@ export type ManagerPhoto = {
  * lists the hidden ones; with `onDrop` the ready photos can be dragged into place (`usePhotoDrag`), a
  * bar marking where they would land. `onLoaded` reports the loaded order (the bulk bar's moves).
  * `version` changes whenever the parent wants a reload (after a bulk action or an upload).
+ * With `onOpenProofing`, the hearts and notes badge is a button that opens the photo's drawer.
  */
 export function PhotoGrid({
   galleryId,
@@ -43,6 +48,7 @@ export function PhotoGrid({
   hiddenOnly = false,
   onDrop,
   onLoaded,
+  onOpenProofing,
 }: {
   galleryId: string;
   setId: string;
@@ -54,6 +60,7 @@ export function PhotoGrid({
   /** Present when the photos can be reordered (not under a filter). */
   onDrop?: (placement: Placement) => void;
   onLoaded?: (order: string[], more: boolean) => void;
+  onOpenProofing?: (photo: ManagerPhoto) => void;
 }) {
   const [photos, setPhotos] = useState<ManagerPhoto[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -159,12 +166,10 @@ export function PhotoGrid({
                     className="absolute left-2 top-2 size-5 accent-accent"
                   />
                 ) : null}
-                {photo.hearts ? (
+                {!onOpenProofing && proofed(photo) ? (
                   <span className="absolute right-2 top-2">
                     <Badge>
-                      <span aria-hidden="true">♥ </span>
-                      {photo.hearts}
-                      <span className="sr-only">{photo.hearts === 1 ? ' visitor’s favourite' : ' visitors’ favourite'}</span>
+                      <ProofingMarks photo={photo} />
                     </Badge>
                   </span>
                 ) : null}
@@ -174,6 +179,17 @@ export function PhotoGrid({
                   {photo.status === 'uploading' ? <Badge>Unfinished</Badge> : null}
                 </span>
               </label>
+              {onOpenProofing && proofed(photo) ? (
+                // Outside the label: a button inside it would be a second control of the checkbox.
+                <button
+                  type="button"
+                  onClick={() => onOpenProofing(photo)}
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink hover:bg-scrim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus coarse:before:absolute coarse:before:-inset-3 coarse:before:content-['']"
+                >
+                  <ProofingMarks photo={photo} />
+                  <span className="sr-only">, open the client proofing of {photo.filename}</span>
+                </button>
+              ) : null}
             </li>
           );
         })}
@@ -205,6 +221,31 @@ function DropMark({ side }: { side: 'left' | 'right' }) {
   return <span aria-hidden="true" className={twMerge('absolute inset-y-0 z-10 w-1 rounded-full bg-accent', side === 'left' ? '-left-1.5' : '-right-1.5')} />;
 }
 
+/** A photo with something to show in its drawer: a heart or a note. */
+const proofed = (photo: ManagerPhoto) => (photo.hearts ?? 0) > 0 || (photo.notes !== undefined && photo.notes !== 'none');
+
+/** "♥ 2" and a note mark (with a dot while one is unread), each with its words for a screen reader. */
+function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
+  return (
+    <>
+      {photo.hearts ? (
+        <span>
+          <span aria-hidden="true">♥ </span>
+          {photo.hearts}
+          <span className="sr-only">{photo.hearts === 1 ? ' visitor’s favourite' : ' visitors’ favourite'}</span>
+        </span>
+      ) : null}
+      {photo.notes === 'unread' || photo.notes === 'read' ? (
+        <span className="relative inline-flex">
+          <Icon name="note" size={12} strokeWidth={2.25} />
+          {photo.notes === 'unread' ? <span aria-hidden="true" className="absolute -right-1 -top-1 size-1.5 rounded-full bg-accent ring-1 ring-scrim" /> : null}
+          <span className="sr-only">{photo.notes === 'unread' ? ' unread notes' : ' notes, all read'}</span>
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink">{children}</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink">{children}</span>;
 }

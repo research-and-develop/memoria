@@ -87,8 +87,8 @@ describe('the test template', () => {
       if (/^ {2}async load\(/m.test(source)) loaders += 1;
       else expect(source, file).not.toMatch(/@repo\/platform\/current|@repo\/db\/client/);
     }
-    // gallery.ready (p05 D5.20) and proofing.submitted (p07 D7.13).
-    expect(loaders).toBe(2);
+    // gallery.ready (p05 D5.20), proofing.submitted and proofing.notes (p07 D7.13).
+    expect(loaders).toBe(3);
   });
 });
 

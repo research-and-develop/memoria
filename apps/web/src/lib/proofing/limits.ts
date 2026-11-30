@@ -5,7 +5,7 @@
  */
 export type VisitorRateRule = { bucket: string; limit: number; windowSeconds: number };
 
-export type VisitorAction = 'proof' | 'identity' | 'selection' | 'notes' | 'lists';
+export type VisitorAction = 'proof' | 'identity' | 'selection' | 'notes' | 'threads' | 'lists';
 
 const RULES: Record<VisitorAction, { limit: number; windowSeconds: number }> = {
   /** Proof flushes (hearts, verdicts, list membership, retouch): 120 per 10 minutes. */
@@ -16,6 +16,8 @@ const RULES: Record<VisitorAction, { limit: number; windowSeconds: number }> = {
   selection: { limit: 20, windowSeconds: 3600 },
   /** Notes (M2): 30 per 10 minutes. */
   notes: { limit: 30, windowSeconds: 600 },
+  /** Reading a thread (M2: the lightbox opens one per photo): 120 per 10 minutes. */
+  threads: { limit: 120, windowSeconds: 600 },
   /** Named lists (M3): 30 an hour. */
   lists: { limit: 30, windowSeconds: 3600 },
 };
@@ -29,4 +31,9 @@ export function visitorRule(action: VisitorAction, visitorId: string): VisitorRa
 export function visitorWindowStart(now: Date, windowSeconds: number): string {
   const ms = windowSeconds * 1000;
   return new Date(Math.floor(now.getTime() / ms) * ms).toISOString();
+}
+
+/** Notes a gallery accepts a day, all visitors together (plan p07 D7.14): 1,000. */
+export function galleryNotesRule(galleryId: string): VisitorRateRule {
+  return { bucket: `proofing:notes-gallery:${galleryId}`, limit: 1000, windowSeconds: 86_400 };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@repo/ui/button';
 import { Dialog } from '@repo/ui/dialog';
@@ -36,6 +36,8 @@ export type LightboxProps = {
   favourite?: (photo: PhotoRef, label: string) => ReactNode;
   /** `F` toggles the favourite (p07 D7.20). */
   onFavourite?: (photo: PhotoRef) => void;
+  /** The notes panel for the photo shown (p07 T7.9), behind a *Notes* toggle in the header. */
+  notes?: (photo: PhotoRef) => ReactNode;
 };
 
 /**
@@ -43,14 +45,18 @@ export type LightboxProps = {
  * whatever the gallery's theme). The display copy at `object-contain` over its thumbnail (shown until
  * the display copy loads); the previous and next display copies preloaded; ←/→ and a swipe move, Esc
  * closes; the counter is announced; a filmstrip of thumbnails from `sm` up (a phone swipes). The
- * favourite, download and comment controls arrive with Phases 7 and 9.
+ * favourite (p07 D7.20) and the notes panel (p07 T7.9: beside the photo from `sm`, under it on a
+ * phone; it stays open from photo to photo); downloads arrive with Phase 9. Keys typed into a field
+ * stay the field's.
  */
-export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite }: LightboxProps) {
+export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes }: LightboxProps) {
   const photo = photos[index];
   const of = Math.max(total, photos.length);
   const hasPrev = index > 0;
   const hasNext = index < photos.length - 1 || hasMore;
   const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesId = useId();
 
   const step = (by: -1 | 1) => {
     const to = index + by;
@@ -90,6 +96,7 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
       data-gallery-theme="lightbox"
       className="bg-ground"
       onKeyDown={(e) => {
+        if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
         if (e.key === 'ArrowLeft') step(-1);
         else if (e.key === 'ArrowRight') step(1);
         else if ((e.key === 'f' || e.key === 'F') && onFavourite && !e.metaKey && !e.ctrlKey && !e.altKey) onFavourite(photo);
@@ -103,51 +110,63 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
           <Text as="p" size="body-sm" tone="muted" aria-live="polite" aria-atomic="true" className="flex-1 text-center tabular-nums">
             {`${index + 1} of ${of}`}
           </Text>
+          {notes ? (
+            <Button variant="scrim" size="sm" pill aria-expanded={notesOpen} aria-controls={notesId} onClick={() => setNotesOpen((open) => !open)}>
+              Notes
+            </Button>
+          ) : null}
           <Button variant="scrim" size="icon" pill aria-label="Close" onClick={onClose}>
             <CloseIcon />
           </Button>
         </header>
-        <div
-          className={`relative min-h-0 flex-1 touch-pan-y touch-pinch-zoom ${protect ? 'select-none [-webkit-touch-callout:none]' : ''}`}
-          data-testid="lightbox-stage"
-          onContextMenu={deterrent.onContextMenu}
-          onPointerDown={(e) => {
-            start.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-          }}
-          onPointerCancel={() => {
-            start.current = null;
-          }}
-          onPointerUp={(e) => {
-            const s = start.current;
-            start.current = null;
-            if (!s || s.id !== e.pointerId) return;
-            const by = swipeStep(e.clientX - s.x, e.clientY - s.y);
-            if (by !== 0) step(by);
-          }}
-        >
-          {thumb ? <img src={thumb} alt="" aria-hidden className="absolute inset-0 size-full object-contain" {...deterrent} /> : null}
-          {display ? (
-            <img
-              key={photo.id}
-              src={display}
-              alt={label}
-              decoding="async"
-              onLoad={() => setLoadedId(photo.id)}
-              className={`absolute inset-0 size-full object-contain transition-opacity motion-reduce:transition-none ${loadedId === photo.id ? 'opacity-100' : 'opacity-0'}`}
-              {...deterrent}
-            />
-          ) : (
-            <span className="sr-only">{label}</span>
-          )}
-          {hasPrev ? (
-            <Button variant="scrim" size="icon" pill aria-label="Previous photo" onClick={() => step(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 sm:left-4">
-              <ChevronLeftIcon />
-            </Button>
-          ) : null}
-          {hasNext ? (
-            <Button variant="scrim" size="icon" pill aria-label="Next photo" onClick={() => step(1)} className="absolute right-2 top-1/2 -translate-y-1/2 sm:right-4">
-              <ChevronRightIcon />
-            </Button>
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          <div
+            className={`relative min-h-0 flex-1 touch-pan-y touch-pinch-zoom ${protect ? 'select-none [-webkit-touch-callout:none]' : ''}`}
+            data-testid="lightbox-stage"
+            onContextMenu={deterrent.onContextMenu}
+            onPointerDown={(e) => {
+              start.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            }}
+            onPointerCancel={() => {
+              start.current = null;
+            }}
+            onPointerUp={(e) => {
+              const s = start.current;
+              start.current = null;
+              if (!s || s.id !== e.pointerId) return;
+              const by = swipeStep(e.clientX - s.x, e.clientY - s.y);
+              if (by !== 0) step(by);
+            }}
+          >
+            {thumb ? <img src={thumb} alt="" aria-hidden className="absolute inset-0 size-full object-contain" {...deterrent} /> : null}
+            {display ? (
+              <img
+                key={photo.id}
+                src={display}
+                alt={label}
+                decoding="async"
+                onLoad={() => setLoadedId(photo.id)}
+                className={`absolute inset-0 size-full object-contain transition-opacity motion-reduce:transition-none ${loadedId === photo.id ? 'opacity-100' : 'opacity-0'}`}
+                {...deterrent}
+              />
+            ) : (
+              <span className="sr-only">{label}</span>
+            )}
+            {hasPrev ? (
+              <Button variant="scrim" size="icon" pill aria-label="Previous photo" onClick={() => step(-1)} className="absolute left-2 top-1/2 -translate-y-1/2 sm:left-4">
+                <ChevronLeftIcon />
+              </Button>
+            ) : null}
+            {hasNext ? (
+              <Button variant="scrim" size="icon" pill aria-label="Next photo" onClick={() => step(1)} className="absolute right-2 top-1/2 -translate-y-1/2 sm:right-4">
+                <ChevronRightIcon />
+              </Button>
+            ) : null}
+          </div>
+          {notes && notesOpen ? (
+            <aside id={notesId} aria-label="Notes" className="max-h-[45%] flex-none overflow-y-auto border-t border-line bg-surface px-4 py-4 sm:max-h-none sm:w-80 sm:border-l sm:border-t-0">
+              {notes(photo)}
+            </aside>
           ) : null}
         </div>
         <Filmstrip photos={photos} index={index} of={of} media={media} galleryId={galleryId} onShow={onShow} />

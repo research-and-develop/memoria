@@ -106,7 +106,7 @@ describe('NewGalleryForm: client proofing (p07 T7.8)', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Show filenames' }));
     await userEvent.click(screen.getByRole('radio', { name: /^Nothing/ }));
     await create();
-    expect(lastBody()).toMatchObject({ proofing: { enabled: null, included: 40, filenames: true }, identify: 'none' });
+    expect(lastBody()).toMatchObject({ proofing: { enabled: null, included: 40, filenames: true, notes: true }, identify: 'none' });
   });
 
   it('a sharing gallery starts with proofing off and hides its fields; switched on, it is sent as true', async () => {
