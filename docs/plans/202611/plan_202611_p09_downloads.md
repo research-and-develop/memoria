@@ -556,7 +556,13 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - Also `PinDialog` (four digits; the route's messages) and `DownloadStatus` (messages, *Save to Photos*). `beforeunload` asks while a ZIP runs.
 - **Deviation 3:** no "tile menu". A tile has a *Download* icon button beside the heart, because the tile is one button and a menu inside it is not possible.
 - **Tests:** `store.test.ts` (16, the runner contract included), `VisitorIdentityStore.test.ts` (3), `downloads.test.tsx` (9, through `GalleryApp`), `askIdentity` in the proofing store test, `view.test.ts` and `handlerState.test.ts` (the PIN state per visitor).
-- **Open:** Verification 2 (Chrome and Firefox: the original's bytes and name; the iPhone's *Save to Photos* is the owner's). It needs a dev server, which waits for lane A's go-ahead.
+- **Verification 2, locally** (`next dev`, development blob routes; Chromium 157 and Firefox 161 headless; 2026-12-01, two seeded sharing galleries, one with a PIN and `identify: email`):
+  - **Bytes and names:** every saved original is byte-identical to the uploaded file (SHA-256 of the files on disk), including `Café été 03.jpg`. Web size saves the display copy as `Café été 03-web.webp`.
+  - **The flows:** the first download asks "Who is downloading?" (with `email`: "<studio> asked for your email to download"). Then the PIN: digits only; a wrong PIN shows the route's message; the right one downloads. After a reload the view says `pin: false` and nothing is asked.
+  - **The size menu** offers *Original* and *Web size*. Download all/set stay hidden until a ZIP runner registers.
+  - **360 px, touch** (Chromium): the tile button's hit area is 44 px, the lightbox header fits, nothing scrolls sideways, and *Save to Photos* hands the share sheet the file (name, type, size).
+  - **Found and fixed (follow-up commit):** Escape with the size menu open also closed the lightbox. The menu now takes the key first and refuses the dialog's `cancel`. Fixed in both browsers, with a component test that fails without the fix.
+  - **Left to the owner:** the iPhone's real share sheet (*Save to Photos* into the camera roll).
 
 **Commit 5 (T9.4), lane C, 2026-12-01.** The pure parts went first (`1da5962`); this commit adds the ZIP panel and runner.
 - **The pure modules** in `lib/downloads/`:
@@ -580,7 +586,7 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
-- [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 waits for a dev server)
+- [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 done in Chrome and Firefox; the iPhone is the owner's)
 - [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 wait for a browser run)
 - [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)

@@ -24,19 +24,31 @@ export function PhotoDownload({ photoId, label, variant }: { photoId: string; la
   const menuId = useId();
   const wrap = useRef<HTMLDivElement>(null);
 
+  // While the menu is open, Escape closes the menu only, not the lightbox around it: the key is taken
+  // first (capture) and cancelled, and the enclosing dialog's `cancel` is refused as well.
   useEffect(() => {
     if (!menu) return;
+    const dialog = wrap.current?.closest('dialog') ?? null;
     const onMouse = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setMenu(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(false);
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMenu(false);
+    };
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      setMenu(false);
     };
     document.addEventListener('mousedown', onMouse);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    dialog?.addEventListener('cancel', onCancel);
     return () => {
       document.removeEventListener('mousedown', onMouse);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
+      dialog?.removeEventListener('cancel', onCancel);
     };
   }, [menu]);
 

@@ -87,6 +87,27 @@ describe('single downloads on the page', () => {
     await waitFor(() => expect(downloadBodies()).toEqual([expect.objectContaining({ size: 'web' })]));
   });
 
+  it('Escape with the size menu open closes the menu only, not the lightbox (Verification 2)', async () => {
+    window.history.replaceState(null, '', `/g/maria-jonas-k2m4#p=${P1}`);
+    mount();
+    const viewer = await screen.findByRole('dialog', { name: 'Photo viewer' });
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Download photo 1 of 5' }));
+    expect(within(viewer).getByRole('menu')).toBeTruthy();
+    // The browser's close request: refused while the menu is open.
+    const cancel = new Event('cancel', { cancelable: true });
+    viewer.dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Download photo 1 of 5' }));
+    // The key itself: taken first and cancelled.
+    expect(fireEvent.keyDown(viewer, { key: 'Escape' })).toBe(false);
+    expect(within(viewer).queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Photo viewer' })).toBeTruthy();
+    // Closed: the lightbox's own Escape is untouched.
+    const later = new Event('cancel', { cancelable: true });
+    viewer.dispatchEvent(later);
+    expect(later.defaultPrevented).toBe(false);
+  });
+
   it('one size only: a plain Download, no menu', async () => {
     window.history.replaceState(null, '', `/g/maria-jonas-k2m4#p=${P1}`);
     mount({ downloads: { sizes: ['web'] } });
