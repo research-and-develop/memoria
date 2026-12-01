@@ -71,6 +71,7 @@ export function DownloadsTab({ galleryId, version }: { galleryId: string; versio
   return (
     <SettingsCard id="downloads-list" title="Downloads" description="Who saved what, newest first. A ZIP is one row, however many photos it holds.">
       <FormNote message={error} />
+      {!loaded && !error ? <Caption>Loading…</Caption> : null}
       {loaded && events.length === 0 ? <Caption>No downloads yet</Caption> : null}
       {events.length > 0 ? (
         <>
@@ -87,7 +88,7 @@ export function DownloadsTab({ galleryId, version }: { galleryId: string; versio
                 </div>
                 {e.email ? <Caption className="break-all">{e.email}</Caption> : null}
                 <Text as="p" size="body-sm">
-                  {downloadWhat(e)} · {SIZE_WORDS[e.size]} · {downloadCount(e)}
+                  {downloadWhat(e)} · {SIZE_WORDS[e.size]} · <span className="whitespace-nowrap">{downloadCount(e)}</span>
                 </Text>
               </li>
             ))}
@@ -118,7 +119,7 @@ export function DownloadsTab({ galleryId, version }: { galleryId: string; versio
                     <Text size="body-sm">{SIZE_WORDS[e.size]}</Text>
                   </td>
                   <td className="py-3 pr-4 align-top">
-                    <Text size="body-sm" className="tabular-nums">
+                    <Text size="body-sm" className="whitespace-nowrap tabular-nums">
                       {downloadCount(e)}
                     </Text>
                   </td>

@@ -241,10 +241,12 @@ describe('the Downloads tab (commit 2)', () => {
     [{ photos: 812, bytes: 3 * 1024 ** 3 }, '812 photos · 3.0 GB'],
   ])('downloadCount(%j) = %s', (event, text) => expect(downloadCount(event)).toBe(text));
 
-  it('says so when nothing was downloaded yet', async () => {
+  it('says Loading… until the first page, then that nothing was downloaded yet', async () => {
     routes[`GET ${URL}`] = [{ status: 200, body: { data: [], next: null } }];
     render(<DownloadsTab galleryId={G} version={0} />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(await screen.findByText('No downloads yet')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
 
