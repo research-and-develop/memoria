@@ -10,14 +10,18 @@
  * - **proofing cookie** `mp_<first 12 hex of the gallery id>` = `v1.<visitor id>.<MAC>`, MAC = HMAC(proof
  *   key, `proof|v1|<full gallery id>|<visitor id>`) (plan p07 D7.4): minted only by the Turnstile-checked
  *   identify route; it authenticates the visitor's proofing writes (D7.5). Named by the gallery id, so it
- *   survives *New link*; a password change ends the access cookie, not this one.
- * Four keys from one secret (`SETTINGS_ENCRYPTION_KEY`, HKDF-SHA256, salt `memoria:gallery:salt:v1`,
+ *   survives *New link*; a password change ends the access cookie, not this one;
+ * - **download cookie** `mk_<first 12 hex of the gallery id>` = `v1.<visitor id>.<pin version>.<expiry>.<MAC>`,
+ *   MAC = HMAC(download key, `download|v1|<full gallery id>|<visitor id>|<pin version>|<expiry>`) (plan
+ *   p09 D9.6): set by the PIN route for 30 days; a PIN change (`download_pin_version + 1`) ends every
+ *   cookie, and it opens downloads only for the visitor it names.
+ * Five keys from one secret (`SETTINGS_ENCRYPTION_KEY`, HKDF-SHA256, salt `memoria:gallery:salt:v1`,
  * one info each): a MAC of one kind never verifies as another. Expiries are Unix SECONDS. MACs are
  * base64url. Verification is `crypto.subtle.verify` (constant time), after the cheap shape and expiry
  * checks. Import-free.
  */
 
-export type GalleryKeys = { access: CryptoKey; preview: CryptoKey; visitor: CryptoKey; proof: CryptoKey };
+export type GalleryKeys = { access: CryptoKey; preview: CryptoKey; visitor: CryptoKey; proof: CryptoKey; download: CryptoKey };
 
 export const GALLERY_KEY_SALT = 'memoria:gallery:salt:v1';
 export const GALLERY_KEY_INFO = {
@@ -25,6 +29,7 @@ export const GALLERY_KEY_INFO = {
   preview: 'memoria:gallery-preview:v1',
   visitor: 'memoria:gallery-visitor:v1',
   proof: 'memoria:gallery-proof:v1',
+  download: 'memoria:gallery-download:v1',
 } as const;
 
 /** 30 days: the access cookie's lifetime (D6.10). */
@@ -36,6 +41,8 @@ export const VISITOR_TTL_SECONDS = 365 * 24 * 3600;
 export const VISITOR_COOKIE = 'mv';
 /** 1 year: the proofing cookie's lifetime (p07 D7.4). */
 export const PROOF_TTL_SECONDS = 365 * 24 * 3600;
+/** 30 days: the download cookie's lifetime (p09 D9.6). */
+export const DOWNLOAD_TTL_SECONDS = 30 * 24 * 3600;
 
 const encoder = new TextEncoder();
 
@@ -55,7 +62,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-/** The four HMAC keys of one 32-byte secret (D6.9, p07 D7.4). */
+/** The five HMAC keys of one 32-byte secret (D6.9, p07 D7.4, p09 D9.6). */
 export async function deriveGalleryKeys(secret: Uint8Array): Promise<GalleryKeys> {
   const base = await crypto.subtle.importKey('raw', new Uint8Array(secret), 'HKDF', false, ['deriveKey']);
   const derive = (info: string) =>
@@ -66,13 +73,14 @@ export async function deriveGalleryKeys(secret: Uint8Array): Promise<GalleryKeys
       false,
       ['sign', 'verify'],
     );
-  const [access, preview, visitor, proof] = await Promise.all([
+  const [access, preview, visitor, proof, download] = await Promise.all([
     derive(GALLERY_KEY_INFO.access),
     derive(GALLERY_KEY_INFO.preview),
     derive(GALLERY_KEY_INFO.visitor),
     derive(GALLERY_KEY_INFO.proof),
+    derive(GALLERY_KEY_INFO.download),
   ]);
-  return { access, preview, visitor, proof };
+  return { access, preview, visitor, proof, download };
 }
 
 async function mac(key: CryptoKey, message: string): Promise<string> {
@@ -184,6 +192,34 @@ export async function verifyProofCookie(key: CryptoKey, value: string | null, in
   const [v, visitorId, signature, ...rest] = value.split('.');
   if (v !== 'v1' || rest.length > 0 || !visitorId || !signature || !VISITOR_ID_RE.test(visitorId)) return null;
   return (await macValid(key, proofMessage(input.galleryId, visitorId), signature)) ? visitorId : null;
+}
+
+// ── download cookie ──────────────────────────────────────────────────────────
+
+/** `mk_` + the first 12 hex digits of the gallery id (p09 D9.6). */
+export function downloadCookieName(galleryId: string): string {
+  return `mk_${galleryTag(galleryId)}`;
+}
+
+const downloadMessage = (galleryId: string, visitorId: string, version: number, expiry: number) => `download|v1|${galleryId}|${visitorId}|${version}|${expiry}`;
+
+export async function signDownloadCookie(key: CryptoKey, input: { galleryId: string; visitorId: string; pinVersion: number; now: Date }): Promise<string> {
+  const expiry = seconds(input.now) + DOWNLOAD_TTL_SECONDS;
+  return `v1.${input.visitorId}.${input.pinVersion}.${expiry}.${await mac(key, downloadMessage(input.galleryId, input.visitorId, input.pinVersion, expiry))}`;
+}
+
+/** Does this cookie open downloads of this gallery, for this visitor, at the current PIN version? */
+export async function verifyDownloadCookie(
+  key: CryptoKey,
+  value: string | null,
+  input: { galleryId: string; visitorId: string; pinVersion: number; now: Date },
+): Promise<boolean> {
+  if (!value || value.length > 150) return false;
+  const [v, visitorId, version, expiryText, signature, ...rest] = value.split('.');
+  if (v !== 'v1' || rest.length > 0 || !signature || visitorId !== input.visitorId || version !== String(input.pinVersion)) return false;
+  const expiry = liveExpiry(expiryText, seconds(input.now));
+  if (expiry === null) return false;
+  return macValid(key, downloadMessage(input.galleryId, input.visitorId, input.pinVersion, expiry), signature);
 }
 
 // ── Set-Cookie ───────────────────────────────────────────────────────────────

@@ -79,6 +79,17 @@ describe('worker.ts reaches only edge-safe code', () => {
         'apps/web/src/lib/db/queries/favorites/public.ts',
         'apps/web/src/lib/db/queries/retouch_requests/public.ts',
         'apps/web/src/lib/db/queries/rate_limits/public.ts',
+        // Phase 9's download URLs (plan p09 D9.5, S9.1): the route, the presigner and the upserts.
+        'apps/web/src/lib/edge/gallery/download.ts',
+        'apps/web/src/lib/edge/gallery/downloadRequest.ts',
+        'packages/platform/blobUrls.ts',
+        'packages/platform/mediaConfig.ts',
+        'apps/web/src/lib/downloads/rights.ts',
+        'apps/web/src/lib/downloads/limits.ts',
+        'apps/web/src/lib/security/ipHash.ts',
+        'apps/web/src/lib/db/queries/download_events/public.ts',
+        'apps/web/src/lib/db/queries/photo_downloads/public.ts',
+        'apps/web/src/lib/db/queries/photo_sets/public.ts',
       ]),
     );
   });

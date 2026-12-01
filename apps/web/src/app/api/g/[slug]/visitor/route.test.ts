@@ -55,8 +55,9 @@ afterAll(() => testDb.dispose());
 
 const opts = () => ({ db: testDb.db });
 
-async function gallery(over: { publish?: boolean; settings?: Record<string, unknown>; password?: boolean } = {}) {
+async function gallery(over: { publish?: boolean; settings?: Record<string, unknown>; password?: boolean; sharing?: boolean } = {}) {
   const { id } = await makeGallery(testDb.db, 'Maria & Jonas');
+  if (over.sharing) await run(statement("UPDATE galleries SET purpose = 'sharing' WHERE id = ?", [id]), opts());
   if (over.publish !== false) await run(publishStatement({ id, now: new Date().toISOString() }), opts());
   if (over.settings) await run(statement('UPDATE galleries SET settings = json_patch(settings, ?) WHERE id = ?', [JSON.stringify(over.settings), id]), opts());
   if (over.password) await run(statement("UPDATE galleries SET access = 'password', password_sealed = 'sealed' WHERE id = ?", [id]), opts());
@@ -139,12 +140,22 @@ describe('POST /api/g/[slug]/visitor (identify)', () => {
 
   it.each([
     ['a draft (a preview link creates no visitor)', { publish: false }],
-    ['proofing off', { settings: { proofing: { enabled: false } } }],
+    ['proofing off (and a selection gallery downloads nothing by default)', { settings: { proofing: { enabled: false } } }],
+    ['a sharing gallery with downloads off', { sharing: true, settings: { downloads: { mode: 'off' } } }],
   ])('%s → 404, Turnstile not called', async (_label, over) => {
     const g = await gallery(over);
     expect((await identify(g.slug, { name: 'Maria' })).status).toBe(404);
     expect(turnstile.calls).toEqual([]);
     expect(await visitors()).toEqual([]);
+  });
+
+  it.each([
+    ['a sharing gallery (no hearts; downloads in full by default)', { sharing: true }],
+    ['a selection gallery with proofing off and web-size downloads', { settings: { proofing: { enabled: false }, downloads: { mode: 'web' } } }],
+  ])('p09 D9.4: %s takes a visitor (one identity for hearts and downloads)', async (_label, over) => {
+    const g = await gallery(over);
+    expect((await identify(g.slug, { name: 'Maria' })).status).toBe(200);
+    expect(await visitors()).toHaveLength(1);
   });
 
   it('Turnstile failing → 403, nothing written', async () => {

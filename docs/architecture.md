@@ -136,6 +136,36 @@ GET /g/<slug> with mp_             + 4 state reads in the FIRST batch → view.p
   without the keys) and `me` (the visitor's state, never cached). With filenames shown, the cached photo
   tuple gains a 7th element; the setting's change bumps `content_version`, so the cache key changes.
 
+### Downloads: the URLs and the PIN (Phase 9)
+
+```
+POST /api/g/[slug]/visitor         identify takes a visitor when hearts OR downloads are open (D9.4)
+POST /api/g/[slug]/downloads/pin   Next: requireVisitor (downloads open) → the PIN's shape → the lockout
+                                   (5 wrong/h per IP, 20 wrong/day per gallery; only wrong ones count)
+                                   → the compare (constant time) → Set-Cookie mk_ (30 days)
+POST /g/<slug>/download            worker.ts: same-origin → an mp_ at all → the body (≤ 4 KB)
+                                   → [the gallery, the candidate visitors, the set ids] → the mp_ MAC → mg_
+                                   → downloadRights (the size, identity, the mk_ for a PIN) → the media config
+                                   → [2 rate-limit hits, the page, the event and counter upserts]
+                                   → { data: { files: [{ photoId, setId, name, bytes, url }], next } }
+```
+
+- **A fifth key**: `mk_<12 hex>` = `v1.<visitor id>.<pin version>.<expiry>.<MAC>`, MAC = HMAC(download
+  key, `download|v1|<gallery id>|<visitor id>|<pin version>|<expiry>`), HKDF info
+  `memoria:gallery-download:v1`. A PIN change bumps the version and ends every cookie; a cookie opens
+  downloads only for the visitor it names.
+- **No file passes through a Worker.** The route mints ≤ 40 presigned GETs of 15 minutes with
+  `blobUrls` (edge-safe; `worker.ts` parses its media config with the same `parseMediaConfig` as
+  `parseConfig`): originals from `memoria-originals`, web copies (the display copies, D9.3) from the
+  public media domain, or presigned from the bucket the gallery's delivery names.
+- **Two D1 calls.** The first batch reads; the second counts the rate limits (120/h per visitor, 600/h
+  per IP), reads the page and writes the event (one row per action, its counts added by each request)
+  and, for a single photo, its counter. The writes carry `WHERE` the limits hold and embed the same page
+  SELECT, so what is written is exactly what is answered, and a limited request writes nothing but its
+  hits.
+- **Paging**: a set in its order (`sort_key`, `ix_photos_set_order`), the whole gallery set by set; the
+  cursor (`<set id>|<sort_key>`, base64url) never spans two sets, so a page at a set's end may be short.
+
 ### The relay Worker (Phase 3)
 
 ```

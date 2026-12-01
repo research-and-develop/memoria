@@ -14,3 +14,16 @@ export function hitRateLimitStatement(bucket: string, windowStart: string): Stat
     [bucket, windowStart],
   );
 }
+
+/**
+ * A condition (SQL with its parameters, for a `WHERE`) that holds while every rule's window is within its
+ * limit, counting the hits made earlier in the SAME batch (plan p09 D9.5): the download route counts its
+ * hits, then writes its event only `WHERE` this holds, so a limited request writes nothing but its hits.
+ */
+export function withinRateLimits(rules: readonly { bucket: string; windowStart: string; limit: number }[]): Statement {
+  if (rules.length === 0) return statement('1');
+  return statement(
+    rules.map(() => '(SELECT coalesce(max(count), 0) FROM rate_limits WHERE bucket = ? AND window_start = ?) <= ?').join(' AND '),
+    rules.flatMap((r) => [r.bucket, r.windowStart, r.limit]),
+  );
+}

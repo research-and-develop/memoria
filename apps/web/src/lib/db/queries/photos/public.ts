@@ -73,3 +73,49 @@ export function proofPhotosStatement(galleryId: string, photoIds: readonly strin
     [JSON.stringify(photoIds), galleryId],
   );
 }
+
+/**
+ * The photos of a download (plan p09 D9.5): ready, visible, of THIS gallery; hidden, deleted, uploading or
+ * foreign photos are simply absent (not an error). What a download needs: the set (the ZIP's folder), the
+ * filename (the saved name), the original's type and size (full), `rev` and the extension (the keys).
+ * Each is a SELECT that also serves as the `page` subquery of the event and counter upserts
+ * (`download_events/public.ts`, `photo_downloads/public.ts`), so the batch writes exactly what it reads.
+ */
+export type DownloadPhotoRow = {
+  id: string;
+  gallery_id: string;
+  set_id: string;
+  filename: string;
+  content_type: 'image/jpeg' | 'image/png' | 'image/webp';
+  original_bytes: number;
+  rev: string;
+  ext: DerivativeExt;
+  sort_key: string;
+};
+
+const DOWNLOAD_COLUMNS = 'p.id, p.gallery_id, p.set_id, p.filename, p.content_type, p.original_bytes, p.rev, p.derivative_ext AS ext, p.sort_key';
+
+/** One photo by id (`kind: 'single'`). */
+export function downloadPhotoStatement(galleryId: string, photoId: string): Statement {
+  return statement(
+    `SELECT ${DOWNLOAD_COLUMNS} FROM photos p
+     WHERE p.id = ? AND p.gallery_id = ? AND p.status = 'ready' AND p.hidden = 0`,
+    [photoId, galleryId],
+  );
+}
+
+/**
+ * The next `limit` photos of a set after `afterSortKey` (`''` = from the start), in the gallery's order,
+ * through `ix_photos_set_order`. A set of another gallery yields nothing (the join). The handler reads
+ * `limit + 1` to learn whether the set goes on; the upserts embed the same page with `limit`.
+ */
+export function downloadPageStatement(galleryId: string, setId: string, afterSortKey: string, limit: number): Statement {
+  return statement(
+    `SELECT ${DOWNLOAD_COLUMNS} FROM photos p
+     JOIN photo_sets s ON s.id = p.set_id AND s.gallery_id = ?
+     WHERE p.set_id = ? AND p.sort_key > ? AND p.hidden = 0 AND p.status = 'ready'
+     ORDER BY p.sort_key
+     LIMIT ?`,
+    [galleryId, setId, afterSortKey, Math.min(Math.max(Math.trunc(limit), 1), 41)],
+  );
+}

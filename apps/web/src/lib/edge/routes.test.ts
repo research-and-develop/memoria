@@ -4,7 +4,7 @@ import type { Db } from '@repo/platform/ports';
 
 import { NO_CACHE, NO_MEDIA, type EdgeGalleryDeps } from './gallery/deps';
 import { GALLERY_PAGES } from './gallery/markers.mjs';
-import { HEALTH_PATH, ROBOTS_TAG, edgeResponse, galleryRoute, proofRoute, routeEdge, type EdgeDeps } from './routes';
+import { HEALTH_PATH, ROBOTS_TAG, downloadRoute, edgeResponse, galleryRoute, proofRoute, routeEdge, type EdgeDeps } from './routes';
 
 const env = { CF_VERSION_METADATA: { id: 'v-123' } };
 
@@ -47,6 +47,22 @@ describe('proofRoute (plan p07 D7.6)', () => {
     ['a deeper path', '/g/abc/proof/x', 'POST'],
   ])('refuses %s', (_label, path, method) => {
     expect(proofRoute(path, method)).toBeNull();
+  });
+});
+
+describe('downloadRoute (plan p09 D9.5)', () => {
+  it('POST /g/<slug>/download is the download route', () => {
+    expect(downloadRoute('/g/maria-jonas-k7x2qpm4rt/download', 'POST')).toEqual({ slug: 'maria-jonas-k7x2qpm4rt' });
+  });
+
+  it.each([
+    ['a GET', '/g/abc/download', 'GET'],
+    ['a trailing slash', '/g/abc/download/', 'POST'],
+    ['upper case', '/g/abc/Download', 'POST'],
+    ['the proof path', '/g/abc/proof', 'POST'],
+    ['a deeper path', '/g/abc/download/x', 'POST'],
+  ])('refuses %s', (_label, path, method) => {
+    expect(downloadRoute(path, method)).toBeNull();
   });
 });
 
@@ -124,6 +140,15 @@ describe('routeEdge', () => {
     const res = await routeEdge(new Request(`https://x.test${path}`), d, throwingNext);
     expect(d.batches()).toBe(1);
     expect(res.status).toBe(404);
+  });
+
+  it('POST /g/<slug>/download reaches the download handler, not Next (p09 D9.5)', async () => {
+    const d = deps();
+    const res = await routeEdge(new Request('https://x.test/g/abc/download', { method: 'POST' }), d, throwingNext);
+    // A bare Request is not same-origin: the handler's first check answers, with no D1 read.
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ errorCode: 'FORBIDDEN' });
+    expect(d.batches()).toBe(0);
   });
 
   it('sets the gallery headers on the 404 page (D6.13)', async () => {

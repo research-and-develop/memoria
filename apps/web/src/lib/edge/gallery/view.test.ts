@@ -23,6 +23,8 @@ function galleryRow(over: Partial<PublicGalleryRow> = {}): PublicGalleryRow {
     delivery: 'public',
     settings: { theme: 'dark', accent: 'pine', font: 'modern', grid: 'justified', sort: 'taken', welcome: 'Hello' },
     content_version: 4,
+    download_pin_version: 0,
+    has_download_pin: false,
     cover: { id: 'c', w: 1600, h: 1067, color: COLOR, rev: 'abcd2345', ext: 'webp' },
     ...over,
   };

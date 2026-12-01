@@ -469,10 +469,48 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - **the studio cards**: New gallery's and the manager's *Downloads* card, the defaults in Settings → Galleries, and the PIN in the sharing panel (D9.11). Until then every gallery downloads by purpose, with no PIN.
 - Deviation agreed with lane B: a missing or bad `mp_` cookie is 401 `NOT_IDENTIFIED`, the code Phase 7 already uses, not `VISITOR_REQUIRED`.
 
+**Commit 3 (T9.2), lane B, 2026-12-01.**
+- **`POST /g/<slug>/download`** (`lib/edge/gallery/download.ts`, routed in `routes.ts`; the development host is `app/g/[slug]/download/route.ts`). The order is D9.5's, and nothing is written before every check:
+  - same-origin → an `mp_` cookie at all (no D1) → the body (≤ 4 KB, 400, no D1);
+  - **round trip 1**, a read batch: the gallery by slug, the candidate visitors (as the page state does), and for `all` the set ids;
+  - the MAC and the visitor row (401 `NOT_IDENTIFIED`) → `mg_` (401 `GALLERY_LOCKED`) → `downloadRights` with `identityOk` from `identityComplete` → the media config (503 `MEDIA_NOT_CONFIGURED`);
+  - **round trip 2**, one batch: the per-visitor (120/h) and per-IP (600/h) hits, the page, the event upsert, and for `single` the counter.
+  - **The writes are guarded in SQL:** they run only `WHERE` both limits hold (`withinRateLimits`, counting the hits earlier in the batch) and embed the page's own SELECT. So the event's counts are exactly what is answered, an empty page writes no event, and a limited request writes only its hits.
+- **S9.1:**
+  - The `edge-graph` guard walks `download.ts`, `blobUrls`, `mediaConfig`, `rights.ts` and the upserts, and finds no violation.
+  - Each request makes two D1 calls (the test counts them) rather than D9.5's one. The MAC binds the full gallery id (p07's forced order), so the gallery must be read before anything is counted.
+  - **Open:** the bundle size (≤ 30 KB) needs `npm run build:worker`, which waits for the owner's approval.
+- **The answer:** `{ data: { files: [{ photoId, setId, name, bytes, url }], next } }`.
+  - **`setId` is added** (lane C's set folders in *Download all*).
+  - **`name`** is built by the server (`downloadFileName`): the filename for full size, `<stem>-web.<ext>` for web size. Path, control and bidi characters are removed.
+  - **`bytes`** is `original_bytes` for full size, and null for web size (a web copy's size is not stored; its event adds 0 bytes).
+  - **Error codes:** 403 `DOWNLOAD_NOT_ALLOWED` (the size is not offered), then 403 `IDENTITY_REQUIRED`, then 403 `PIN_REQUIRED`, so the client asks for the name before the PIN. Also 429 `RATE_LIMITED` with `Retry-After`.
+- **Paging:**
+  - The cursor is base64url of `<set id>|<last sort_key>`. A page never spans two sets: `all` walks the sets in position order, and a page at a set's end may be short or empty.
+  - A cursor naming a set that is gone answers 400 ("start again"); another gallery's set yields nothing.
+  - `kind: 'favourites'` answers 400 until T9.6 (M2).
+- **URLs** (15 min): full size presigns `originals` with `Content-Disposition`. Web size uses the public media URL for a public gallery with a media domain, otherwise a presigned GET of the bucket its delivery names (D6.21).
+- **The edge's media config:**
+  - **`packages/platform/mediaConfig.ts`** (`parseMediaConfig`) is import-free and now shared by `parseConfig` and `edgeGalleryConfig`. `EdgeGalleryConfig` gains optional `media` and `hashSalt`.
+  - `blobUrls` takes `Pick<Config, 'media' | 'isDevelopment'>`.
+  - The per-IP key is the new import-free `lib/security/ipHash.ts`, which `ipKey` now calls too, so both hosts key IPs the same way.
+- **The PIN route** `POST /api/g/[slug]/downloads/pin` (`lib/downloads/pinAttempt.ts`):
+  - `requireVisitor(req, slug, 'pin', 'downloads')`, with a new `pin` visitor rule of 30 an hour → the PIN's shape (400, not counted) → the lockout.
+  - **The lockout:** `isOverLimit` on 5 wrong an hour per IP and 20 wrong a day per gallery. It is checked, not counted, so even the right PIN gets 429 `PIN_LOCKED`.
+  - Then the sealed PIN is opened and compared with `sameSecret`. A wrong PIN is counted on both rules and answers 400 `PIN_WRONG`. The right one sets `mk_` for 30 days. A gallery without a PIN answers 409 `PIN_NOT_SET`. The PIN is never logged (tested).
+- **`mk_`** in `access.ts`: a fifth HKDF info, `memoria:gallery-download:v1`.
+  - **Deviation:** the value carries an expiry, `v1.<visitor>.<pin version>.<expiry>.<MAC>`, inside the MAC. D9.6's form had none, which would have made a copied cookie valid until the next PIN change.
+- **D9.4's server part (identify widened):**
+  - `lib/proofing/gate.ts` (`visitorFeatures`, `featureOpen`): identify (POST and PATCH) accepts a gallery with hearts OR downloads open.
+  - `requireVisitor` gains a `feature` argument ('proofing' by default, so Phase 7's routes are unchanged).
+  - Without this, a sharing gallery (no hearts by default) could not mint an `mp_`, so it could not download.
+- The edge gallery row (`galleries/public.ts`) gains `download_pin_version` and `has_download_pin`. The sealed value is never selected (tested).
+- **Tests:** `download.test.ts` (D1, 23), `downloadRequest.test.ts` (46), the PIN route (7), `access.test.ts` (`mk_`), `gate.test.ts`, the identify route (D9.4 cases), `routes.test.ts`, and the dev host.
+
 ## Checklist
 
 - [ ] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
-- [ ] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1)
+- [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
 - [ ] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules
 - [ ] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3)
 - [ ] T9.5 The Downloads tab and the single-download badge

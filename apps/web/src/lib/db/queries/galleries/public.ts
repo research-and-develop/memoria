@@ -31,11 +31,16 @@ export type PublicGalleryRow = {
   /** The stored JSON object as is: `parseGallerySettings` (lib/galleries) gives it its defaults. */
   settings: Record<string, unknown>;
   content_version: number;
+  /** Plan p09 D9.6: the `mk_` cookie binds it (a PIN change ends every cookie). */
+  download_pin_version: number;
+  /** A download PIN is set; the sealed value is never selected here. */
+  has_download_pin: boolean;
   cover: PublicCover | null;
 };
 
-export type PublicGalleryDbRow = Omit<PublicGalleryRow, 'settings' | 'cover'> & {
+export type PublicGalleryDbRow = Omit<PublicGalleryRow, 'settings' | 'cover' | 'has_download_pin'> & {
   settings: string;
+  has_download_pin: number;
   cover_id: string | null;
   cover_w: number | null;
   cover_h: number | null;
@@ -47,7 +52,7 @@ export type PublicGalleryDbRow = Omit<PublicGalleryRow, 'settings' | 'cover'> & 
 export function galleryBySlugStatement(slug: string): Statement {
   return statement(
     `SELECT g.id, g.slug, g.title, g.shoot_date, g.purpose, g.status, g.access, g.password_version, g.delivery,
-       g.settings, g.content_version,
+       g.settings, g.content_version, g.download_pin_version, (g.download_pin_sealed IS NOT NULL) AS has_download_pin,
        c.id AS cover_id, c.display_width AS cover_w, c.display_height AS cover_h, c.color AS cover_color,
        c.rev AS cover_rev, c.derivative_ext AS cover_ext
      FROM galleries g
@@ -63,10 +68,10 @@ function readObject(json: string): Record<string, unknown> {
 }
 
 export function toPublicGalleryRow(row: PublicGalleryDbRow): PublicGalleryRow {
-  const { cover_id, cover_w, cover_h, cover_color, cover_rev, cover_ext, settings, ...rest } = row;
+  const { cover_id, cover_w, cover_h, cover_color, cover_rev, cover_ext, settings, has_download_pin, ...rest } = row;
   const cover =
     cover_id !== null && cover_w !== null && cover_h !== null && cover_color !== null && cover_rev !== null && cover_ext !== null
       ? { id: cover_id, w: cover_w, h: cover_h, color: cover_color, rev: cover_rev, ext: cover_ext }
       : null;
-  return { ...rest, settings: readObject(settings), cover };
+  return { ...rest, settings: readObject(settings), has_download_pin: has_download_pin === 1, cover };
 }

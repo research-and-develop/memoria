@@ -11,11 +11,12 @@ import { getGalleryBySlug } from '@/lib/db/queries/galleries';
 import type { GalleryRow } from '@/lib/db/queries/galleries/types';
 import { accessCookieName, proofCookieName, verifyAccessCookie, verifyProofCookie, type GalleryKeys } from '@/lib/edge/gallery/access';
 import { galleryKeysFor } from '@/lib/edge/gallery/config';
-import { parseGallerySettings, proofingOn, type GallerySettings } from '@/lib/galleries/gallerySettings';
+import { parseGallerySettings, type GallerySettings } from '@/lib/galleries/gallerySettings';
 import { isSlug } from '@/lib/galleries/slug';
 import { hitRateLimits } from '@/lib/security/rateLimit';
 import { isSameOrigin, readCookie } from '@/lib/security/request';
 
+import { featureOpen, type VisitorFeature } from './gate';
 import { visitorRule, type VisitorAction } from './limits';
 
 /**
@@ -23,7 +24,8 @@ import { visitorRule, type VisitorAction } from './limits';
  * Visitor writes skip Turnstile: the signed `mp_` cookie that only the Turnstile-checked identify route
  * mints authenticates them. In this order, nothing written until all checks pass:
  *
- * same-origin (403) → the gallery by slug: published, proofing on (else 404) → the `mp_` cookie's MAC for
+ * same-origin (403) → the gallery by slug: published, with the route's `feature` open (proofing, downloads
+ * or either, p09 D9.4; else 404) → the `mp_` cookie's MAC for
  * THIS gallery (401 `NOT_IDENTIFIED`; the MAC binds the full gallery id, so the gallery is read first) →
  * a password gallery's `mg_` cookie (401 `GALLERY_LOCKED`) → the per-visitor rate rule (429, counted).
  *
@@ -38,7 +40,12 @@ const noStore = (res: Response): Response => {
 };
 const refuse = (res: Response): VisitorCheck => ({ ok: false, response: noStore(res) });
 
-export async function requireVisitor(req: NextRequest, slug: string, action: VisitorAction = 'selection'): Promise<VisitorCheck> {
+export async function requireVisitor(
+  req: NextRequest,
+  slug: string,
+  action: VisitorAction = 'selection',
+  feature: VisitorFeature = 'proofing',
+): Promise<VisitorCheck> {
   if (!isSameOrigin(req)) return refuse(forbiddenError({ reason: 'cross_origin' }));
   if (!isSlug(slug)) return refuse(notFoundError());
   const config = getPlatform().config();
@@ -47,7 +54,7 @@ export async function requireVisitor(req: NextRequest, slug: string, action: Vis
   const gallery = await getGalleryBySlug(slug);
   if (!gallery || gallery.status !== 'published') return refuse(notFoundError());
   const settings = parseGallerySettings(gallery.settings).value;
-  if (!proofingOn(settings, gallery.purpose)) return refuse(notFoundError());
+  if (!featureOpen(settings, gallery.purpose, feature)) return refuse(notFoundError());
 
   const keys = await galleryKeysFor(config.settingsKey);
   if (!keys) {

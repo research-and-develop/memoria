@@ -7,7 +7,7 @@ import { publicSetsStatement, type PublicSetRow } from '../photo_sets/public';
 import { insertSetStatement } from '../photo_sets';
 import { bulkDeleteStatement, bulkHideStatement, insertUploadingPhotoStatement, markReadyStatement } from '../photos';
 import { PUBLIC_PHOTO_PAGE, publicPhotosStatement, type PublicPhotoRow } from '../photos/public';
-import { insertGalleryStatement, setCoverStatement, softDeleteGalleryStatement } from './index';
+import { insertGalleryStatement, setCoverStatement, setDownloadPinStatement, softDeleteGalleryStatement } from './index';
 import { galleryBySlugStatement, toPublicGalleryRow, type PublicGalleryDbRow } from './public';
 import { at, galleryInsert, photoUpload, PLACEHOLDER, uuid } from './testFixtures';
 import type { GalleryInsert } from './types';
@@ -62,11 +62,21 @@ describe('galleryBySlugStatement', () => {
       delivery: 'public',
       settings: { sort: 'taken', theme: 'dark' },
       content_version: 1,
+      download_pin_version: 0,
+      has_download_pin: false,
       cover: null,
     });
     const keys = deepKeys(row);
-    for (const banned of ['password_sealed', 'client_name', 'client_email', 'filename']) expect(keys).not.toContain(banned);
+    for (const banned of ['password_sealed', 'download_pin_sealed', 'client_name', 'client_email', 'filename']) expect(keys).not.toContain(banned);
     expect(JSON.stringify(row)).not.toMatch(/sealed-secret|maria@example\.com/);
+  });
+
+  it('says whether a download PIN is set and its version, never the sealed PIN (plan p09 D9.6)', async () => {
+    const g = await newGallery();
+    await run(setDownloadPinStatement({ id: g.id, sealed: 'sealed-pin-value', now: new Date().toISOString() }), opts());
+    const row = await gallery(g.slug);
+    expect(row).toMatchObject({ has_download_pin: true, download_pin_version: 1 });
+    expect(JSON.stringify(row)).not.toContain('sealed-pin-value');
   });
 
   it('does not find an unknown or a deleted gallery', async () => {

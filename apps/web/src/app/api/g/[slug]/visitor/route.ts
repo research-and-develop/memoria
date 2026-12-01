@@ -19,7 +19,8 @@ import {
   verifyVisitorCookie,
 } from '@/lib/edge/gallery/access';
 import { galleryKeysFor } from '@/lib/edge/gallery/config';
-import { parseGallerySettings, proofingOn } from '@/lib/galleries/gallerySettings';
+import { parseGallerySettings } from '@/lib/galleries/gallerySettings';
+import { featureOpen } from '@/lib/proofing/gate';
 import { isSlug } from '@/lib/galleries/slug';
 import { IDENTIFY_IP_RULE, createVisitor, newVisitorState, updateVisitorIdentity } from '@/lib/proofing/identify';
 import { parseVisitorIdentity, parseVisitorInput, type ParseVisitorResult } from '@/lib/proofing/parseVisitorInput';
@@ -47,7 +48,7 @@ function parseError(parsed: Extract<ParseVisitorResult<unknown>, { ok: false }>)
 /**
  * Who you are (plan p07 D7.3, D7.23): a public write, the only one that mints the `mp_` cookie, so in
  * this order: same-origin → the per-IP counter (20 an hour, counted before Turnstile: junk costs no
- * `siteverify`) → the gallery (published, proofing on; else 404: a draft opened by a preview link creates
+ * `siteverify`) → the gallery (published, hearts or downloads open, p09 D9.4; else 404: a draft opened by a preview link creates
  * no visitor) → the body, by what the gallery asks (`settings.identify`) → Turnstile (`gallery-proof`) →
  * a password gallery's `mg_` (401 `GALLERY_LOCKED`) → the gallery's daily cap (500 → 429) → ONE batch:
  * the visitor (with the `mv` id when that cookie is valid) and its favourites and rejected lists → the
@@ -69,7 +70,8 @@ export const POST = withErrorHandling(
     const gallery = await getGalleryBySlug(slug);
     if (!gallery || gallery.status !== 'published') return notFoundError();
     const settings = parseGallerySettings(gallery.settings).value;
-    if (!proofingOn(settings, gallery.purpose)) return notFoundError();
+    // Hearts or downloads (p09 D9.4): one identity per gallery and browser serves both.
+    if (!featureOpen(settings, gallery.purpose, 'any')) return notFoundError();
 
     const parsed = parseVisitorInput(await req.json().catch(() => ({})), settings.identify);
     if (!parsed.ok) return parseError(parsed);
@@ -129,7 +131,7 @@ export const POST = withErrorHandling(
 export const PATCH = withErrorHandling(
   async (req: NextRequest, { params }: Params) => {
     const { slug } = await params;
-    const check = await requireVisitor(req, slug, 'identity');
+    const check = await requireVisitor(req, slug, 'identity', 'any');
     if (!check.ok) return check.response;
     const { gallery, settings, visitorId } = check.visitor;
     const parsed = parseVisitorIdentity(await req.json().catch(() => ({})), settings.identify);

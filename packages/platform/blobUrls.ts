@@ -8,7 +8,9 @@ import type { BucketName, Config, S3Config } from './ports';
 
 /**
  * URLs for stored files, neutral across platforms. Server code only (it signs); it has no
- * `server-only` import so the tsx probe script can use it.
+ * `server-only` import so the tsx probe script can use it, and it is EDGE-SAFE (`aws4fetch`, Web Crypto
+ * and import-free modules): `worker.ts`'s download route presigns with it (plan p09 D9.5, guard
+ * `edge-graph`).
  *
  * Mode, in order:
  * - **s3**: presigned PUT/GET on the S3 endpoint (R2's in production; MinIO or S3 under Docker).
@@ -48,6 +50,12 @@ export type BlobUrls = {
   publicUrl(key: string, opts?: { bucket?: BucketName }): string | null;
 };
 
+/**
+ * What `blobUrls` reads of the config: `worker.ts` builds it from env (`parseMediaConfig`, plan p09
+ * S9.1) without the rest of `Config`.
+ */
+export type BlobUrlConfig = Pick<Config, 'media' | 'isDevelopment'>;
+
 export type BlobUrlOptions = {
   /** Unix seconds. */
   now?: () => number;
@@ -66,7 +74,7 @@ function notConfigured(): AppError {
   });
 }
 
-export function blobUrlMode(config: Config): BlobUrlMode {
+export function blobUrlMode(config: BlobUrlConfig): BlobUrlMode {
   if (config.media.s3) return 's3';
   if (config.isDevelopment && config.media.devSigningSecret) return 'dev';
   return 'none';
@@ -114,7 +122,7 @@ async function presign(s3: S3Config, bucket: BucketName, method: 'PUT' | 'GET', 
 
 const tokenBucket = (bucket: BucketName): BlobTokenBucket => (bucket === 'originals' ? 'o' : 'm');
 
-export function blobUrls(config: Config, opts: BlobUrlOptions = {}): BlobUrls {
+export function blobUrls(config: BlobUrlConfig, opts: BlobUrlOptions = {}): BlobUrls {
   const now = opts.now ?? (() => Math.floor(Date.now() / 1000));
   const mode = blobUrlMode(config);
   const { s3, devSigningSecret, publicBaseUrl } = config.media;

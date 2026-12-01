@@ -20,6 +20,7 @@ import { visitorRule, visitorWindowStart } from '../../proofing/limits';
 import { isSameOrigin, readCookie } from '../../security/request';
 import { accessCookieName, proofCookieName, verifyAccessCookie, verifyProofCookie } from './access';
 import type { EdgeGalleryDeps } from './deps';
+import { readBoundedText } from './body';
 import { galleryHeaders } from './headers';
 import { PROOF_MAX_BYTES, groupProofOps, parseProofOps, type PhotoItem, type ProofGroups } from './proofOps';
 
@@ -170,33 +171,6 @@ function hasProofCookie(headers: Headers): boolean {
   return (headers.get('cookie') ?? '').split(';').some((part) => /^\s*mp_[0-9a-f]{12}=v1\./.test(part));
 }
 
-/** The body as text, at most `PROOF_MAX_BYTES` (+1 to tell "too big"): never buffered beyond it. */
-async function boundedText(request: Request): Promise<string | null> {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > PROOF_MAX_BYTES) return null;
-  if (!request.body) return '';
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > PROOF_MAX_BYTES) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 export async function handleProofRequest(request: Request, route: ProofRoute, deps: EdgeGalleryDeps): Promise<Response> {
   try {
     if (!isSameOrigin(request)) return error(403, 'FORBIDDEN', 'This request is not allowed.', deps);
@@ -231,7 +205,7 @@ export async function handleProofRequest(request: Request, route: ProofRoute, de
       }
     }
 
-    const text = await boundedText(request);
+    const text = await readBoundedText(request, PROOF_MAX_BYTES);
     const parsed = text === null ? ({ ok: false, message: 'Too many changes at once.' } as const) : parseProofOps(text);
     if (!parsed.ok) return json(400, { error: 'Invalid parameters', errorCode: 'INVALID_PARAMS', details: { message: parsed.message } }, deps);
 

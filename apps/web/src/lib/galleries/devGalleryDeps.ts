@@ -47,6 +47,8 @@ export async function devGalleryDeps(request: Request): Promise<EdgeGalleryDeps>
       turnstileSiteKey: config.turnstile.siteKey,
       appName: (await readStudio()).name,
       isDevelopment: config.isDevelopment,
+      media: config.media,
+      hashSalt: config.hashSalt,
     }),
     now: () => new Date(),
     waitUntil: (promise) => platform.defer(promise),

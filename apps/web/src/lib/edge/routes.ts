@@ -4,7 +4,7 @@
  * - `edgeResponse`: pure and dependency-free, the health probe (no D1).
  * - `routeEdge`: the whole decision, with the Next path as a callback: the health probe, the client
  *   galleries under `/g/` (plan p06 D6.1, D6.5; the protected images, D6.23; the proof writes, p07
- *   D7.6), else `next()` — which `worker.ts` implements by
+ *   D7.6; the download URLs, p09 D9.5), else `next()` — which `worker.ts` implements by
  *   importing OpenNext lazily, so a gallery request never loads Next.
  *
  * Structural types only (no Cloudflare type: guard `platform-boundary`); everything reachable from here
@@ -12,6 +12,7 @@
  */
 import type { EdgeGalleryDeps } from './gallery/deps';
 import { handleGalleryRequest } from './gallery/handler';
+import { handleDownloadRequest, type DownloadRoute } from './gallery/download';
 import { handleImageRequest, type ImageRoute } from './gallery/image';
 import { galleryErrorPage } from './gallery/pages';
 import { handleProofRequest, type ProofRoute } from './gallery/proof';
@@ -71,6 +72,15 @@ export function proofRoute(pathname: string, method: string): ProofRoute | null 
   return m?.[1] ? { slug: m[1] } : null;
 }
 
+/** The download URLs (plan p09 D9.5): `POST /g/<slug>/download`, exactly. */
+const DOWNLOAD_PATH = /^\/g\/([a-z0-9][a-z0-9-]{1,58}[a-z0-9])\/download$/;
+
+export function downloadRoute(pathname: string, method: string): DownloadRoute | null {
+  if (method !== 'POST') return null;
+  const m = DOWNLOAD_PATH.exec(pathname);
+  return m?.[1] ? { slug: m[1] } : null;
+}
+
 export function isGalleryPath(pathname: string, method: string): boolean {
   return galleryRoute(pathname, method) !== null;
 }
@@ -101,6 +111,8 @@ export async function routeEdge(request: Request, deps: EdgeDeps, next: () => Pr
   if (image) return handleImageRequest(request, image, gallery);
   const proof = proofRoute(pathname, request.method);
   if (proof) return handleProofRequest(request, proof, gallery);
+  const download = downloadRoute(pathname, request.method);
+  if (download) return handleDownloadRequest(request, download, gallery);
   const route = galleryRoute(pathname, request.method);
   if (!route) return galleryErrorPage(gallery.assets, 'notFound', { mediaBaseUrl: gallery.config.mediaBaseUrl, head: request.method === 'HEAD' });
   return handleGalleryRequest(request, route, gallery);

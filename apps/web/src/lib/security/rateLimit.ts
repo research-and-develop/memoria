@@ -3,10 +3,9 @@ import 'server-only';
 import { batch, run, type Options } from '@repo/db/client';
 import { logger } from '@repo/logger';
 
-import { hmacSha256Hex } from '@/lib/auth/crypto';
 import { deleteOldRateLimitsStatement, getRateLimitCount, hitRateLimitStatement } from '@/lib/db/queries/rate_limits';
 
-import { ipPrefix } from './request';
+import { ipHash } from './ipHash';
 
 /**
  * Fixed-window rate limits on D1. Each rule is a bucket + a limit per window;
@@ -65,7 +64,7 @@ export function pruneRateLimits(opts?: Options & { now?: Date }): Promise<unknow
  */
 export async function ipKey(ip: string, salt: string, now: Date = new Date()): Promise<string> {
   if (!salt) warnMissingSalt();
-  return (await hmacSha256Hex(salt || 'unsalted', `${now.toISOString().slice(0, 10)}|${ipPrefix(ip)}`)).slice(0, 32);
+  return ipHash(ip, salt, now);
 }
 
 /**

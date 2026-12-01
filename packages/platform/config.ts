@@ -1,6 +1,7 @@
 import { parseEmailAddress } from './mail/address';
 import type { SmtpSecurity } from './mail/smtp';
 import { isPort, isSmtpHost } from './mail/smtpHost';
+import { parseMediaConfig } from './mediaConfig';
 import type { Config, EnvMail } from './ports';
 
 /**
@@ -13,8 +14,7 @@ import type { Config, EnvMail } from './ports';
  */
 export type StringEnv = Readonly<Record<string, string | undefined>>;
 
-/** Shorter secrets are treated as unset: too weak to sign anything. */
-export const MIN_SIGNING_SECRET_LENGTH = 32;
+export { MIN_SIGNING_SECRET_LENGTH } from './mediaConfig';
 
 const text = (env: StringEnv, name: string): string => env[name]?.trim() ?? '';
 const optional = (env: StringEnv, name: string): string | null => text(env, name) || null;
@@ -63,14 +63,6 @@ export function parseEnvMail(env: StringEnv, development: boolean): { mail: EnvM
 }
 
 export function parseConfig(env: StringEnv): Config {
-  const devSigningSecret = text(env, 'MEDIA_DEV_SIGNING_SECRET');
-  const s3 = {
-    endpoint: origin(env, 'MEDIA_S3_ENDPOINT'),
-    bucket: optional(env, 'MEDIA_S3_BUCKET'),
-    originalsBucket: optional(env, 'MEDIA_S3_ORIGINALS_BUCKET'),
-    accessKeyId: optional(env, 'MEDIA_S3_ACCESS_KEY_ID'),
-    secretAccessKey: optional(env, 'MEDIA_S3_SECRET_ACCESS_KEY'),
-  };
   const isDevelopment = text(env, 'NEXTJS_ENV') === 'development';
   const envMail = parseEnvMail(env, isDevelopment);
   return {
@@ -87,19 +79,6 @@ export function parseConfig(env: StringEnv): Config {
     settingsKey: key32(env, 'SETTINGS_ENCRYPTION_KEY'),
     turnstile: { siteKey: text(env, 'TURNSTILE_SITE_KEY'), secretKey: text(env, 'TURNSTILE_SECRET_KEY') },
     hashSalt: text(env, 'HASH_SALT'),
-    media: {
-      devSigningSecret: devSigningSecret.length >= MIN_SIGNING_SECRET_LENGTH ? devSigningSecret : null,
-      publicBaseUrl: origin(env, 'MEDIA_PUBLIC_BASE_URL'),
-      s3:
-        s3.endpoint && s3.bucket && s3.originalsBucket && s3.accessKeyId && s3.secretAccessKey
-          ? {
-              endpoint: s3.endpoint,
-              bucket: s3.bucket,
-              originalsBucket: s3.originalsBucket,
-              accessKeyId: s3.accessKeyId,
-              secretAccessKey: s3.secretAccessKey,
-            }
-          : null,
-    },
+    media: parseMediaConfig(env),
   };
 }

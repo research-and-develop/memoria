@@ -1,4 +1,4 @@
-import type { BlobStore, Db } from '@repo/platform/ports';
+import type { BlobStore, Config, Db } from '@repo/platform/ports';
 
 import type { GalleryKeys } from './access';
 import type { AssetFetcher } from './pages';
@@ -26,6 +26,13 @@ export type EdgeGalleryConfig = {
   /** The studio name when no `studio` row exists (`APP_NAME`). */
   appName: string;
   isDevelopment: boolean;
+  /**
+   * What the download route presigns with (plan p09 D9.5, S9.1): `parseMediaConfig(env)` in `worker.ts`,
+   * `config().media` in development. Absent → downloads answer 503 `MEDIA_NOT_CONFIGURED`.
+   */
+  media?: Config['media'];
+  /** `HASH_SALT`: keys the per-IP download limit (as `ipKey` does in Next). Absent or empty → a public fallback. */
+  hashSalt?: string;
 };
 
 export type EdgeGalleryDeps = {

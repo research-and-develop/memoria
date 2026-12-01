@@ -1,3 +1,6 @@
+import { parseMediaConfig } from '@repo/platform/mediaConfig';
+import type { Config } from '@repo/platform/ports';
+
 import { deriveGalleryKeys, type GalleryKeys } from './access';
 import type { EdgeGalleryConfig } from './deps';
 
@@ -15,6 +18,14 @@ export type EdgeGalleryEnv = {
   TURNSTILE_SITE_KEY?: string;
   APP_NAME?: string;
   NEXTJS_ENV?: string;
+  /** Downloads (plan p09 S9.1): the presigning config, parsed as `parseConfig` does (`parseMediaConfig`). */
+  MEDIA_S3_ENDPOINT?: string;
+  MEDIA_S3_BUCKET?: string;
+  MEDIA_S3_ORIGINALS_BUCKET?: string;
+  MEDIA_S3_ACCESS_KEY_ID?: string;
+  MEDIA_S3_SECRET_ACCESS_KEY?: string;
+  MEDIA_DEV_SIGNING_SECRET?: string;
+  HASH_SALT?: string;
 };
 
 export const DEFAULT_APP_NAME = 'Memoria';
@@ -60,6 +71,8 @@ export async function galleryConfig(parts: {
   turnstileSiteKey: string;
   appName: string;
   isDevelopment: boolean;
+  media: Config['media'];
+  hashSalt: string;
 }): Promise<EdgeGalleryConfig> {
   return {
     mediaBaseUrl: parts.mediaBaseUrl?.trim().replace(/\/+$/, '') || null,
@@ -67,6 +80,8 @@ export async function galleryConfig(parts: {
     turnstileSiteKey: parts.turnstileSiteKey,
     appName: parts.appName.trim() || DEFAULT_APP_NAME,
     isDevelopment: parts.isDevelopment,
+    media: parts.media,
+    hashSalt: parts.hashSalt,
   };
 }
 
@@ -77,5 +92,7 @@ export function edgeGalleryConfig(env: EdgeGalleryEnv): Promise<EdgeGalleryConfi
     turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() ?? '',
     appName: env.APP_NAME ?? '',
     isDevelopment: env.NEXTJS_ENV === 'development',
+    media: parseMediaConfig(env),
+    hashSalt: env.HASH_SALT?.trim() ?? '',
   });
 }

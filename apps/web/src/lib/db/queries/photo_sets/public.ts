@@ -14,3 +14,17 @@ export type PublicSetRow = { id: string; name: string; photo_count: number };
 export function publicSetsStatement(galleryId: string): Statement {
   return statement('SELECT id, name, photo_count FROM photo_sets WHERE gallery_id = ? ORDER BY position LIMIT ?', [galleryId, MAX_SETS]);
 }
+
+/**
+ * The set ids of a gallery in their order, by SLUG (plan p09 D9.5): read in the download route's first
+ * batch with the gallery, so `kind: 'all'` can walk the sets without another round trip.
+ */
+export function downloadSetsBySlugStatement(slug: string): Statement {
+  return statement(
+    `SELECT s.id FROM photo_sets s
+     JOIN galleries g ON g.id = s.gallery_id AND g.slug = ? AND g.deleted_at IS NULL
+     ORDER BY s.position
+     LIMIT ?`,
+    [slug, MAX_SETS],
+  );
+}

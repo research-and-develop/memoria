@@ -5,7 +5,7 @@
  */
 export type VisitorRateRule = { bucket: string; limit: number; windowSeconds: number };
 
-export type VisitorAction = 'proof' | 'identity' | 'selection' | 'notes' | 'threads' | 'lists';
+export type VisitorAction = 'proof' | 'identity' | 'selection' | 'notes' | 'threads' | 'lists' | 'pin';
 
 const RULES: Record<VisitorAction, { limit: number; windowSeconds: number }> = {
   /** Proof flushes (hearts, verdicts, list membership, retouch): 120 per 10 minutes. */
@@ -20,6 +20,8 @@ const RULES: Record<VisitorAction, { limit: number; windowSeconds: number }> = {
   threads: { limit: 120, windowSeconds: 600 },
   /** Named lists (M3): 30 an hour. */
   lists: { limit: 30, windowSeconds: 3600 },
+  /** Download PIN attempts, right or wrong (p09 D9.6; the wrong ones also count per IP and gallery): 30 an hour. */
+  pin: { limit: 30, windowSeconds: 3600 },
 };
 
 /** Buckets are per visitor id (a UUID; never a name or an address). */
