@@ -1,11 +1,11 @@
-import type { GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
+import type { DownloadMode, GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
 import type { Size } from '@/lib/settings/parseGalleryDefaultsInput';
 
 /**
  * The New gallery form's draft (plan p05 T5.13): what the photographer typed, kept in this browser's
  * localStorage so a closed tab or a reload does not lose it, and offered back (never restored
- * unasked: the studio's defaults or presets may have changed since). **The password is never
- * stored**: `DraftFields` has no such field and `writeDraft` copies the known keys only. Dropped after
+ * unasked: the studio's defaults or presets may have changed since). **The password and the download
+ * PIN are never stored** (only whether a PIN was wanted): `DraftFields` has no such field and `writeDraft` copies the known keys only. Dropped after
  * 7 days, on Create and on Discard. Per browser, per studio (one admin).
  *
  * Every storage access is wrapped: a private window, a full quota or blocked storage makes the draft
@@ -44,6 +44,10 @@ export type DraftFields = {
   filenames: boolean;
   notes: boolean;
   identify: VisitorIdentify;
+  /** Downloads (plan p09 D9.11): null = the studio's default for the purpose. */
+  downloadMode: DownloadMode | null;
+  /** Whether downloads ask for a PIN; the PIN itself is not kept. */
+  downloadPinOn: boolean;
 };
 
 export type NewGalleryDraft = {
@@ -88,6 +92,8 @@ const FIELDS: Record<keyof DraftFields, Check> = {
   filenames: (v) => typeof v === 'boolean',
   notes: (v) => typeof v === 'boolean',
   identify: oneOf('none', 'name', 'email', 'either'),
+  downloadMode: (v) => v === null || (typeof v === 'string' && ['off', 'web', 'full', 'after'].includes(v)),
+  downloadPinOn: (v) => typeof v === 'boolean',
 };
 const KEYS = Object.keys(FIELDS) as (keyof DraftFields)[];
 

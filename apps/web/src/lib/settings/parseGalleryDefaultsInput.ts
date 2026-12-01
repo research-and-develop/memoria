@@ -4,7 +4,7 @@
  * the built-in defaults; M2 adds Settings → Galleries and its write route; Phases 7, 9 and 10 add
  * their defaults as new fields (a missing field reads as its default: no migration). Pure.
  */
-import { VISITOR_IDENTIFY, type VisitorIdentify } from '@/lib/galleries/gallerySettings';
+import { downloadMode, VISITOR_IDENTIFY, type DownloadMode, type VisitorIdentify } from '@/lib/galleries/gallerySettings';
 
 export const PURPOSES = ['selection', 'sharing'] as const;
 export type Purpose = (typeof PURPOSES)[number];
@@ -15,6 +15,16 @@ export const DELIVERY_MODES = ['public', 'protected'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
 export type Size = { longEdge: number; quality: number };
+
+/**
+ * The download modes a purpose offers (plan p09 D9.11): a selection gallery never serves an original,
+ * so it gets *After delivery* where a sharing one gets *Full resolution*.
+ */
+export const DOWNLOAD_MODES_BY_PURPOSE: { readonly [P in Purpose]: readonly DownloadMode[] } = {
+  selection: ['off', 'web', 'after'],
+  sharing: ['off', 'web', 'full'],
+};
+export type DownloadDefaults = { [P in Purpose]: DownloadMode };
 
 export type GalleryDefaults = {
   purpose: Purpose;
@@ -27,6 +37,8 @@ export type GalleryDefaults = {
   delivery: DeliveryMode;
   /** What a visitor is asked before their first heart or download (plan p07 D7.23; Phase 9 too). */
   identify: VisitorIdentify;
+  /** The download mode a new gallery starts with, per purpose (plan p09 D9.1). */
+  downloads: DownloadDefaults;
 };
 
 export const LONG_EDGE_MIN = 400;
@@ -43,9 +55,21 @@ export const GALLERY_DEFAULTS: GalleryDefaults = {
   access: 'link',
   delivery: 'public',
   identify: 'name',
+  downloads: { selection: 'off', sharing: 'full' },
 };
 
-export type GalleryDefaultsField = 'purpose' | 'display.selection' | 'display.sharing' | 'thumb' | 'watermarkSelection' | 'access' | 'delivery' | 'identify';
+/**
+ * The `downloads.mode` a new gallery stores (D9.1): the one chosen, else the studio's default for the
+ * purpose, kept as null ("by purpose", which follows a later purpose change such as Phase 8's
+ * delivery) when that default is the built-in one.
+ */
+export function newGalleryDownloadMode(defaults: DownloadDefaults, purpose: Purpose, chosen: DownloadMode | null): DownloadMode | null {
+  if (chosen !== null) return chosen;
+  const studio = defaults[purpose];
+  return studio === downloadMode({ downloads: { mode: null } }, purpose) ? null : studio;
+}
+
+export type GalleryDefaultsField = 'purpose' | 'display.selection' | 'display.sharing' | 'thumb' | 'watermarkSelection' | 'access' | 'delivery' | 'identify' | 'downloads.selection' | 'downloads.sharing';
 export type GalleryDefaultsParse = { ok: true; value: GalleryDefaults } | { ok: false; field: GalleryDefaultsField; message: string };
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
@@ -92,8 +116,16 @@ export function parseGalleryDefaultsInput(body: unknown): GalleryDefaultsParse {
   const identify = parseChoice(input.identify, VISITOR_IDENTIFY, GALLERY_DEFAULTS.identify);
   if (!identify) return { ok: false, field: 'identify', message: 'Choose what visitors are asked.' };
 
+  const downloadsIn = record(input.downloads);
+  const downloads = {} as DownloadDefaults;
+  for (const p of PURPOSES) {
+    const mode = parseChoice(downloadsIn[p], DOWNLOAD_MODES_BY_PURPOSE[p], GALLERY_DEFAULTS.downloads[p]);
+    if (!mode) return { ok: false, field: `downloads.${p}`, message: 'Choose what clients may download.' };
+    downloads[p] = mode;
+  }
+
   return {
     ok: true,
-    value: { purpose, display: { selection: selection.value, sharing: sharing.value }, thumb: thumb.value, watermarkSelection, access, delivery, identify },
+    value: { purpose, display: { selection: selection.value, sharing: sharing.value }, thumb: thumb.value, watermarkSelection, access, delivery, identify, downloads },
   };
 }

@@ -29,6 +29,8 @@ export type SharingGallery = {
   clientEmail: string | null;
   /** `uploading` photos (the "still uploading" hint). */
   unfinished: number;
+  /** Downloads ask for a PIN (plan p09 D9.6): shown under the link so it can be read to the couple. */
+  hasDownloadPin?: boolean;
 };
 
 /**
@@ -143,6 +145,7 @@ function LinkSection({ gallery, siteUrl }: { gallery: SharingGallery; siteUrl: s
         <CopyButton value={url} />
       </div>
       {!gallery.published ? <Caption>The link works once the gallery is published.</Caption> : null}
+      {gallery.hasDownloadPin ? <DownloadPinLine galleryId={gallery.id} /> : null}
       {origin ? (
         <>
           <QrCode value={url} label={`QR code for ${url}`} size={160} />
@@ -272,6 +275,30 @@ function PasswordSection({ gallery }: { gallery: SharingGallery }) {
         </div>
       )}
     </Section>
+  );
+}
+
+/** "Download PIN: 4721" (D9.11), read when the panel opens; changed in Settings → Downloads. */
+function DownloadPinLine({ galleryId }: { galleryId: string }) {
+  const [pin, setPin] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void adminFetch<{ pin: string | null }>(`/api/admin/galleries/${galleryId}/download-pin`, { signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.ok) setPin(result.data.pin);
+      else setError(result.error);
+    });
+    return () => controller.abort();
+  }, [galleryId]);
+  if (error) return <FormNote message={error} />;
+  if (!pin) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Text size="body-sm">Download PIN:</Text>
+      <Mono size="body-sm">{pin}</Mono>
+      <CopyButton value={pin} />
+    </div>
   );
 }
 

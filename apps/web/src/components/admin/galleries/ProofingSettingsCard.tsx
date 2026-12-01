@@ -13,7 +13,7 @@ import { proofingBody, type ProofingValue } from './proofingValue';
 
 /**
  * The manager's *Client proofing* card (plan p07 T7.8): New gallery's proofing fields, saved together
- * (PATCH `{ proofing, identify }`, merged into the settings; the content version moves, so the
+ * (PATCH `{ proofing }`, merged into the settings; the content version moves, so the
  * client's cached photos pick up filenames).
  */
 export function ProofingSettingsCard({
@@ -44,7 +44,7 @@ export function ProofingSettingsCard({
   return (
     <SettingsCard id="proofing" title="Client proofing" description="How your client chooses their favourites.">
       <ProofingFields value={value} purpose={purpose} onChange={setValue} errorFor={errorFor} disabled={busy} />
-      <FormNote message={error && !['proofing.included', 'identify'].includes(error.field ?? '') ? error.message : null} />
+      <FormNote message={error && error.field !== 'proofing.included' ? error.message : null} />
       <div className="flex flex-wrap justify-end gap-2">
         {changed ? (
           <Button variant="ghost" onClick={() => setValue(saved)} disabled={busy}>

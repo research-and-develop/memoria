@@ -62,6 +62,7 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
                 clientName: gallery.client_name,
                 clientEmail: gallery.client_email,
                 unfinished: view.unfinishedUploads,
+                hasDownloadPin: gallery.has_download_pin,
               }}
             />
           </>
@@ -78,7 +79,9 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
           upload: { processing: view.processing, watermark: view.watermark, imageUrl: view.imageUrl },
           unfinishedUploads: view.unfinishedUploads,
           purpose: gallery.purpose,
-          proofing: proofingValue(view.settings.proofing, view.settings.identify),
+          proofing: proofingValue(view.settings.proofing),
+          identify: view.settings.identify,
+          downloads: { mode: view.settings.downloads.mode, hasPin: view.has_download_pin },
           submittedSelections: view.submittedSelections,
         }}
       />

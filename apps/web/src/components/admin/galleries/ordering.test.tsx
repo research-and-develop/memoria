@@ -36,7 +36,7 @@ beforeEach(() => {
       const data = url.includes('hidden=1') ? PHOTOS.filter((p) => p.hidden) : PHOTOS;
       return new Response(JSON.stringify({ data, next: null }));
     }
-    if (key === `GET /api/admin/galleries/${G}`) return new Response(JSON.stringify({ data: { cover_photo_id: null, settings: { sort, proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false }, identify: 'name' }, delivery: 'public', purpose: 'selection', sets: SETS, ...UPLOAD, unfinishedUploads: 0 } }));
+    if (key === `GET /api/admin/galleries/${G}`) return new Response(JSON.stringify({ data: { cover_photo_id: null, settings: { sort, proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false }, identify: 'name', downloads: { mode: null } }, has_download_pin: false, delivery: 'public', purpose: 'selection', sets: SETS, ...UPLOAD, unfinishedUploads: 0 } }));
     if (key === `POST /api/admin/galleries/${G}/photos/order`) return new Response(JSON.stringify({ data: { switched: sort !== 'custom' } }));
     return new Response(JSON.stringify({ data: {} }));
   });
@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const renderManager = () => render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: null, sort, delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads: 0, purpose: 'selection', proofing: { enabled: null, included: '', filenames: false, notes: true, identify: 'name' }, submittedSelections: 0 }} />);
+const renderManager = () => render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: null, sort, delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads: 0, purpose: 'selection', proofing: { enabled: null, included: '', filenames: false, notes: true }, identify: 'name', downloads: { mode: null, hasPin: false }, submittedSelections: 0 }} />);
 
 describe('GalleryManager: order and filters (T5.13)', () => {
   it('the keyboard path: Later moves the selection one place; a first move switches to Custom and says so; the selection stays', async () => {

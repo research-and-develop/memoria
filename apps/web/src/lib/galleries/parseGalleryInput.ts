@@ -2,10 +2,12 @@ import { parseEmailAddress } from '@repo/core/email';
 import { GALLERY_THEMES, SWATCHES } from '@repo/ui/theme/gallery';
 import { PAIRINGS } from '@repo/ui/theme/galleryFonts';
 
+import { parsePin } from '@/lib/downloads/pin';
 import { GRID_STYLES } from '@/lib/settings/parseBrandingInput';
 import {
   DELIVERY_MODES,
   LONG_EDGE_MAX,
+  newGalleryDownloadMode,
   LONG_EDGE_MIN,
   QUALITY_MAX,
   QUALITY_MIN,
@@ -16,11 +18,14 @@ import {
 
 import {
   DEFAULT_GALLERY_SETTINGS,
+  DOWNLOAD_MODES,
   GALLERY_SORTS,
   INCLUDED_BOUNDS,
   PROOFING_MODES,
   VISITOR_IDENTIFY,
   WELCOME_MAX,
+  type DownloadMode,
+  type Downloads,
   type GalleryGrid,
   type GallerySort,
   type GalleryTheme,
@@ -64,6 +69,10 @@ export type GalleryCreateInput = {
   proofing: Proofing;
   /** What a visitor is asked (D7.23). */
   identify: VisitorIdentify;
+  /** Downloads (plan p09 D9.1, D9.11): the mode chosen, else the studio's default (`newGalleryDownloadMode`). */
+  downloads: Downloads;
+  /** A 4-digit download PIN to seal with the gallery (D9.6), or null for none. */
+  downloadPin: string | null;
 };
 
 export type GalleryPatchInput = Partial<
@@ -78,6 +87,8 @@ export type GalleryPatchInput = Partial<
   /** Only the proofing fields sent, merged into the stored ones (`json_patch`: null clears a field to its default). */
   proofing?: Partial<Proofing>;
   identify?: VisitorIdentify;
+  /** `mode: null` = by purpose (D9.1). The PIN has its own route (`download-pin`). */
+  downloads?: Downloads;
 };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; field: string; message: string };
@@ -183,6 +194,14 @@ function proofingFields(v: unknown): { ok: true; value: Partial<Proofing> } | { 
   return { ok: true, value };
 }
 
+/** `{ mode }`: one of the four modes, or null (by purpose). */
+function downloadsField(v: unknown): Check<Downloads> {
+  const mode = record(v).mode;
+  if (typeof v !== 'object' || v === null || Array.isArray(v) || mode === undefined) return { ok: false, message: 'Choose what your client may download.' };
+  if (mode === null) return { ok: true, value: { mode: null } };
+  return oneOf(DOWNLOAD_MODES, mode) ? { ok: true, value: { mode: mode as DownloadMode } } : { ok: false, message: 'Choose what your client may download.' };
+}
+
 function identify(v: unknown): Check<VisitorIdentify> {
   return oneOf(VISITOR_IDENTIFY, v) ? { ok: true, value: v } : { ok: false, message: 'Choose what visitors are asked.' };
 }
@@ -276,6 +295,13 @@ export function parseGalleryInput(
   }
   const asked = input.identify === undefined ? { ok: true as const, value: ctx.defaults.identify } : identify(input.identify);
   if (!asked.ok) return fail('identify', asked.message);
+  const chosen = input.downloads === undefined ? { ok: true as const, value: { mode: null } } : downloadsField(input.downloads);
+  if (!chosen.ok) return fail('downloads.mode', chosen.message);
+  let downloadPin: string | null = null;
+  if (input.downloadPin !== undefined && input.downloadPin !== null && input.downloadPin !== '') {
+    downloadPin = parsePin(input.downloadPin);
+    if (downloadPin === null) return fail('downloadPin', 'Enter four digits.');
+  }
 
   return {
     ok: true,
@@ -295,11 +321,13 @@ export function parseGalleryInput(
       ...lookParsed.value,
       proofing,
       identify: asked.value,
+      downloads: { mode: newGalleryDownloadMode(ctx.defaults.downloads, purpose, chosen.value.mode) },
+      downloadPin,
     },
   };
 }
 
-const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password', 'delivery', 'proofing', 'identify'];
+const PATCHABLE = ['title', 'shootDate', 'clientName', 'clientEmail', 'slugBase', 'slug', 'theme', 'accent', 'font', 'grid', 'sort', 'welcome', 'access', 'password', 'delivery', 'proofing', 'identify', 'downloads'];
 
 /** The gallery PATCH: only the fields sent. Never the processing profile, purpose or sizes (D5.4). */
 export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
@@ -371,6 +399,11 @@ export function parseGalleryPatch(body: unknown): Parsed<GalleryPatchInput> {
     const asked = identify(input.identify);
     if (!asked.ok) return fail('identify', asked.message);
     value.identify = asked.value;
+  }
+  if (input.downloads !== undefined) {
+    const d = downloadsField(input.downloads);
+    if (!d.ok) return fail('downloads.mode', d.message);
+    value.downloads = d.value;
   }
   if (!Object.keys(input).some((k) => PATCHABLE.includes(k))) return fail('body', 'Nothing to change.');
   return { ok: true, value };

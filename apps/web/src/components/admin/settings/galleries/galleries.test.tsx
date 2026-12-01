@@ -140,4 +140,19 @@ describe('Settings → Galleries', () => {
       expect([url, init.method, JSON.parse(String(init.body))]).toEqual([`/api/admin/presets/${OWN.id}`, 'PATCH', { name: 'Plovdiv weddings' }]);
     });
   });
+
+  it('downloads per purpose (plan p09 D9.11): each purpose offers its own three modes, saved with the rest', async () => {
+    const user = userEvent.setup();
+    mount();
+    const downloads = card('Downloads');
+    const selection = within(downloads).getByRole('radiogroup', { name: 'Downloads in selection galleries' });
+    const sharing = within(downloads).getByRole('radiogroup', { name: 'Downloads in sharing galleries' });
+    expect(within(selection).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Off', 'Web size', 'After delivery']);
+    expect(within(sharing).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Off', 'Web size', 'Full resolution']);
+    await user.click(within(selection).getByRole('radio', { name: 'After delivery' }));
+    await user.click(within(sharing).getByRole('radio', { name: 'Web size' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved. New galleries start with these settings.')).toBeInTheDocument();
+    expect(lastBody().downloads).toEqual({ selection: 'after', sharing: 'web' });
+  });
 });

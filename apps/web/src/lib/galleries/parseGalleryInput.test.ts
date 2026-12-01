@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BRANDING_DEFAULTS } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS } from '@/lib/settings/parseGalleryDefaultsInput';
 
+import type { DownloadMode } from './gallerySettings';
 import { parseGalleryInput, parseGalleryPatch } from './parseGalleryInput';
 
 const ctx = { defaults: GALLERY_DEFAULTS, branding: BRANDING_DEFAULTS };
@@ -135,5 +136,48 @@ describe('client proofing (plan p07 T7.8)', () => {
     expect(parseGalleryPatch({ proofing: {} })).toMatchObject({ ok: false, field: 'proofing' });
     expect(parseGalleryPatch({ proofing: { included: -1 } })).toMatchObject({ ok: false, field: 'proofing.included' });
     expect(parseGalleryPatch({ identify: 'x' })).toMatchObject({ ok: false, field: 'identify' });
+  });
+});
+
+describe('downloads (plan p09 D9.1, D9.11)', () => {
+  const studio = (downloads: { selection: DownloadMode; sharing: DownloadMode }) => (body: Record<string, unknown>) =>
+    parseGalleryInput({ title: 'T', ...body }, { ...ctx, defaults: { ...GALLERY_DEFAULTS, downloads } });
+
+  it.each([
+    ['built-in defaults, selection: by purpose', { selection: 'off', sharing: 'full' }, 'selection', undefined, null],
+    ['built-in defaults, sharing: by purpose', { selection: 'off', sharing: 'full' }, 'sharing', undefined, null],
+    ['a studio default that differs is copied', { selection: 'web', sharing: 'full' }, 'selection', undefined, 'web'],
+    ['a studio default that differs is copied (sharing)', { selection: 'off', sharing: 'off' }, 'sharing', undefined, 'off'],
+    ['null asks for the default too', { selection: 'after', sharing: 'full' }, 'selection', { mode: null }, 'after'],
+    ['a choice wins over the default', { selection: 'web', sharing: 'full' }, 'selection', { mode: 'off' }, 'off'],
+    ['a choice equal to the built-in stays explicit', { selection: 'off', sharing: 'full' }, 'sharing', { mode: 'full' }, 'full'],
+  ] as const)('%s', (_name, defaults, purpose, downloads, mode) => {
+    expect(studio(defaults)({ purpose, ...(downloads === undefined ? {} : { downloads }) })).toMatchObject({ ok: true, value: { downloads: { mode } } });
+  });
+
+  it('a PIN is four digits, or none', () => {
+    expect(parse({})).toMatchObject({ ok: true, value: { downloadPin: null } });
+    expect(parse({ downloadPin: null })).toMatchObject({ ok: true, value: { downloadPin: null } });
+    expect(parse({ downloadPin: '' })).toMatchObject({ ok: true, value: { downloadPin: null } });
+    expect(parse({ downloadPin: ' 0472 ' })).toMatchObject({ ok: true, value: { downloadPin: '0472' } });
+  });
+
+  it.each([
+    ['downloads.mode', { downloads: 'full' }],
+    ['downloads.mode', { downloads: {} }],
+    ['downloads.mode', { downloads: { mode: 'zip' } }],
+    ['downloadPin', { downloadPin: '123' }],
+    ['downloadPin', { downloadPin: '12345' }],
+    ['downloadPin', { downloadPin: 'abcd' }],
+    ['downloadPin', { downloadPin: 1234 }],
+  ])('refuses %s (%j)', (field, body) => {
+    expect(parse(body)).toMatchObject({ ok: false, field });
+  });
+
+  it('a patch sets a mode or goes back to by purpose; the PIN is not patched here', () => {
+    expect(parseGalleryPatch({ downloads: { mode: 'web' } })).toEqual({ ok: true, value: { downloads: { mode: 'web' } } });
+    expect(parseGalleryPatch({ downloads: { mode: null } })).toEqual({ ok: true, value: { downloads: { mode: null } } });
+    expect(parseGalleryPatch({ downloads: { mode: 'zip' } })).toMatchObject({ ok: false, field: 'downloads.mode' });
+    expect(parseGalleryPatch({ downloadPin: '1234' })).toMatchObject({ ok: false, field: 'body' });
   });
 });

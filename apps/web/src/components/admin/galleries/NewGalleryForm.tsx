@@ -18,14 +18,16 @@ import { Caption, Display, Mono, Text } from '@repo/ui/typography';
 import { GALLERY_FONT_CLASSES } from '@/app/galleryFonts';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
-import type { GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
+import { generatePin } from '@/lib/downloads/pin';
+import type { DownloadMode, GalleryGrid, GallerySort, GalleryTheme, VisitorIdentify } from '@/lib/galleries/gallerySettings';
 import { generateGalleryPassword, PASSWORD_MAX, PASSWORD_MIN } from '@/lib/galleries/password';
 import { slugBase as slugFromTitle, SUFFIX_LENGTH } from '@/lib/galleries/slug';
 import { applyPreset, defaultChoices, type GalleryChoices } from '@/lib/galleries/presetChoices';
-import type { DeliveryMode, GalleryDefaults, Size } from '@/lib/settings/parseGalleryDefaultsInput';
+import { DOWNLOAD_MODES_BY_PURPOSE, type DeliveryMode, type GalleryDefaults, type Size } from '@/lib/settings/parseGalleryDefaultsInput';
 import { presetSummary, type PresetSettings } from '@/lib/settings/presets';
 
 import { ACCESS, DELIVERY, GRIDS, PURPOSES, THEMES } from './choices';
+import { DownloadModeField, IdentifyField, PinField } from './DownloadsFields';
 import { ProofingFields } from './ProofingFields';
 import { proofingBody, type ProofingValue } from './proofingValue';
 import { browserStorage, clearDraft, DRAFT_SAVE_DELAY_MS, readDraft, writeDraft, type DraftFields, type NewGalleryDraft } from './newGalleryDraft';
@@ -88,19 +90,28 @@ export function NewGalleryForm({
   const [filenames, setFilenames] = useState(false);
   const [notes, setNotes] = useState(true);
   const [identify, setIdentify] = useState<VisitorIdentify>(defaults.identify);
-  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes, identify };
+  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes };
   const setProofing = (next: ProofingValue) => {
     setProofingEnabled(next.enabled);
     setIncluded(next.included);
     setFilenames(next.filenames);
     setNotes(next.notes);
-    setIdentify(next.identify);
   };
+  // Downloads (plan p09 D9.11): null = the studio's default for the purpose, until one is picked. A
+  // pick the purpose does not offer (after switching purpose) reads as null again.
+  const [downloadPick, setDownloadPick] = useState<DownloadMode | null>(null);
+  const downloadChoice = downloadPick !== null && DOWNLOAD_MODES_BY_PURPOSE[purpose].includes(downloadPick) ? downloadPick : null;
+  const downloadsInForce = downloadChoice ?? defaults.downloads[purpose];
+  // The PIN (D9.6) is never kept in the draft, like the password; only the switch is.
+  const [downloadPinOn, setDownloadPinOn] = useState(false);
+  const [downloadPin, setDownloadPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const proofingOn = proofingEnabled ?? purpose === 'selection';
   const { execute, loading, error } = useApi<Created>('/api/admin/galleries', { method: 'POST' });
 
   // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
   // visit until the photographer restores it, discards it or starts typing (which replaces it).
-  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, notes, identify };
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, notes, identify, downloadMode: downloadPick, downloadPinOn };
   const fieldsJson = JSON.stringify(fields);
   const [initialJson] = useState(fieldsJson);
   const dirty = fieldsJson !== initialJson;
@@ -140,6 +151,8 @@ export function NewGalleryForm({
     if (f.filenames !== undefined) setFilenames(f.filenames);
     if (f.notes !== undefined) setNotes(f.notes);
     if (f.identify !== undefined) setIdentify(f.identify);
+    if (f.downloadMode !== undefined) setDownloadPick(f.downloadMode);
+    if (f.downloadPinOn !== undefined) setDownloadPinOn(f.downloadPinOn);
     setOffer(null);
   };
   const discard = () => {
@@ -151,7 +164,7 @@ export function NewGalleryForm({
   const field = details?.field;
   // The user-facing sentence is `details.message`; `error` itself is the code's English summary.
   const message = error ? (details?.message ?? 'The gallery could not be created. Try again.') : null;
-  const errorFor = (name: string) => (field === name ? message : null);
+  const errorFor = (name: string) => (name === 'downloadPin' && pinError ? pinError : field === name ? message : null);
   const readable = slugBase ?? slugFromTitle(title);
 
   // "Start from" (T5.10): the defaults, then the preset's non-null fields over them. Title, date,
@@ -182,6 +195,9 @@ export function NewGalleryForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const withPin = downloadPinOn && downloadsInForce !== 'off';
+    if (withPin && downloadPin.length !== 4) return setPinError('Enter four digits, or press Generate.');
+    setPinError(null);
     const result = await execute({
       title,
       shootDate: shootDate || null,
@@ -202,6 +218,9 @@ export function NewGalleryForm({
       sort,
       ...(welcome ? { welcome } : {}),
       ...proofingBody(proofing),
+      identify,
+      downloads: { mode: downloadChoice },
+      downloadPin: withPin ? downloadPin : null,
     });
     if (result.data) {
       created.current = true;
@@ -367,6 +386,30 @@ export function NewGalleryForm({
         <SettingsCard id="proofing" title="Client proofing" description="How your client chooses their favourites. You can change this later in the gallery’s Settings tab.">
           <ProofingFields value={proofing} purpose={purpose} onChange={setProofing} errorFor={errorFor} />
         </SettingsCard>
+
+        <SettingsCard id="downloads" title="Downloads" description="What your client can save from the gallery. You can change this later in the gallery’s Settings tab.">
+          <DownloadModeField mode={downloadChoice} byPurpose={defaults.downloads[purpose]} purpose={purpose} onChange={setDownloadPick} error={errorFor('downloads.mode')} />
+          {downloadsInForce !== 'off' ? (
+            <>
+              <Toggle
+                checked={downloadPinOn}
+                onCheckedChange={(on) => {
+                  setDownloadPinOn(on);
+                  if (on && !downloadPin) setDownloadPin(generatePin());
+                }}
+                label="Protect downloads with a 4-digit PIN"
+                description="Guests can still look; only people with the PIN can download. You see it in Share."
+              />
+              {downloadPinOn ? <PinField value={downloadPin} onChange={setDownloadPin} error={errorFor('downloadPin')} /> : null}
+            </>
+          ) : null}
+        </SettingsCard>
+
+        {proofingOn || downloadsInForce !== 'off' ? (
+          <SettingsCard id="visitors" title="Visitors" description="Asked once per device, before a visitor’s first favourite or download.">
+            <IdentifyField value={identify} onChange={setIdentify} error={errorFor('identify')} />
+          </SettingsCard>
+        ) : null}
 
         <SettingsCard id="watermark" title="Watermark">
           <Toggle

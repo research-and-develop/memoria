@@ -10,7 +10,7 @@ import { Caption } from '@repo/ui/typography';
 import { FormNote } from '@/components/admin/login/StepHeading';
 import { ConfirmDialog } from '@/components/admin/security/ConfirmDialog';
 import { SettingsCard } from '@/components/admin/settings/SettingsCard';
-import type { GallerySort, Proofing, VisitorIdentify } from '@/lib/galleries/gallerySettings';
+import { downloadMode, type DownloadMode, type Downloads, type GallerySort, type Proofing, type VisitorIdentify } from '@/lib/galleries/gallerySettings';
 
 import { adminFetch } from './adminFetch';
 import { BulkBar } from './BulkBar';
@@ -18,6 +18,8 @@ import { DeleteGalleryCard } from './DeleteGalleryCard';
 import { DeliveryCard } from './DeliveryCard';
 import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
+import { DownloadsSettingsCard } from './DownloadsSettingsCard';
+import { IdentifySettingsCard } from './IdentifySettingsCard';
 import { PhotoProofingDrawer, type DrawerPhoto } from './PhotoProofingDrawer';
 import { ProofingCard } from './ProofingCard';
 import { proofingValue, type ProofingValue } from './proofingValue';
@@ -40,6 +42,9 @@ export type ManagerGallery = {
   purpose: 'selection' | 'sharing';
   /** Client proofing as saved (plan p07 T7.8). */
   proofing: ProofingValue;
+  /** What visitors are asked (D7.23), downloads (plan p09 D9.11: null = by purpose) and whether a PIN is set, as saved. */
+  identify: VisitorIdentify;
+  downloads: { mode: DownloadMode | null; hasPin: boolean };
   /** Submitted client selections: the delete card warns they go with the gallery (D7.19). */
   submittedSelections: number;
 };
@@ -63,7 +68,8 @@ const FILTERS = [
 
 type GalleryResponse = UploadProfile & {
   cover_photo_id: string | null;
-  settings: { sort: GallerySort; proofing: Proofing; identify: VisitorIdentify };
+  settings: { sort: GallerySort; proofing: Proofing; identify: VisitorIdentify; downloads: Downloads };
+  has_download_pin: boolean;
   delivery: 'public' | 'protected';
   purpose: 'selection' | 'sharing';
   sets: ManagerSet[];
@@ -73,8 +79,8 @@ type GalleryResponse = UploadProfile & {
 
 /**
  * The gallery manager (plan p05 → Screens): *Photos* (sets rail, the uploader, grid, selection, bulk
- * bar) and *Settings* (order, delivery, client proofing and the visitors' selections, save as preset,
- * delete). Selections, Downloads and
+ * bar) and *Settings* (order, delivery, client proofing and the visitors' selections, downloads and
+ * the PIN, what visitors are asked, save as preset, delete). Selections, Downloads and
  * Activity tabs come with Phases 8, 9 and 11. Every change reloads the gallery from the API.
  */
 export function GalleryManager({ initial, title }: { initial: ManagerGallery; title: string }) {
@@ -124,7 +130,9 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
       upload: { processing, watermark, imageUrl },
       unfinishedUploads: result.data.unfinishedUploads ?? 0,
       purpose: result.data.purpose,
-      proofing: proofingValue(result.data.settings.proofing, result.data.settings.identify),
+      proofing: proofingValue(result.data.settings.proofing),
+      identify: result.data.settings.identify,
+      downloads: { mode: result.data.settings.downloads.mode, hasPin: result.data.has_download_pin },
       submittedSelections: result.data.submittedSelections ?? 0,
     });
     setSetId((current) => (sets.some((s) => s.id === current) ? current : (sets[0]?.id ?? '')));
@@ -255,6 +263,17 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
           />
           <ProofingSettingsCard key={JSON.stringify(gallery.proofing)} galleryId={gallery.id} purpose={gallery.purpose} saved={gallery.proofing} onChanged={() => void reload()} />
           <ProofingCard galleryId={gallery.id} version={version} />
+          <DownloadsSettingsCard
+            key={`${gallery.downloads.mode}|${gallery.downloads.hasPin}`}
+            galleryId={gallery.id}
+            purpose={gallery.purpose}
+            saved={gallery.downloads.mode}
+            hasPin={gallery.downloads.hasPin}
+            onChanged={() => void reload()}
+          />
+          {(gallery.proofing.enabled ?? gallery.purpose === 'selection') || downloadMode({ downloads: { mode: gallery.downloads.mode } }, gallery.purpose) !== 'off' ? (
+            <IdentifySettingsCard key={gallery.identify} galleryId={gallery.id} saved={gallery.identify} onChanged={() => void reload()} />
+          ) : null}
           <SaveAsPresetCard galleryId={gallery.id} />
           <DeleteGalleryCard galleryId={gallery.id} title={title} submittedSelections={gallery.submittedSelections} />
         </div>

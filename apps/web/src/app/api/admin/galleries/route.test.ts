@@ -234,3 +234,46 @@ describe('the [id] routes', () => {
     expect((await getGallery(id, db()))!.slug).toBe(fresh);
   });
 });
+
+describe('downloads (plan p09 D9.11)', () => {
+  const patch = (id: string, body: unknown) => one.PATCH(jsonRequest(`/api/admin/galleries/${id}`, body, { method: 'PATCH', cookie }), params({ id }));
+  const settingsOf = async (id: string) => (await getGallery(id, db()))!.settings as { downloads?: { mode?: string | null } };
+
+  it('a new gallery stores by purpose (null) under the built-in defaults, the studio default when it differs, or the choice', async () => {
+    expect((await settingsOf((await createdId({ title: 'A' })).id)).downloads).toEqual({ mode: null });
+    expect((await settingsOf((await createdId({ title: 'B', downloads: { mode: 'web' } })).id)).downloads).toEqual({ mode: 'web' });
+    await upsertSiteSetting('gallery_defaults', { downloads: { selection: 'after' } }, db());
+    expect((await settingsOf((await createdId({ title: 'C' })).id)).downloads).toEqual({ mode: 'after' });
+    expect((await settingsOf((await createdId({ title: 'D', purpose: 'sharing' })).id)).downloads).toEqual({ mode: null });
+  });
+
+  it('a PIN sent with the gallery is sealed in the create batch (version 1), opens for the studio, and is never audited', async () => {
+    const { id } = await createdId({ title: 'PIN', purpose: 'sharing', downloadPin: '0472' });
+    expect(await getGallery(id, db())).toMatchObject({ has_download_pin: true, download_pin_version: 1 });
+    const view = ((await (await one.GET(jsonRequest(`/api/admin/galleries/${id}`, undefined, { cookie }), params({ id }))).json()) as Json).data!;
+    expect(view.has_download_pin).toBe(true);
+    const pin = await import('./[id]/download-pin/route');
+    const read = (await (await pin.GET(jsonRequest(`/api/admin/galleries/${id}/download-pin`, undefined, { cookie }), params({ id }))).json()) as Json;
+    expect(read.data).toEqual({ pin: '0472' });
+    const created = (await audits()).find((a) => a.action === 'create')!;
+    expect(JSON.parse(created.details)).toMatchObject({ downloadPin: true });
+    expect(JSON.stringify(await audits())).not.toContain('0472');
+    expect(await getGallery((await createdId({ title: 'No PIN' })).id, db())).toMatchObject({ has_download_pin: false, download_pin_version: 0 });
+  });
+
+  it('a bad PIN refuses the whole create', async () => {
+    const res = await create({ title: 'Bad', downloadPin: '47' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as Json).details).toMatchObject({ field: 'downloadPin' });
+    expect(await all(statement('SELECT id FROM galleries'), db())).toEqual([]);
+  });
+
+  it('PATCH sets a mode and goes back to by purpose, keeping the other settings', async () => {
+    const { id } = await createdId({ title: 'A', proofing: { included: 30 } });
+    expect((await patch(id, { downloads: { mode: 'web' } })).status).toBe(200);
+    expect(await settingsOf(id)).toMatchObject({ downloads: { mode: 'web' }, proofing: { included: 30 } });
+    expect((await patch(id, { downloads: { mode: null } })).status).toBe(200);
+    const view = ((await (await one.GET(jsonRequest(`/api/admin/galleries/${id}`, undefined, { cookie }), params({ id }))).json()) as Json).data!;
+    expect(view.settings).toMatchObject({ downloads: { mode: null }, proofing: { included: 30 } });
+  });
+});

@@ -507,9 +507,24 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - The edge gallery row (`galleries/public.ts`) gains `download_pin_version` and `has_download_pin`. The sealed value is never selected (tested).
 - **Tests:** `download.test.ts` (D1, 23), `downloadRequest.test.ts` (46), the PIN route (7), `access.test.ts` (`mk_`), `gate.test.ts`, the identify route (D9.4 cases), `routes.test.ts`, and the dev host.
 
+**Commit 1, studio half (T9.1, D9.11), lane C, 2026-12-01.**
+- **Defaults:** `GalleryDefaults.downloads` = `{ selection, sharing }`, each from its purpose's three modes (`DOWNLOAD_MODES_BY_PURPOSE`: selection off/web/after, sharing off/web/full). The defaults are selection off and sharing full.
+- **Create:** `parseGalleryInput` takes `downloads: { mode }` and `downloadPin`.
+  - An untouched mode (`null`) stores the studio's default for the purpose, or `null` when that default is the built-in one (`newGalleryDownloadMode`). So a gallery left by purpose still follows Phase 8's switch to sharing.
+  - The PIN is sealed under the new id and set in the create batch (version 1). The create audit says `downloadPin: true`, never the PIN.
+- **Patch:** `parseGalleryPatch` takes `downloads: { mode | null }` and merges it like proofing. The PIN keeps its own route.
+- **What visitors are asked** (D7.23 for both features) left `ProofingFields`:
+  - it is `IdentifyField` in its own *Visitors* card, in New gallery and in the manager (`IdentifySettingsCard`, PATCH `{ identify }`);
+  - it is shown while proofing is on or the mode in force is not off.
+- **New gallery** gets a *Downloads* card: the purpose's three modes (a pick the new purpose does not offer reads as the default again) and the PIN switch with *Generate*. The draft keeps the mode and the switch, never the PIN.
+- **The manager's Settings tab** gets `DownloadsSettingsCard`: the mode with Save. The PIN is shown, with *Change* and *Remove*, or a switch that starts one. The PIN controls are hidden while downloads are off unless a PIN is set.
+- **Elsewhere:**
+  - Settings → Galleries gets one `Segmented` per purpose;
+  - the sharing panel shows "Download PIN: 4721" with Copy under the link when one is set.
+
 ## Checklist
 
-- [ ] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
+- [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
 - [ ] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules
 - [ ] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3)

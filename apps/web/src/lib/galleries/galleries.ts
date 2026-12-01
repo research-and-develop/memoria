@@ -16,6 +16,7 @@ import {
   listGalleries,
   publishStatement,
   restoreGalleryStatement,
+  setDownloadPinStatement,
   softDeleteGalleryStatement,
   unpublishStatement,
   updateGalleryStatement,
@@ -26,6 +27,7 @@ import { countSubmittedSelections } from '@/lib/db/queries/favorite_lists';
 import { cancelPendingJobsStatement } from '@/lib/db/queries/jobs';
 import { insertSetStatement, listSets, type PhotoSetRow } from '@/lib/db/queries/photo_sets';
 import { countUnfinishedUploads, getCoverPhotos, resortStatement } from '@/lib/db/queries/photos';
+import { sealDownloadPin } from '@/lib/downloads/pin';
 import { readWatermark, watermarkImageUrl } from '@/lib/settings/watermark';
 import { settingsCipher } from '@/lib/settings/secrets';
 
@@ -106,8 +108,10 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
     welcome: input.welcome,
     proofing: input.proofing,
     identify: input.identify,
-    downloads: { mode: null }, // plan p09 D9.11 adds the New gallery card (until then: by purpose)
+    downloads: input.downloads,
   };
+  // The download PIN (plan p09 D9.6), sealed under the gallery's id and set in the create batch.
+  const pinSealed = input.downloadPin ? await sealDownloadPin(await cipher(), id, input.downloadPin) : null;
   const base = input.slugBase ?? slugBase(input.title);
   const now = new Date().toISOString();
 
@@ -131,7 +135,14 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
             now,
           }),
           insertSetStatement({ id: crypto.randomUUID(), galleryId: id, name: DEFAULT_SET_NAME, now }),
-          auditStatement({ action: 'create', entity: 'galleries', entityId: id, summary: 'Created a gallery', details: { purpose: input.purpose, access: input.access, delivery: input.delivery, watermark: watermark !== null } }),
+          ...(pinSealed ? [setDownloadPinStatement({ id, sealed: pinSealed, now })] : []),
+          auditStatement({
+            action: 'create',
+            entity: 'galleries',
+            entityId: id,
+            summary: 'Created a gallery',
+            details: { purpose: input.purpose, access: input.access, delivery: input.delivery, watermark: watermark !== null, downloadPin: pinSealed !== null },
+          }),
         ],
         opts,
       );
@@ -200,6 +211,8 @@ export async function patchGallery(id: string, patch: GalleryPatchInput, opts?: 
   // photo JSON pick up `filenames`.
   if (patch.proofing !== undefined) settingsPatch.proofing = patch.proofing;
   if (patch.identify !== undefined) settingsPatch.identify = patch.identify;
+  // Downloads (plan p09 D9.11): `{ mode: null }` is merged as "by purpose".
+  if (patch.downloads !== undefined) settingsPatch.downloads = patch.downloads;
   const now = new Date().toISOString();
   const statements: Statement[] = [
     updateGalleryStatement({

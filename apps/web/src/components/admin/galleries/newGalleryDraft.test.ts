@@ -27,6 +27,8 @@ const FIELDS: DraftFields = {
   filenames: true,
   notes: false,
   identify: 'either',
+  downloadMode: 'web',
+  downloadPinOn: true,
 };
 const stored = (fields: Record<string, unknown>, savedAt = NOW, v = 1) => JSON.stringify({ v, savedAt, fields });
 

@@ -1,3 +1,6 @@
+import type { DownloadMode } from '@/lib/galleries/gallerySettings';
+import { DOWNLOAD_MODES_BY_PURPOSE, type Purpose } from '@/lib/settings/parseGalleryDefaultsInput';
+
 /**
  * The choices a new gallery offers, with their copy: New gallery (Phase 5) and the studio defaults
  * of Settings → Branding and → Galleries (Phase 4 M2) show the same words. Pure.
@@ -51,3 +54,27 @@ export const IDENTIFY = [
   { value: 'either', label: 'Name or email', description: 'One box: they type whichever they like.' },
   { value: 'none', label: 'Nothing', description: 'No question. You see them as Guest 1, Guest 2…' },
 ] as const;
+
+/**
+ * What a client may download (plan p09 D9.1, D9.11). A purpose offers three of the four modes
+ * (`DOWNLOAD_MODES_BY_PURPOSE`): a selection gallery never hands out an original.
+ */
+export const DOWNLOAD_LABELS: Record<DownloadMode, string> = { off: 'Off', web: 'Web size', full: 'Full resolution', after: 'After delivery' };
+
+export function downloadOptions(purpose: Purpose): { value: DownloadMode; label: string }[] {
+  return DOWNLOAD_MODES_BY_PURPOSE[purpose].map((value) => ({ value, label: DOWNLOAD_LABELS[value] }));
+}
+
+/** One line on what a mode hands out, for the purpose it is on. */
+export function downloadHint(mode: DownloadMode, purpose: Purpose): string {
+  switch (mode) {
+    case 'off':
+      return 'Your client can’t download photos.';
+    case 'web':
+      return purpose === 'selection' ? 'The watermarked previews, at the size your client sees them.' : 'The photos at the size your client sees them, not the originals.';
+    case 'full':
+      return purpose === 'selection' ? 'Web size until you deliver: a selection gallery never hands out originals.' : 'The originals, and web-size copies for phones.';
+    case 'after':
+      return purpose === 'selection' ? 'Nothing until you deliver the edits, then full resolution.' : 'Full resolution: this gallery is delivered.';
+  }
+}
