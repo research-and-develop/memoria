@@ -1,23 +1,24 @@
 ---
 title: "Phase 9: Downloads"
 type: plan
-status: draft
-updated: 2026-11-26
+status: ready
+updated: 2026-12-01
 related: [plan_202611_mvp.md, plan_202611_p04_studio_settings.md, plan_202611_p05_galleries_upload.md, plan_202611_p06_client_gallery.md, plan_202611_p07_proofing.md, plan_202611_p08_review_delivery.md, plan_202611_p10_expiry.md, plan_202611_p11_dashboard_analytics.md, ../../architecture.md, ../../recipes.md, ../../../AGENTS.md]
 ---
 
 # Phase 9: Downloads
 
-> **Draft for review.** Every open decision has a recommendation (*Open questions*), so the owner can
-> answer "agreed except …". *The cost question* decides where each request runs. *Waits on Phase 7*
-> says what depends on the owner's answer to p07's D7.5.
+> **Approved by the owner on 2026-12-01: every open question as recommended.** Phase 7's D7.23 is
+> folded in (what a visitor is asked is the gallery's `settings.identify`, replacing `askEmail`).
+> *The cost question* decides where each request runs.
 
 ## Goal
 
 A client downloads a photo, a set or the whole gallery from the client gallery, within the gallery's
 download rules:
 
-- **Who:** a name, and an email when the gallery asks, before the first download. Never anonymous.
+- **Who:** what the gallery asks (p07 D7.23: nothing, a name, an email, or either), before the first
+  download. Every download belongs to a visitor (an unnamed one is *Guest N*).
 - **What size:** web size or full resolution.
 - **When:** always, or only after delivery.
 - **A PIN:** "guests can browse; only the couple can download".
@@ -88,7 +89,7 @@ selection) as a ZIP; the tile menu's *Download* inside the Review screen.
   galleries), Phase 10 (expiry closes downloads).
 - **Mockups:**
   - `NewGallery.dc.html`: *Downloads*, with the size radio group (Off / Web size / Full resolution /
-    After selection) and *Protect downloads with a 4-digit PIN*.
+    After selection, renamed *After delivery*: open question 1) and *Protect downloads with a 4-digit PIN*.
   - `ClientGallery.dc.html`: the tile's *Download photo N* button and "download your favorites before
     then".
   - `ClientLightbox.dc.html` and `Mobile.dc.html`: *Download*.
@@ -119,10 +120,10 @@ selection) as a ZIP; the tile menu's *Download* inside the Review screen.
   - Pages load per set through `useSetPages`.
   - The lightbox has a slot for "favourite, download and comment controls … Phases 7 and 9".
   - Cookies: `mg_` access (password galleries), `mv` visitor (signed, no D1 row).
-- **Phase 7 (draft, `5528027`; with the owner):** identify (D7.3, Turnstile once), the `mp_` cookie
-  (D7.4) and cookie-authenticated visitor writes (D7.5, an AGENTS.md amendment), `requireVisitor`, the
-  `visitors` table, `Progress` (D7.21), `GALLERY_DEPENDENT_DELETES` (D7.12). Migration 0008 is reserved
-  for it.
+- **Phase 7 (approved 2026-11-27; M1 and the notes on master `cf115d8`):** identify (D7.3, D7.23, Turnstile
+  once), the `mp_` cookie (D7.4) and cookie-authenticated visitor writes (D7.5, in AGENTS.md),
+  `requireVisitor`, `PATCH …/visitor` (asked again), the `visitors` table, `Progress` (D7.21),
+  `GALLERY_DEPENDENT_DELETES` (D7.12), migration 0008. Phase 9's tables take the next free number.
 - **Gallery defaults** (Phase 4): `delivery: 'public'` only; the comment "Phases 7, 9, 10 add proofing,
   downloads and expiry defaults here".
 - **Packages:** `client-zip` is **not** installed. It is a new dependency and needs approval (open
@@ -172,16 +173,16 @@ cheap anywhere) and identify (Phase 7's, it needs Turnstile).
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D9.1 | **The rules are a gallery setting**, `settings.downloads` = `{ mode: 'off' \| 'web' \| 'full' \| 'after', askEmail: boolean }`, parsed by the import-free `parseGallerySettings` (an invalid field reads as its default). The defaults come from Settings → Galleries: `mode` `off` for selection galleries and `full` for sharing ones; `askEmail` false. The PIN is **not** in settings: it is a sealed column (D9.6). | No migration for the rules. The view is built from settings, so a secret must not live there. |
-| D9.2 | **What a visitor may download is one pure function**, `downloadRights(gallery, { pinOk, now })` → `{ sizes: ('web' \| 'full')[], needPin, needEmail }` (`lib/downloads/rights.ts`, import-free, table-tested). It is used by `worker.ts` (the view and the URL route), the Next PIN route and the manager's preview. The table is: **`off`** → none. **`web`** → web. **`full`** → web and full on a **sharing** gallery; web only on a selection gallery (the original is never served, index → Image quality). **`after`** → none on a selection gallery; web and full once the purpose is sharing (Phase 8's delivery switches it). A draft, a deleted gallery, an expired one (Phase 10) or a missing access cookie → none. | One rule in one place: the view never offers what the route refuses. "A selection gallery never returns an original" becomes a table row with a test. |
+| D9.1 | **The rules are a gallery setting**, `settings.downloads` = `{ mode: 'off' \| 'web' \| 'full' \| 'after' }` (who is asked what: `settings.identify`, p07 D7.23), parsed by the import-free `parseGallerySettings` (an invalid field reads as its default). The defaults come from Settings → Galleries: `mode` `off` for selection galleries and `full` for sharing ones. The PIN is **not** in settings: it is a sealed column (D9.6). | No migration for the rules. The view is built from settings, so a secret must not live there. |
+| D9.2 | **What a visitor may download is one pure function**, `downloadRights(gallery, { pinOk, now })` → `{ sizes: ('web' \| 'full')[], needPin, needIdentity }` (`needIdentity`: the visitor row lacks what `settings.identify` asks) (`lib/downloads/rights.ts`, import-free, table-tested). It is used by `worker.ts` (the view and the URL route), the Next PIN route and the manager's preview. The table is: **`off`** → none. **`web`** → web. **`full`** → web and full on a **sharing** gallery; web only on a selection gallery (the original is never served, index → Image quality). **`after`** → none on a selection gallery; web and full once the purpose is sharing (Phase 8's delivery switches it). A draft, a deleted gallery, an expired one (Phase 10) or a missing access cookie → none. | One rule in one place: the view never offers what the route refuses. "A selection gallery never returns an original" becomes a table row with a test. |
 | D9.3 | **Web size is the display copy** the gallery already has. On a sharing gallery that is ≤ 2,048 px without a watermark; on a selection gallery it is the proof (≤ 1,600 px, with its watermark). It is fetched from the media domain (public delivery) or through a presigned GET of `memoria-media` (no media domain, or Phase 6 M2's protected delivery). No second derivative is made. | No new pipeline step and no new storage; the photographer chose that copy's size and watermark. Settings' "Web download 2048 px" is the sharing display size (Phase 4). |
-| D9.4 | **Who you are: Phase 7's identity, reused** (D7.3 identify with Turnstile, the `mp_` cookie, D7.5). Identify's gallery condition widens from "proofing on" to **"proofing on, or `downloadRights` not empty"**. It still creates the two system lists, so a visitor who later hearts needs nothing more. With `askEmail`, identify requires the email (`parseEmailAddress`), and the dialog says why ("<studio> asked for your email to download"). **No email is sent to the visitor** (open question 4), so D3.15's caps do not apply. A visitor identified without an email who then downloads from a gallery that asks for one gets the same dialog again, with the name prefilled (it updates the row: `PATCH /api/g/[slug]/visitor`, the same checks as D7.5). | One identity per gallery and browser; Turnstile once; no account. Index → Analytics: "a name or an email is asked before any download". |
-| D9.5 | **`POST /g/<slug>/download` is answered by `worker.ts`** (B above). Body: `{ action: <uuid v4 from the browser>, kind: 'single' \| 'set' \| 'all' \| 'favourites', size: 'web' \| 'full', photoIds?: ≤ 40 ids, setId?, cursor? }`. Order, with every step before any write: same-origin → the `mp_` cookie (D7.4/D7.5; else 401 `VISITOR_REQUIRED`) → a per-visitor rate limit (120 requests an hour) → the gallery (published, not deleted, the `mg_` cookie for a password gallery) → `downloadRights` (else 403 `DOWNLOAD_NOT_ALLOWED`; `needPin` without a valid `mk_` cookie → 403 `PIN_REQUIRED`; `needEmail` without one on the visitor row → 403 `EMAIL_REQUIRED`) → the photos (ready, not hidden, in this gallery: by `photoIds`, or the next ≤ 40 of a set in its `sort_key` order through `ix_photos_set_order`, with a cursor) → one D1 batch (the rate-limit upsert, the event upsert, the counter upserts) → the URLs. Answer: `{ files: [{ photoId, name, bytes, url }], next: cursor \| null }`. | The browser never lists the photos itself (pages, hidden photos), and asks for URLs as its ZIP needs them, so none waits long. The `action` id makes one ZIP one event however many requests it takes. |
+| D9.4 | **Who you are: Phase 7's identity, reused** (D7.3 identify with Turnstile, the `mp_` cookie, D7.5). Identify's gallery condition widens from "proofing on" to **"proofing on, or `downloadRights` not empty"**. It still creates the two system lists, so a visitor who later hearts needs nothing more. What identify requires is `settings.identify` (p07 D7.23), and with `email` the dialog says why ("<studio> asked for your email to download"). **No email is sent to the visitor** (open question 4), so D3.15's caps do not apply. A visitor whose row lacks what the gallery now asks gets the same dialog again, prefilled (`PATCH /api/g/[slug]/visitor`, built in Phase 7). | One identity per gallery and browser; Turnstile once; no account. Index → Analytics: "a name or an email is asked before any download". |
+| D9.5 | **`POST /g/<slug>/download` is answered by `worker.ts`** (B above). Body: `{ action: <uuid v4 from the browser>, kind: 'single' \| 'set' \| 'all' \| 'favourites', size: 'web' \| 'full', photoIds?: ≤ 40 ids, setId?, cursor? }`. Order, with every step before any write: same-origin → the `mp_` cookie (D7.4/D7.5; else 401 `VISITOR_REQUIRED`) → a per-visitor rate limit (120 requests an hour) → the gallery (published, not deleted, the `mg_` cookie for a password gallery) → `downloadRights` (else 403 `DOWNLOAD_NOT_ALLOWED`; `needPin` without a valid `mk_` cookie → 403 `PIN_REQUIRED`; `needIdentity` → 403 `IDENTITY_REQUIRED`, as Phase 7's submit) → the photos (ready, not hidden, in this gallery: by `photoIds`, or the next ≤ 40 of a set in its `sort_key` order through `ix_photos_set_order`, with a cursor) → one D1 batch (the rate-limit upsert, the event upsert, the counter upserts) → the URLs. Answer: `{ files: [{ photoId, name, bytes, url }], next: cursor \| null }`. | The browser never lists the photos itself (pages, hidden photos), and asks for URLs as its ZIP needs them, so none waits long. The `action` id makes one ZIP one event however many requests it takes. |
 | D9.6 | **The PIN**: 4 digits, sealed like the gallery password (D5.11: `galleries.download_pin_sealed`, `download_pin_version`, `ALTER TABLE ADD COLUMN`). The photographer types it or presses *Generate* in New gallery or Settings, and sees it in the sharing panel. `POST /api/g/[slug]/downloads/pin` `{ pin }`: same-origin → `requireVisitor` → per-IP limit (5 wrong an hour) and **per-gallery limit (20 wrong a day, across all IPs)** → the gallery and `needPin` → unseal and a constant-time compare → set `mk_<12 hex>` = `v1.<visitorId>.<pinVersion>.<MAC>`, MAC = HMAC(download key, `download\|v1\|<galleryId>\|<visitorId>\|<pinVersion>`), with a **fifth HKDF info** `memoria:gallery-download:v1`, 30 days. A changed PIN bumps the version, so old cookies stop. | 10,000 combinations: at 20 wrong a day, guessing takes ≈ 250 days on average, and the per-gallery cap makes a botnet no faster. The photographer can always read it to the couple. The cookie avoids a D1 read on every URL request. |
 | D9.7 | **One event per action, counters by upsert.** `download_events` (id = the browser's `action` uuid, gallery, visitor, kind, size, set, `photo_count`, `bytes`, created and updated times): each request upserts its row (`INSERT … ON CONFLICT (id) DO UPDATE SET photo_count = photo_count + ?, bytes = bytes + ?, updated_at = ? WHERE download_events.visitor_id = ? AND download_events.gallery_id = ?`). So a reused id from another visitor or gallery changes nothing. `photo_downloads` (photo, gallery, count, last_at) is upserted only for `kind = 'single'` (open question 5). Both are deleted with the gallery and the photo (p07's `GALLERY_DEPENDENT_DELETES` and `PHOTO_DEPENDENT_DELETES`). | Phase 11 needs who downloaded what and the most downloaded photos; one row per ZIP keeps an 800-photo ZIP at ≈ 65 rows written. |
 | D9.8 | **The browser builds ZIPs with `client-zip`** (STORE, no compression: JPEG, PNG and WebP do not compress; ZIP64 above 4 GB, built in). The input is an async generator that asks `POST /g/<slug>/download` for the next ≤ 40 files and `fetch`es each URL in turn, at most 3 in flight. **Where:** with `showSaveFilePicker` (Chromium desktop), `downloadZip(files).body.pipeTo(writable)`, one file at any size, memory flat. Elsewhere, a `Blob` per part of ≤ 500 MB (≤ 200 MB when `navigator.maxTouchPoints > 0` on a narrow screen), saved through an object URL, and the next part starts when the first is saved. **Names:** `<Gallery title> - <Set>.zip` (`… - Part 2.zip`); inside, `<Set>/<filename>` for *all* and `<filename>` for one set; duplicates become `name (2).jpg`; path separators, control and bidi characters and Windows-reserved names are cleaned (`lib/downloads/zipNames.ts`, pure). | No server ZIP (J4 is cut; a Worker cannot stream gigabytes in 10 ms). `client-zip` is ≈ 3 KB with no dependencies, and Safari and Firefox lack the file picker. Parts keep memory bounded on phones. |
 | D9.9 | **A single photo** is fetched as a `Blob` (the URL's `Content-Disposition` names it, but a cross-origin `<a download>` ignores names). Desktop saves through an object URL with the name from the answer. On a phone with `navigator.canShare({ files })`, the button turns into *Save to Photos*: the file is fetched first and the share sheet opens from a second tap, because the first tap's user activation expires during the fetch. | The share sheet is the only way into the camera roll on iOS; two taps beat a sheet that never opens. |
-| D9.10 | **The view carries the rules, not the PIN.** `ViewGallery.downloads` = `{ sizes, pin: boolean, askEmail }` from `downloadRights` with `pinOk: false`; the client asks for the PIN only when `pin` is true. Filenames are not in the view: the URL answer brings them. | The client renders the right buttons without a request; nothing secret is cached at the edge. |
+| D9.10 | **The view carries the rules, not the PIN.** `ViewGallery.downloads` = `{ sizes, pin: boolean }` (what is asked is `view.proofing`'s identify, already in the view) from `downloadRights` with `pinOk: false`; the client asks for the PIN only when `pin` is true. Filenames are not in the view: the URL answer brings them. | The client renders the right buttons without a request; nothing secret is cached at the edge. |
 | D9.11 | **The studio side.** New gallery gets a *Downloads* card (the mode as a `Segmented` whose options follow the purpose, the PIN switch and field with *Generate*, *Ask visitors for their email*). Settings → Galleries gets the defaults. The manager's *Settings* tab gets the same card (a PIN change asks for a code first, as the gallery password does, and bumps the version). The sharing panel shows the PIN. A *Downloads* tab lists events newest first (name, email, kind, size, count, when; `GET /api/admin/galleries/[id]/downloads?cursor=`, 50 a page through `ix_download_events_gallery`). | The mockup's places; the photographer can answer "did they get the files?" without Phase 11. |
 
 ## Data (migration: the next free number, assigned by lane A at build time; 0008 is reserved for Phase 7)
@@ -245,9 +246,9 @@ CREATE INDEX ix_photo_downloads_gallery ON photo_downloads (gallery_id, count);
 ### Request flow
 
 ```
-client gallery (Phase 6 view; downloads = { sizes, pin, askEmail })
+client gallery (Phase 6 view; downloads = { sizes, pin })
   ├─ first download → identify (p07 D7.3, Next, Turnstile) → mp_ cookie
-  ├─ needEmail and none → identify again with the email (PATCH …/visitor)
+  ├─ needIdentity → identify again, prefilled (PATCH …/visitor)
   ├─ pin → POST /api/g/[slug]/downloads/pin (Next) → mk_ cookie
   └─ POST /g/<slug>/download (worker.ts) ⇄ ≤ 40 presigned URLs per call
         → fetch each URL from R2 (CORS) → save, share sheet, or client-zip
@@ -301,8 +302,8 @@ apps/web/src/components/admin/galleries/DownloadsCard.tsx, DownloadsTab.tsx
   - Selection: *Off* (default), *Web size* ("Watermarked previews, 1600 px"), *After delivery* ("Full
     resolution once you deliver the edits").
   - Sharing: *Off*, *Web size*, *Full resolution* (default).
-  - Then *Protect downloads with a 4-digit PIN* and *Ask visitors for their email*.
-- **Settings → Galleries:** the default mode per purpose, and the default for *Ask for email*.
+  - Then *Protect downloads with a 4-digit PIN*. (Who is asked what is Phase 7's *Ask visitors who they are*.)
+- **Settings → Galleries:** the default mode per purpose.
 - **The manager's Settings tab** has the same card. The PIN is shown, with *Change* and *Remove* (a
   code first, as for the password).
 - **The sharing panel:** "Download PIN: 4721" under the link.
@@ -317,7 +318,7 @@ apps/web/src/components/admin/galleries/DownloadsCard.tsx, DownloadsTab.tsx
 | Case | Answer |
 | --- | --- |
 | no `mp_` cookie, or a bad MAC | 401 `VISITOR_REQUIRED` (the client opens identify) |
-| `askEmail` and no email on the visitor | 403 `EMAIL_REQUIRED` |
+| the visitor row lacks what `settings.identify` asks | 403 `IDENTITY_REQUIRED` |
 | a PIN gallery without a valid `mk_` | 403 `PIN_REQUIRED` |
 | a wrong PIN | 400 `PIN_WRONG`; 429 `PIN_LOCKED` after 5 an hour per IP or 20 a day per gallery ("Ask <studio> for the PIN") |
 | a mode or purpose that forbids it, a draft, an expired gallery | 403 `DOWNLOAD_NOT_ALLOWED` |
@@ -471,11 +472,8 @@ as an input; a test covers both.
 
 ## Open questions
 
-> **From Phase 7's approval (owner, 2026-11-27):** who is asked what is one gallery setting,
-> `settings.identify` (p07 D7.23: nothing, name, email, or one *Email or name* box), shared by proofing
-> and downloads. It replaces `askEmail` in D9.1, D9.4, D9.10 and D9.11: `needEmail` becomes
-> `needIdentity` (the visitor row lacks what the setting asks), still answered 403 with the dialog.
-> Fold this in when the plan is approved.
+**Answered by the owner on 2026-12-01: 1–10 as recommended.** Phase 7's D7.23 (one `settings.identify`
+for proofing and downloads) is folded into D9.1, D9.2, D9.4, D9.5, D9.10, D9.11 and the errors table.
 
 Each with a recommendation; the owner can answer "agreed except …".
 

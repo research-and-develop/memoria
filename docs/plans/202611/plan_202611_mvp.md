@@ -32,7 +32,7 @@ the detail for one phase lives only in that phase's plan.
 | 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | in-progress (M1 done 2026-11-26) |
 | 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | ready |
 | 8 | [Review and delivery](plan_202611_p08_review_delivery.md) | selections screen, filename export, deliver edits | 5 (M5), 7 | placeholder |
-| 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | draft |
+| 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | ready |
 | 10 | [Expiry and lifecycle](plan_202611_p10_expiry.md) | expiry, reminders, after-expiry actions, scheduled publish | 3, 5 | placeholder |
 | 11 | [Dashboard and analytics](plan_202611_p11_dashboard_analytics.md) | visitor tracking, counters, dashboard (failed jobs included, purges too), per-gallery stats | 6, 9 | placeholder |
 

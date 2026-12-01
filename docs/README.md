@@ -27,7 +27,7 @@ The project wiki. Conventions: [wiki-conventions.md](wiki-conventions.md).
   - [p06 Client gallery](plans/202611/plan_202611_p06_client_gallery.md) — `in-progress` (M1 done; M2 later)
   - [p07 Proofing](plans/202611/plan_202611_p07_proofing.md) — `ready` (approved 2026-11-27)
   - [p08 Review and delivery](plans/202611/plan_202611_p08_review_delivery.md) — `placeholder`
-  - [p09 Downloads](plans/202611/plan_202611_p09_downloads.md) — `draft` (waiting on the owner's review)
+  - [p09 Downloads](plans/202611/plan_202611_p09_downloads.md) — `ready` (approved 2026-12-01)
   - [p10 Expiry and lifecycle](plans/202611/plan_202611_p10_expiry.md) — `placeholder`
   - [p11 Dashboard and analytics](plans/202611/plan_202611_p11_dashboard_analytics.md) — `placeholder`
 
