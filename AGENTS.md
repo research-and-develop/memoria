@@ -29,7 +29,8 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
 | `apps/web/src/lib/media/` | the development blob routes' checks (`devBlobRequest.ts`) and headers (`blobResponseHeaders.ts`) |
 | `apps/web/src/lib/images/` | browser image code: `watermark.ts` (`watermarkBox`, `applyWatermark`: previews and bakes the watermark), `upload.ts` (`putToSignedUrl`, a PUT with progress); the upload pipeline (Phase 5): `sniff.ts`, `metadata/` (the lossless location removers: JPEG, and PNG/WebP `png.ts`/`webp.ts`, sharing `cleanTiff` for EXIF), `probe.ts`, `process.ts` (`processFile`, browser APIs injected), `process.worker.ts`, `pool.ts` + `imagePool.ts` (≤ 80 MP in flight), `resize.ts`, `encode.ts`, `placeholder.ts`, `folders.ts`, `refusals.ts` |
 | `apps/web/src/lib/galleries/` | galleries (Phase 5): `galleries.ts` (create, edit, publish, new link, list cards), `uploads.ts` (register + complete, D5.8), `sharing.ts` (the password shown, the client email and its preview, D5.20), the parsers (`parseGalleryInput`, `parseUploadInput`, `parseShareInput`), `password.ts` (sealed, D5.11); **import-free** (worker.ts and the relay reach them): `gallerySettings.ts`, `keys.ts`; pure `sortKey.ts`, `slug.ts`; `photoDependents.ts` (Phase 7's hooks) |
-| `apps/web/src/lib/proofing/` | proofing (Phase 7): `visitorRequest.ts` (`requireVisitor`, Next only), `identify.ts`, `admin.ts` (the manager's Proofing card), `label.ts` (a visitor's name, else email, else *Guest N*), the pure parsers (`parseVisitorInput`: the four `settings.identify` modes); **import-free** (worker.ts reaches them): `state.ts` (the page's `view.me`), `retouch.ts` (the kinds), `limits.ts` (the per-visitor rate rules); the edge side is `lib/edge/gallery/proof.ts` + `proofOps.ts` |
+| `apps/web/src/lib/proofing/` | proofing (Phase 7): `visitorRequest.ts` (`requireVisitor`, Next only), `identify.ts`, `gate.ts` (which features open a gallery to visitors: hearts or downloads, p09 D9.4), `admin.ts` (the manager's Proofing card), `label.ts` (a visitor's name, else email, else *Guest N*), the pure parsers (`parseVisitorInput`: the four `settings.identify` modes); **import-free** (worker.ts reaches them): `state.ts` (the page's `view.me`), `retouch.ts` (the kinds), `limits.ts` (the per-visitor rate rules); the edge side is `lib/edge/gallery/proof.ts` + `proofOps.ts` |
+| `apps/web/src/lib/downloads/` | downloads (Phase 9): **import-free** `rights.ts` (`downloadRights`: what a visitor may download, the ONE rule for the edge, Next and the browser) and `limits.ts`; `pin.ts` (seal, open, parse, generate the 4-digit PIN), `downloadPin.ts` (the studio's side), `pinAttempt.ts` (the visitor's PIN route); the browser ZIP: `parts.ts`, `zipNames.ts`, `urlQueue.ts`, `zip.ts` (`client-zip`); the edge route is `lib/edge/gallery/download.ts` |
 | `apps/relay/` | the relay Worker (Phase 3): `src/index.ts` (`POST /run` nudge + a cron every minute), `wrangler.jsonc` (`alias`: `@repo/platform/current` → `packages/platform-cloudflare/relay.ts`, `server-only` → empty), generated `relay-env.d.ts`. It runs the app's `lib/**` code: see *Relay-safe code* |
 | `apps/web/worker.ts` + `src/lib/edge/` | the Worker entry: answers cheap paths (`/healthz`) and the client galleries (`/g/*`, Phase 6: `lib/edge/gallery/` = `handler`, `view`, `inject`, `access`, `config`, `deps`) before Next loads; imports relative only, nothing `server-only` |
 | `apps/web/cloudflare-env.d.ts` | GENERATED type of the env (`npm run cf-typegen`) — never hand-edit |
@@ -144,6 +145,11 @@ Docs wiki: [`docs/README.md`](docs/README.md). How to add a table, a route, a se
   (`lib/edge/gallery/proof.ts`): the hearts, verdicts, list membership and retouch chips the browser
   batches (≤ 50 ops, ≤ 8 KB), ONE batch of ≤ 12 set-based statements over `json_each(?)`, each carrying
   its own invariants. The visitor's state rides on the page (`view.me`), never in the photo cache.
+- **Download URLs** (plan p09 D9.5): `POST /g/<slug>/download` is answered in `worker.ts`
+  (`lib/edge/gallery/download.ts`): the `mp_` cookie, `mg_`, `downloadRights` (identity, then the `mk_`
+  PIN cookie), then ONE batch that counts the limits and writes the event only while they hold. Up to 40
+  presigned GETs through `blobUrls`, whose media config `worker.ts` parses with `parseMediaConfig`. No
+  file passes through a Worker.
 - **SQL on the edge**: build statements with `@repo/db/statement` (import-free; `@repo/db/client`
   re-exports it). The public reads are `lib/db/queries/<table>/public.ts` builders (only
   `@repo/db/statement`, `@repo/db/rows`, the module's import-free `types.ts`, type imports), imported
@@ -196,7 +202,7 @@ first when the change can redirect links, then the write and its audit row in on
   (`admin/login`, `admin/login/setup`, `admin/login/verify`: no session exists yet; they check
   same-origin and the sign-in challenge through `lib/auth/codeStep.ts`) and `admin/logout`.
 - **The visitor-write exception** (plan p07 D7.5): visitor proofing writes (`app/api/g/**` except
-  `access` and `visitor`, and `worker.ts`'s `POST /g/<slug>/proof`) are authenticated by the signed
+  `access` and `visitor`, and `worker.ts`'s `POST /g/<slug>/proof` and `POST /g/<slug>/download`) are authenticated by the signed
   per-gallery `mp_` cookie that only the Turnstile-checked `visitor` route mints; they verify
   same-origin, the cookie, the gallery's access and a rate limit before any write. Guard:
   `visitor-routes-require-visitor` (each handler calls `requireVisitor(req, slug)` first; exempt: `access`,
@@ -278,8 +284,10 @@ first when the change can redirect links, then the write and its audit row in on
   `dev/`; `isBlobKey`), never derived from a user's filename (filenames are D1 metadata).
 - **Limits are checked when minting**: upload expiry ≤ 15 min, size ≤ 100 MB (`MAX_UPLOAD_BYTES`). A
   presigned PUT cannot enforce the size: the phase that registers an upload re-checks `head()`.
-- Presigned GETs are for downloads only (unique per call, so never cached). Gallery images come from
-  the public media domain, or for a protected gallery from `worker.ts`'s image route (Phase 6 M2).
+- Presigned GETs are for downloads only: `worker.ts`'s download route (`POST /g/<slug>/download`, p09
+  D9.5) mints them, ≤ 40 a request for 15 minutes, only after `downloadRights` allows the size (unique per
+  call, so never cached). Gallery images come from the public media domain, or for a protected gallery
+  from `worker.ts`'s image route (Phase 6 M2).
 
 ## Client code
 
