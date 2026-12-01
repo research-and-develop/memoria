@@ -4,7 +4,7 @@ import type { PublicGalleryRow } from '../../db/queries/galleries/public';
 import { PUBLIC_PHOTO_PAGE, type PublicPhotoRow } from '../../db/queries/photos/public';
 import { decodeCursor } from '../../galleries/sortKey';
 import { parseGallerySettings } from '../../galleries/gallerySettings';
-import { galleryGateView, galleryPageView, showsFilenames, viewPage, viewProofing, viewSets, viewStudio } from './view';
+import { galleryGateView, galleryPageView, showsFilenames, viewDownloads, viewPage, viewProofing, viewSets, viewStudio } from './view';
 
 const ID = '9a11e700-0000-4000-8000-000000000001';
 const SET = '5e700000-0000-4000-8000-000000000001';
@@ -81,6 +81,7 @@ describe('galleryPageView', () => {
       page: { setId: SET, photos: [['p1', 1600, 1067, COLOR, 'abcd2345', 'webp'], ['p2', 1600, 1067, COLOR, 'abcd2345', 'webp']], next: null },
       // No keys given: proofing hidden (no mp_ can be minted or checked), and no visitor.
       proofing: null,
+      downloads: null,
       me: null,
     });
     const keys = deepKeys(view);
@@ -174,6 +175,39 @@ describe('viewStudio', () => {
     ['a stored logo of another shape reads as none', { logo: { light: { ...LOGO, key: '../x.png' } } }, 'https://m.example', { light: null, dark: null }],
   ])('the logo: %s', (_label, branding, mediaBaseUrl, logo) => {
     expect(viewStudio({ name: 'N', siteUrl: null }, 'Memoria', { branding, mediaBaseUrl }).logo).toEqual(logo);
+  });
+});
+
+describe('downloads on the page (plan p09 D9.10)', () => {
+  const settings = (downloads: Record<string, unknown>, identify?: string) => parseGallerySettings({ downloads, ...(identify ? { identify } : {}) }).value;
+  const gallery = (over: Partial<{ purpose: 'selection' | 'sharing'; status: 'draft' | 'published'; has_download_pin: boolean }> = {}) => ({
+    purpose: 'sharing' as const,
+    status: 'published' as const,
+    has_download_pin: false,
+    ...over,
+  });
+
+  it.each([
+    ['a sharing gallery by default: both sizes', settings({}), gallery(), ['web', 'full']],
+    ['a selection gallery by default: none', settings({}), gallery({ purpose: 'selection' }), null],
+    ['a selection gallery in Full resolution: web only (never an original)', settings({ mode: 'full' }), gallery({ purpose: 'selection' }), ['web']],
+    ['After delivery, still a selection gallery: none', settings({ mode: 'after' }), gallery({ purpose: 'selection' }), null],
+    ['a draft: none', settings({}), gallery({ status: 'draft' }), null],
+  ] as const)('%s', (_label, s, g, sizes) => {
+    const view = viewDownloads({ settings: s, gallery: g, hasKeys: true });
+    expect(view?.sizes ?? null).toEqual(sizes);
+  });
+
+  it('says whether a PIN is asked and what identify asks, never the PIN; nothing without the keys', () => {
+    expect(viewDownloads({ settings: settings({}, 'email'), gallery: gallery({ has_download_pin: true }), hasKeys: true, turnstileSiteKey: 'k' })).toEqual({
+      sizes: ['web', 'full'],
+      pin: true,
+      identify: 'email',
+      turnstileSiteKey: 'k',
+    });
+    expect(viewDownloads({ settings: settings({}), gallery: gallery(), hasKeys: false })).toBeNull();
+    // This visitor's mk_ is valid: no PIN is asked again.
+    expect(viewDownloads({ settings: settings({}), gallery: gallery({ has_download_pin: true }), hasKeys: true, pinOk: true })?.pin).toBe(false);
   });
 });
 

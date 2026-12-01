@@ -533,11 +533,36 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - 50 a page with *Load more*, and "No downloads yet" when empty.
   - Bytes are shown for full size only: a web copy's size is not stored.
 
+**Commit 4 (T9.3), lane B, 2026-12-01.**
+- **The view's rules** (D9.10): `view.downloads` = `{ sizes, pin, identify, turnstileSiteKey }`, from `downloadRights`, or null when nothing can be downloaded.
+  - **Deviation 1:** `identify` and the Turnstile key ride here too, because `view.proofing` is null on a gallery without hearts.
+  - **Deviation 2:** `pin` is true only when THIS visitor's `mk_` is not valid. The handler checks it with `me`, and the view is never cached, so a returning visitor isn't asked again.
+- **One identity for hearts and downloads** (D9.4, `components/gallery/visitor/`):
+  - an `IdentityPort` interface, which `ProofingStore` now implements (`askIdentity`, `identifyMode`, `turnstileSiteKey`);
+  - `VisitorIdentityStore`, the port of a downloads-only gallery;
+  - `IdentifyDialog` reads the port from a context, with a `purpose` that words it for downloads ("Who is downloading?"; with `email`, "<studio> asked for your email to download").
+- **`DownloadStore`** (`components/gallery/downloads/store.ts`), outside React:
+  - **Single photos:** the dialogs the view says are needed (identify, then the PIN), then one URL (lane C's `requestPage`), then the file fetched as a `Blob` and saved through an object URL.
+  - **A phone that can share files:** *Save to Photos* on a second tap (D9.9).
+  - **A refusal the visitor can answer** (`NOT_IDENTIFIED`, `IDENTITY_REQUIRED`, `PIN_REQUIRED`) opens the dialog and retries once. `GALLERY_LOCKED` and a gallery that is gone reload the page.
+  - **ZIPs** run in the ZIP panel's runner, `registerZipRunner({ prepare, run })`, agreed with lane C:
+    - **One at a time:** at most one runs, and the rest queue.
+    - **In the click:** `startZip`, `continueZip` and `retryZip` call `prepare` synchronously, because Chromium's save picker needs the click.
+    - **Dialogs:** they come before the first `prepare`. A dialog a run needs pauses it, and *Continue download* resumes it from the runner's opaque `resume`.
+- **The buttons:**
+  - *Download* on each tile, beside the heart; the default size is the original when allowed.
+  - *Download* in the lightbox header, with a size menu (*Original*, *Web size*) when both are allowed.
+  - *Download all* in the header and *Download set* above a set's grid, shown once a ZIP runner is registered (lane C's panel).
+  - Also `PinDialog` (four digits; the route's messages) and `DownloadStatus` (messages, *Save to Photos*). `beforeunload` asks while a ZIP runs.
+- **Deviation 3:** no "tile menu". A tile has a *Download* icon button beside the heart, because the tile is one button and a menu inside it is not possible.
+- **Tests:** `store.test.ts` (16, the runner contract included), `VisitorIdentityStore.test.ts` (3), `downloads.test.tsx` (9, through `GalleryApp`), `askIdentity` in the proofing store test, `view.test.ts` and `handlerState.test.ts` (the PIN state per visitor).
+- **Open:** Verification 2 (Chrome and Firefox: the original's bytes and name; the iPhone's *Save to Photos* is the owner's). It needs a dev server, which waits for lane A's go-ahead.
+
 ## Checklist
 
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
-- [ ] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules
+- [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 waits for a dev server)
 - [ ] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3)
 - [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)

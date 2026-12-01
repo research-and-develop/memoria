@@ -44,6 +44,7 @@ function pageView(over: Partial<GalleryPageView['gallery']> = {}): GalleryPageVi
     sets: [],
     page: null,
     proofing: null,
+    downloads: null,
     me: null,
   };
 }

@@ -224,6 +224,18 @@ describe('ProofingStore', () => {
     expect(h.store.getSnapshot().message).toBe('Choose at least one photo first.');
   });
 
+  it('as the identity port (p09 D9.4): askIdentity opens the dialog and resolves with the answer', async () => {
+    const h = harness({ me: null, answers: [Response.json({ data: { me: { ...ME, favourites: [] } } })] });
+    expect(h.store.identifyMode).toBe('name');
+    const first = h.store.askIdentity('first');
+    expect(h.store.getSnapshot().identify).toBe('first');
+    await h.store.identify({ name: 'Maria', turnstileToken: 't' });
+    expect(await first).toBe(true);
+    const second = h.store.askIdentity('more');
+    h.store.cancelIdentify();
+    expect(await second).toBe(false);
+  });
+
   it('no hearts in approval mode or a preview', () => {
     for (const proofing of [{ mode: 'approval' as const }, { readOnly: true }]) {
       const h = harness({ proofing });

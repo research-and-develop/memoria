@@ -10,13 +10,24 @@ import { Display, Text } from '@repo/ui/typography';
 import { Turnstile, type TurnstileHandle } from '@/components/forms/Turnstile';
 import { parseVisitorIdentity, type IdentifyMode } from '@/lib/proofing/parseVisitorInput';
 
-import { useProofing, useProofingStore } from './context';
+import { useIdentity, useIdentityPort } from '../visitor/context';
 
-const COPY: Record<IdentifyMode, { title: string; lead: string }> = {
-  none: { title: 'Start choosing', lead: 'A quick check first, then your favourites are kept in this browser.' },
-  name: { title: 'Who is choosing?', lead: 'Your name keeps your favourites together in this browser.' },
-  email: { title: 'Who is choosing?', lead: 'Your email keeps your favourites together in this browser.' },
-  either: { title: 'Who is choosing?', lead: 'Your email or your name keeps your favourites together in this browser.' },
+/** Hearts, or downloads only (a gallery without hearts, p09 D9.4): what the dialog is for. */
+export type IdentifyPurpose = 'favourites' | 'downloads';
+
+const COPY: Record<IdentifyPurpose, Record<IdentifyMode, { title: string; lead: string }>> = {
+  favourites: {
+    none: { title: 'Start choosing', lead: 'A quick check first, then your favourites are kept in this browser.' },
+    name: { title: 'Who is choosing?', lead: 'Your name keeps your favourites together in this browser.' },
+    email: { title: 'Who is choosing?', lead: 'Your email keeps your favourites together in this browser.' },
+    either: { title: 'Who is choosing?', lead: 'Your email or your name keeps your favourites together in this browser.' },
+  },
+  downloads: {
+    none: { title: 'Before you download', lead: 'A quick check first, then downloads are open in this browser.' },
+    name: { title: 'Who is downloading?', lead: 'Your name is asked once in this browser.' },
+    email: { title: 'Who is downloading?', lead: 'Your email is asked once in this browser.' },
+    either: { title: 'Who is downloading?', lead: 'Your email or your name is asked once in this browser.' },
+  },
 };
 
 /**
@@ -26,17 +37,25 @@ const COPY: Record<IdentifyMode, { title: string; lead: string }> = {
  * Turnstile (the `mp_` cookie authenticates it). Cancel drops the heart that opened it. D7.22: says who
  * sees the name.
  */
-export function IdentifyDialog({ studioName, theme }: { studioName: string; theme: 'light' | 'dark' | 'auto' }) {
-  const store = useProofingStore();
-  const state = useProofing();
+export function IdentifyDialog({
+  studioName,
+  theme,
+  purpose = 'favourites',
+}: {
+  studioName: string;
+  theme: 'light' | 'dark' | 'auto';
+  purpose?: IdentifyPurpose;
+}) {
+  const store = useIdentityPort();
+  const state = useIdentity();
   const open = Boolean(store && state?.identify);
-  return store && state && open ? <IdentifyForm studioName={studioName} theme={theme} /> : null;
+  return store && state && open ? <IdentifyForm studioName={studioName} theme={theme} purpose={purpose} /> : null;
 }
 
-function IdentifyForm({ studioName, theme }: { studioName: string; theme: 'light' | 'dark' | 'auto' }) {
-  const store = useProofingStore()!;
-  const state = useProofing()!;
-  const mode = store.proofing.identify;
+function IdentifyForm({ studioName, theme, purpose }: { studioName: string; theme: 'light' | 'dark' | 'auto'; purpose: IdentifyPurpose }) {
+  const store = useIdentityPort()!;
+  const state = useIdentity()!;
+  const mode = store.identifyMode;
   const more = state.identify === 'more';
   const [name, setName] = useState(more ? (state.me?.name ?? '') : '');
   const [email, setEmail] = useState(more ? (state.me?.email ?? '') : '');
@@ -69,7 +88,7 @@ function IdentifyForm({ studioName, theme }: { studioName: string; theme: 'light
   };
 
   const fieldError = (field: string) => (error?.field === field ? error.message : null);
-  const copy = COPY[mode];
+  const copy = COPY[purpose][mode];
 
   return (
     <Dialog open onClose={() => store.cancelIdentify()} aria-labelledby="identify-title" className="bg-surface text-ink">
@@ -99,13 +118,17 @@ function IdentifyForm({ studioName, theme }: { studioName: string; theme: 'light
         ) : null}
         {mode !== 'none' ? (
           <Text as="p" size="body-sm" tone="muted">
-            {`What you enter is shown to ${studioName} with your favourites.`}
+            {purpose === 'downloads'
+              ? mode === 'email'
+                ? `${studioName} asked for your email to download. It is shown to them with what you download.`
+                : `What you enter is shown to ${studioName} with what you download.`
+              : `What you enter is shown to ${studioName} with your favourites.`}
           </Text>
         ) : null}
         {more ? null : (
           <Turnstile
             ref={turnstileRef}
-            siteKey={store.proofing.turnstileSiteKey}
+            siteKey={store.turnstileSiteKey}
             action="gallery-proof"
             theme={theme}
             onToken={setToken}

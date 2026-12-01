@@ -4,10 +4,10 @@ import { run, statement } from '@repo/db/client';
 import { createTestDb, type TestDb } from '@repo/db/test-utils';
 import type { Db, Statement } from '@repo/platform/ports';
 
-import { bumpContentStatement, getGallery, unpublishStatement } from '../../db/queries/galleries';
+import { bumpContentStatement, getGallery, setDownloadPinStatement, unpublishStatement } from '../../db/queries/galleries';
 import { makeGallery, makeReadyPhotos, makeVisitor } from '../../testing/galleryHarness';
 import { galleryRoute } from '../routes';
-import { deriveGalleryKeys, proofCookieName, signPreviewToken, signProofCookie, type GalleryKeys } from './access';
+import { deriveGalleryKeys, downloadCookieName, proofCookieName, signDownloadCookie, signPreviewToken, signProofCookie, type GalleryKeys } from './access';
 import { NO_MEDIA, type EdgeGalleryDeps, type JsonCache } from './deps';
 import { handleGalleryRequest } from './handler';
 import { VIEW_SCRIPT_ID } from './inject';
@@ -163,5 +163,28 @@ describe('filenames in the cached tuple', () => {
     expect(res.headers.get('x-gallery-cache')).toBe('miss');
     const after = await viewOf(res);
     expect(after.page?.photos.every((p) => p.length === 7 && typeof p[6] === 'string' && p[6].length > 0)).toBe(true);
+  });
+});
+
+describe('downloads on the page (plan p09 D9.10)', () => {
+  it('a sharing gallery: both sizes; a PIN is asked until this visitor holds a valid mk_', async () => {
+    const w = await world();
+    await run(statement("UPDATE galleries SET purpose = 'sharing' WHERE id = ?", [w.galleryId]), opts());
+    await run(setDownloadPinStatement({ id: w.galleryId, sealed: 'sealed', now: NOW.toISOString() }), opts());
+    const asked = await viewOf(await page(setup(), `/g/${w.slug}`, w.cookie));
+    expect(asked.downloads).toEqual({ sizes: ['web', 'full'], pin: true, identify: 'name', turnstileSiteKey: '' });
+    expect(JSON.stringify(asked)).not.toContain('sealed');
+
+    const mk = `${downloadCookieName(w.galleryId)}=${await signDownloadCookie(keys.download, { galleryId: w.galleryId, visitorId: w.visitorId, pinVersion: 1, now: NOW })}`;
+    expect((await viewOf(await page(setup(), `/g/${w.slug}`, `${w.cookie}; ${mk}`))).downloads?.pin).toBe(false);
+    // Another visitor's mk_ opens nothing.
+    const other = await makeVisitor(testDb.db, w.galleryId, { name: 'Eve' });
+    const otherMk = `${downloadCookieName(w.galleryId)}=${await signDownloadCookie(keys.download, { galleryId: w.galleryId, visitorId: other.id, pinVersion: 1, now: NOW })}`;
+    expect((await viewOf(await page(setup(), `/g/${w.slug}`, `${w.cookie}; ${otherMk}`))).downloads?.pin).toBe(true);
+  });
+
+  it('a selection gallery by default downloads nothing', async () => {
+    const w = await world();
+    expect((await viewOf(await page(setup(), `/g/${w.slug}`, w.cookie))).downloads).toBeNull();
   });
 });

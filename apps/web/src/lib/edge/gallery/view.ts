@@ -6,7 +6,8 @@ import { pairing } from '@repo/ui/theme/galleryFonts';
 import type { PublicSetRow } from '../../db/queries/photo_sets/public';
 import { PUBLIC_PHOTO_PAGE, type PublicPhotoRow } from '../../db/queries/photos/public';
 import type { PublicCover, PublicGalleryRow } from '../../db/queries/galleries/public';
-import { parseGallerySettings, proofingOn, type GalleryGrid, type GallerySettings, type GallerySort, type GalleryTheme } from '../../galleries/gallerySettings';
+import { downloadRights, type DownloadSize } from '../../downloads/rights';
+import { downloadMode, parseGallerySettings, proofingOn, type GalleryGrid, type GallerySettings, type GallerySort, type GalleryTheme } from '../../galleries/gallerySettings';
 import { REV_RE } from '../../galleries/keys';
 import { encodeCursor } from '../../galleries/sortKey';
 import { logoFor, logoUrl, parseBrandingLogo } from '../../settings/parseLogo';
@@ -76,6 +77,19 @@ export type ViewProofing = {
   turnstileSiteKey: string;
 };
 
+/**
+ * What a visitor may download (plan p09 D9.10): the sizes `downloadRights` allows, whether a PIN is
+ * still to be asked (true unless THIS visitor's `mk_` is valid: the view is never cached), and what identify asks (D7.23; here as well as in
+ * `proofing`, which is null on a gallery without hearts). Null when nothing can be downloaded. Never
+ * the PIN.
+ */
+export type ViewDownloads = {
+  sizes: DownloadSize[];
+  pin: boolean;
+  identify: 'none' | 'name' | 'email' | 'either';
+  turnstileSiteKey: string;
+};
+
 export type GalleryPageView = {
   v: typeof VIEW_VERSION;
   kind: 'gallery';
@@ -85,6 +99,7 @@ export type GalleryPageView = {
   sets: ViewSet[];
   page: ViewPage | null;
   proofing: ViewProofing | null;
+  downloads: ViewDownloads | null;
   /** This visitor's state (D7.8), or null (no valid `mp_` for this gallery). Never in the cache. */
   me: VisitorState | null;
 };
@@ -173,6 +188,24 @@ export function viewProofing(input: {
   return { mode: p.mode, included: p.included, notes: p.notes, retouch: p.retouch, filenames: p.filenames, identify: settings.identify, readOnly: input.status !== 'published', turnstileSiteKey: input.turnstileSiteKey ?? '' };
 }
 
+export function viewDownloads(input: {
+  settings: GallerySettings;
+  gallery: Pick<PublicGalleryRow, 'purpose' | 'status' | 'has_download_pin'>;
+  hasKeys: boolean;
+  turnstileSiteKey?: string;
+  /** This visitor's `mk_` is valid (the handler checks it with `me`): the view asks for no PIN. */
+  pinOk?: boolean;
+}): ViewDownloads | null {
+  const { settings, gallery } = input;
+  if (!input.hasKeys) return null;
+  const rights = downloadRights(
+    { status: gallery.status, deleted: false, purpose: gallery.purpose, mode: downloadMode(settings, gallery.purpose), hasPin: gallery.has_download_pin },
+    { accessOk: true, pinOk: input.pinOk ?? false },
+  );
+  if (rights.sizes.length === 0) return null;
+  return { sizes: rights.sizes, pin: rights.needPin, identify: settings.identify, turnstileSiteKey: input.turnstileSiteKey ?? '' };
+}
+
 export function viewSets(rows: readonly PublicSetRow[]): ViewSet[] {
   return rows.map((s) => ({ id: s.id, name: s.name, count: s.photo_count }));
 }
@@ -186,6 +219,7 @@ export function galleryPageView(input: {
   hasKeys?: boolean;
   turnstileSiteKey?: string;
   me?: VisitorState | null;
+  downloadPinOk?: boolean;
 }): GalleryPageView {
   const { gallery: g } = input;
   const { settings, look } = viewSettings(g);
@@ -211,6 +245,7 @@ export function galleryPageView(input: {
     sets: input.sets,
     page: input.page,
     proofing: viewProofing({ settings, purpose: g.purpose, status: g.status, hasKeys: input.hasKeys ?? false, turnstileSiteKey: input.turnstileSiteKey }),
+    downloads: viewDownloads({ settings, gallery: g, hasKeys: input.hasKeys ?? false, turnstileSiteKey: input.turnstileSiteKey, pinOk: input.downloadPinOk }),
     me: input.me ?? null,
   };
 }

@@ -9,6 +9,13 @@ import { Text } from '@repo/ui/typography';
 import type { GalleryPageView } from '@/lib/edge/gallery/view';
 
 import { Cover } from './Cover';
+import { DownloadsProvider } from './downloads/context';
+import { PhotoDownload } from './downloads/DownloadButton';
+import { DownloadStatus } from './downloads/DownloadStatus';
+import { PinDialog } from './downloads/PinDialog';
+import { browserDownloadDeps } from './downloads/save';
+import { DownloadStore } from './downloads/store';
+import { ZipButton } from './downloads/ZipButton';
 import { GalleryHeader } from './GalleryHeader';
 import { usePreviewToken } from './hooks';
 import { Lightbox } from './Lightbox';
@@ -24,6 +31,8 @@ import { SelectionReview } from './proofing/SelectionReview';
 import { ProofingStore, browserDeps } from './proofing/store';
 import { SETS_ID, SetNav } from './SetNav';
 import { useSetPages } from './useSetPages';
+import { IdentityProvider } from './visitor/context';
+import { VisitorIdentityStore } from './visitor/VisitorIdentityStore';
 
 export const PHOTOS_ID = 'photos';
 
@@ -67,6 +76,40 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, [store]);
   const reviewing = useSelectionHash() && store !== null;
+
+  // Who the visitor is (p09 D9.4): the proofing store on a gallery with hearts, else a store of its own
+  // when the gallery offers downloads. One identity serves both.
+  const identity = useMemo(
+    () =>
+      store ??
+      (view.downloads
+        ? new VisitorIdentityStore(
+            { slug: gallery.slug, identify: view.downloads.identify, turnstileSiteKey: view.downloads.turnstileSiteKey, me: view.me },
+            { fetch: (input, init) => fetch(input, init), reload: () => window.location.reload() },
+          )
+        : null),
+    [store, view.downloads, view.me, gallery.slug],
+  );
+  // Downloads (plan p09 T9.3): one store per page; the ZIP panel registers its runner on it.
+  const downloads = useMemo(
+    () =>
+      view.downloads && identity
+        ? new DownloadStore(
+            { slug: gallery.slug, galleryTitle: gallery.title, sets: sets.map((s) => ({ id: s.id, name: s.name })), downloads: view.downloads, identity },
+            browserDownloadDeps(),
+          )
+        : null,
+    [view.downloads, identity, gallery.slug, gallery.title, sets],
+  );
+  // Leaving during a ZIP asks first (D9.8, *The client*).
+  useEffect(() => {
+    if (!downloads) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (downloads.getSnapshot().zip?.status === 'running') e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [downloads]);
 
   // The review shows every selected photo: load the sets' further pages while one is missing.
   const known = useMemo(() => {
@@ -156,7 +199,16 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
         galleryId={gallery.id}
         protect={gallery.protect}
         onOpen={open}
-        overlay={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} /> : undefined}
+        overlay={
+          store || downloads
+            ? (photo, label) => (
+                <div className="flex items-center gap-2">
+                  {downloads ? <PhotoDownload photoId={photo.id} label={label} variant="tile" /> : null}
+                  {store ? <HeartButton photoId={photo.id} label={label} /> : null}
+                </div>
+              )
+            : undefined
+        }
       />
       <div ref={sentinel} aria-hidden />
       <div className="flex min-h-12 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
@@ -185,56 +237,71 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
   );
 
   return (
-    <ProofingProvider value={store}>
-      <main id="gallery" className="min-h-dvh bg-ground text-ink max-sm:pb-24">
-        <GalleryHeader studio={view.studio} theme={gallery.theme} title={gallery.title}>
-          {setId && !reviewing ? <SetNav sets={sets} value={setId} onChange={setSetId} /> : null}
-        </GalleryHeader>
-        <FavouritesBar />
-        <IdentifyDialog studioName={view.studio.name} theme={gallery.theme} />
-        {reviewing ? (
-          <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} />
-        ) : (
-          <>
-            <Cover gallery={gallery} media={media} onView={scrollToPhotos} />
-            {gallery.welcome ? (
-              <Text as="p" size="body-lg" tone="ink2" className="mx-auto max-w-prose whitespace-pre-line px-4 py-10 text-center">
-                {gallery.welcome}
-              </Text>
+    <IdentityProvider value={identity}>
+      <DownloadsProvider value={downloads}>
+        <ProofingProvider value={store}>
+          <main id="gallery" className="min-h-dvh bg-ground text-ink max-sm:pb-24">
+            <GalleryHeader
+              studio={view.studio}
+              theme={gallery.theme}
+              title={gallery.title}
+              actions={reviewing ? null : <ZipButton scope={{ kind: 'all' }} label="Download all" />}
+            >
+              {setId && !reviewing ? <SetNav sets={sets} value={setId} onChange={setSetId} /> : null}
+            </GalleryHeader>
+            <FavouritesBar />
+            <IdentifyDialog studioName={view.studio.name} theme={gallery.theme} purpose={store ? 'favourites' : 'downloads'} />
+            <PinDialog studioName={view.studio.name} />
+            <DownloadStatus />
+            {reviewing ? (
+              <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} />
+            ) : (
+              <>
+                <Cover gallery={gallery} media={media} onView={scrollToPhotos} />
+                {gallery.welcome ? (
+                  <Text as="p" size="body-lg" tone="ink2" className="mx-auto max-w-prose whitespace-pre-line px-4 py-10 text-center">
+                    {gallery.welcome}
+                  </Text>
+                ) : null}
+                <section id={PHOTOS_ID} aria-label="Photos" className="mx-auto max-w-content scroll-mt-28 px-1 pt-4 sm:px-8">
+                  {setId && sets.length > 1 ? (
+                    <TabPanel id={SETS_ID} value={setId} selected className="rounded-control">
+                      <div className="flex justify-end px-3 pb-3 sm:px-0">
+                        <ZipButton scope={{ kind: 'set', setId }} label="Download set" />
+                      </div>
+                      {grid}
+                    </TabPanel>
+                  ) : (
+                    grid
+                  )}
+                </section>
+              </>
+            )}
+            {openIndex >= 0 && !reviewing ? (
+              <Lightbox
+                photos={photos}
+                index={openIndex}
+                total={set?.count ?? photos.length}
+                hasMore={Boolean(current?.next)}
+                media={media}
+                galleryId={gallery.id}
+                protect={gallery.protect}
+                onShow={(i) => {
+                  const p = photos[i];
+                  if (p) showPhoto(p.id);
+                }}
+                onLoadMore={loadMore}
+                onNextPage={nextPage}
+                onClose={closePhoto}
+                favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
+                onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
+                notes={store?.notesShown ? (photo) => <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : undefined}
+                download={downloads ? (photo, label) => <PhotoDownload photoId={photo.id} label={label} variant="lightbox" /> : undefined}
+              />
             ) : null}
-            <section id={PHOTOS_ID} aria-label="Photos" className="mx-auto max-w-content scroll-mt-28 px-1 pt-4 sm:px-8">
-              {setId && sets.length > 1 ? (
-                <TabPanel id={SETS_ID} value={setId} selected className="rounded-control">
-                  {grid}
-                </TabPanel>
-              ) : (
-                grid
-              )}
-            </section>
-          </>
-        )}
-        {openIndex >= 0 && !reviewing ? (
-          <Lightbox
-            photos={photos}
-            index={openIndex}
-            total={set?.count ?? photos.length}
-            hasMore={Boolean(current?.next)}
-            media={media}
-            galleryId={gallery.id}
-            protect={gallery.protect}
-            onShow={(i) => {
-              const p = photos[i];
-              if (p) showPhoto(p.id);
-            }}
-            onLoadMore={loadMore}
-            onNextPage={nextPage}
-            onClose={closePhoto}
-            favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
-            onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
-            notes={store?.notesShown ? (photo) => <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : undefined}
-          />
-        ) : null}
-      </main>
-    </ProofingProvider>
+          </main>
+        </ProofingProvider>
+      </DownloadsProvider>
+    </IdentityProvider>
   );
 }

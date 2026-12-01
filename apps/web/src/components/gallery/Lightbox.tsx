@@ -36,6 +36,8 @@ export type LightboxProps = {
   favourite?: (photo: PhotoRef, label: string) => ReactNode;
   /** `F` toggles the favourite (p07 D7.20). */
   onFavourite?: (photo: PhotoRef) => void;
+  /** *Download* for the photo shown (p09 T9.3), in the header before *Notes*. */
+  download?: (photo: PhotoRef, label: string) => ReactNode;
   /** The notes panel for the photo shown (p07 T7.9), behind a *Notes* toggle in the header. */
   notes?: (photo: PhotoRef) => ReactNode;
 };
@@ -49,7 +51,7 @@ export type LightboxProps = {
  * phone; it stays open from photo to photo); downloads arrive with Phase 9. Keys typed into a field
  * stay the field's.
  */
-export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes }: LightboxProps) {
+export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes, download }: LightboxProps) {
   const photo = photos[index];
   const of = Math.max(total, photos.length);
   const hasPrev = index > 0;
@@ -110,6 +112,7 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
           <Text as="p" size="body-sm" tone="muted" aria-live="polite" aria-atomic="true" className="flex-1 text-center tabular-nums">
             {`${index + 1} of ${of}`}
           </Text>
+          {download ? download(photo, label) : null}
           {notes ? (
             <Button variant="scrim" size="sm" pill aria-expanded={notesOpen} aria-controls={notesId} onClick={() => setNotesOpen((open) => !open)}>
               Notes

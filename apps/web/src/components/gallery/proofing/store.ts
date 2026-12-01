@@ -3,6 +3,7 @@ import type { ViewProofing } from '@/lib/edge/gallery/view';
 import { identityComplete } from '@/lib/proofing/parseVisitorInput';
 import type { VisitorState } from '@/lib/proofing/state';
 
+import type { IdentifyInput, IdentifyResult, IdentityPort } from '../visitor/identity';
 import type { ThreadNote } from './NotesThread';
 
 import { FLUSH_DELAY_MS, FLUSH_MAX_OPS, RETRY_DELAYS_MS, enqueue, opKey, requeue, takeBatch, type Queue } from './queue';
@@ -23,8 +24,7 @@ export type ProofingDeps = {
   reload: () => void;
 };
 
-export type IdentifyInput = { name?: string; email?: string; contact?: string; turnstileToken?: string };
-export type IdentifyResult = { ok: true } | { ok: false; field: string | null; message: string };
+export type { IdentifyInput, IdentifyResult } from '../visitor/identity';
 export type NotesResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
 export type ProofingSnapshot = {
@@ -54,7 +54,7 @@ type Envelope<T> = { data?: T; error?: string; errorCode?: string; details?: { m
 type ProofAnswer = { applied: number; refused: { i: number; reason: string }[]; counts: { favourites: number; rejected: number } };
 type SelectionAnswer = { selection: VisitorState['selection']; count: number };
 
-export class ProofingStore {
+export class ProofingStore implements IdentityPort {
   private snapshot: ProofingSnapshot;
   private readonly listeners = new Set<() => void>();
   private queue: Queue = new Map();
@@ -63,6 +63,8 @@ export class ProofingStore {
   private timer: unknown = null;
   private attempts = 0;
   private pendingHeart: string | null = null;
+  /** Other features waiting for the identify dialog's answer (`askIdentity`: a download, p09 D9.4). */
+  private asked: ((ok: boolean) => void)[] = [];
   private settled: (() => void)[] = [];
 
   constructor(
@@ -89,6 +91,28 @@ export class ProofingStore {
 
   get proofing(): ViewProofing {
     return this.input.proofing;
+  }
+
+  get identifyMode(): ViewProofing['identify'] {
+    return this.input.proofing.identify;
+  }
+
+  get turnstileSiteKey(): string {
+    return this.input.proofing.turnstileSiteKey;
+  }
+
+  /** The identify dialog for another feature (a download, p09 D9.4): true once they answer, false on cancel. */
+  askIdentity(kind: 'first' | 'more'): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.asked.push(resolve);
+      this.set({ identify: kind });
+    });
+  }
+
+  private answerAsked(ok: boolean): void {
+    const asked = this.asked;
+    this.asked = [];
+    for (const resolve of asked) resolve(ok);
   }
 
   /** Hearts show: favourites mode, a published gallery. */
@@ -303,6 +327,7 @@ export class ProofingStore {
       this.confirmed = new Set(me.favourites);
     }
     this.set({ me, identify: null, failed: false, message: null });
+    this.answerAsked(true);
     const heart = this.pendingHeart;
     this.pendingHeart = null;
     if (heart && !this.snapshot.favourites.has(heart)) this.setHeart(heart, true);
@@ -313,6 +338,7 @@ export class ProofingStore {
   cancelIdentify(): void {
     this.pendingHeart = null;
     this.set({ identify: null });
+    this.answerAsked(false);
   }
 
   /** *Not you?* (D7.4): the cookie cleared; the next heart asks again. The selection stays for the studio. */

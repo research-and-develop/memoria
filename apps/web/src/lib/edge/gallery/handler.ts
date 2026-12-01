@@ -27,10 +27,12 @@ import {
   VISITOR_COOKIE,
   VISITOR_TTL_SECONDS,
   accessCookieName,
+  downloadCookieName,
   mintVisitorCookie,
   proofCookieName,
   setCookieHeader,
   verifyAccessCookie,
+  verifyDownloadCookie,
   verifyPreviewToken,
   verifyProofCookie,
   verifyVisitorCookie,
@@ -173,12 +175,29 @@ async function visitorCookie(request: Request, deps: EdgeGalleryDeps): Promise<s
   return setCookieHeader(VISITOR_COOKIE, await mintVisitorCookie(keys.visitor), { maxAge: VISITOR_TTL_SECONDS, secure });
 }
 
-/** This gallery's visitor (D7.8): the `mp_` cookie whose MAC verifies, on a published gallery; else null. */
-async function visitorState(request: Request, gallery: PublicGalleryRow, state: StateRows | null, deps: EdgeGalleryDeps): Promise<VisitorState | null> {
+/**
+ * This gallery's visitor (D7.8): the `mp_` cookie whose MAC verifies, on a published gallery; else null.
+ * With it, whether their `mk_` opens downloads of a PIN gallery (p09 D9.10: the view then asks for no PIN).
+ */
+async function visitorState(
+  request: Request,
+  gallery: PublicGalleryRow,
+  state: StateRows | null,
+  deps: EdgeGalleryDeps,
+): Promise<{ me: VisitorState | null; pinOk: boolean }> {
   const keys = deps.config.keys;
-  if (!state || !keys || gallery.status !== 'published') return null;
+  if (!state || !keys || gallery.status !== 'published') return { me: null, pinOk: false };
   const visitorId = await verifyProofCookie(keys.proof, readCookie(request.headers, proofCookieName(gallery.id)), { galleryId: gallery.id });
-  return visitorId ? toVisitorState(visitorId, state) : null;
+  if (!visitorId) return { me: null, pinOk: false };
+  const pinOk =
+    gallery.has_download_pin &&
+    (await verifyDownloadCookie(keys.download, readCookie(request.headers, downloadCookieName(gallery.id)), {
+      galleryId: gallery.id,
+      visitorId,
+      pinVersion: gallery.download_pin_version,
+      now: deps.now(),
+    }));
+  return { me: toVisitorState(visitorId, state), pinOk };
 }
 
 function jsonError(status: number, error: string, errorCode: string, deps: EdgeGalleryDeps, head: boolean): Response {
@@ -270,8 +289,17 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     } else {
       const first = await firstView(gallery, deps);
       hit = first.hit;
-      const me = await visitorState(request, gallery, state, deps);
-      view = galleryPageView({ gallery, studio, mediaBaseUrl: deps.config.mediaBaseUrl, ...first.value, hasKeys: deps.config.keys !== null, turnstileSiteKey: deps.config.turnstileSiteKey, me });
+      const { me, pinOk } = await visitorState(request, gallery, state, deps);
+      view = galleryPageView({
+        gallery,
+        studio,
+        mediaBaseUrl: deps.config.mediaBaseUrl,
+        ...first.value,
+        hasKeys: deps.config.keys !== null,
+        turnstileSiteKey: deps.config.turnstileSiteKey,
+        me,
+        downloadPinOk: pinOk,
+      });
     }
     let html: string;
     try {

@@ -9,7 +9,20 @@ import { StudioMark } from './StudioMark';
  * navigation below it (`children`) so the sets stay in reach on a phone. The logo (plan p04 T4.8) is
  * the version for the gallery's background; `auto` lets the browser pick by its colour scheme.
  */
-export function GalleryHeader({ studio, theme, title, children }: { studio: ViewStudio; theme: ViewGallery['theme']; title: string; children?: React.ReactNode }) {
+export function GalleryHeader({
+  studio,
+  theme,
+  title,
+  actions,
+  children,
+}: {
+  studio: ViewStudio;
+  theme: ViewGallery['theme'];
+  title: string;
+  /** Beside Share: *Download all* (p09 T9.3). */
+  actions?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   const name = <StudioMark studio={studio} theme={theme} />;
   return (
     <div className="sticky top-0 z-20 border-b border-line bg-ground/95 backdrop-blur-sm">
@@ -21,7 +34,10 @@ export function GalleryHeader({ studio, theme, title, children }: { studio: View
         ) : (
           name
         )}
-        <ShareButton title={title} />
+        <div className="flex items-center gap-2">
+          {actions}
+          <ShareButton title={title} />
+        </div>
       </div>
       {children}
     </div>

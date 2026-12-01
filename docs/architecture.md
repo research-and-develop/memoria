@@ -165,6 +165,13 @@ POST /g/<slug>/download            worker.ts: same-origin → an mp_ at all → 
   hits.
 - **Paging**: a set in its order (`sort_key`, `ix_photos_set_order`), the whole gallery set by set; the
   cursor (`<set id>|<sort_key>`, base64url) never spans two sets, so a page at a set's end may be short.
+- **In the browser** (`components/gallery/downloads/`): `view.downloads` (`{ sizes, pin, identify }`,
+  null when nothing can be downloaded; `pin` false once this visitor's `mk_` is valid) drives the buttons.
+  One `DownloadStore` asks who the visitor is and the PIN before a download, and again once after a
+  refusal, through the page's identity port (`components/gallery/visitor/`: the proofing store on a
+  gallery with hearts, else `VisitorIdentityStore`). A single photo is fetched as a `Blob` and saved
+  through an object URL, or shared from a second tap on a phone. ZIPs run in the ZIP panel's runner,
+  one at a time, its `prepare` called in the click (Chromium's save picker needs it).
 
 ### The relay Worker (Phase 3)
 
