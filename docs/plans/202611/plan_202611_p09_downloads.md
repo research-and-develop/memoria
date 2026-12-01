@@ -558,12 +558,30 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - **Tests:** `store.test.ts` (16, the runner contract included), `VisitorIdentityStore.test.ts` (3), `downloads.test.tsx` (9, through `GalleryApp`), `askIdentity` in the proofing store test, `view.test.ts` and `handlerState.test.ts` (the PIN state per visitor).
 - **Open:** Verification 2 (Chrome and Firefox: the original's bytes and name; the iPhone's *Save to Photos* is the owner's). It needs a dev server, which waits for lane A's go-ahead.
 
+**Commit 5 (T9.4), lane C, 2026-12-01.** The pure parts went first (`1da5962`); this commit adds the ZIP panel and runner.
+- **The pure modules** in `lib/downloads/`:
+  - `parts.ts`: stream or parts, parts of 500 MB or 200 MB, `planParts`. A web copy's unknown size is planned at 2 MB.
+  - `zipNames.ts`: cleaned segments, set folders, `(2)` repeats compared case-insensitively, `<Gallery> - <Set>[ - Part N].zip`.
+  - `urlQueue.ts`: paging by cursor or by id chunks; only `next === null` ends it. At most 3 fetches in flight, each read whole into a Blob, so a body that drops mid-file is retried. Network failures are retried twice. An expired URL (403 from storage) re-asks its page once.
+  - `zip.ts`, `runZip` on client-zip 2.5.1: one stream or Blob parts.
+- **A failure ends the current archive cleanly** with the files it has (an empty one is dropped, and an empty stream is aborted). *Retry* continues from the failed photo as the next part, so a streamed 2 GB file never starts over (agreed with lane A). *Cancel* aborts; saved parts stay.
+- **The runner** `components/gallery/downloads/zipRunner.ts` implements lane B's `ZipRunner`:
+  - `prepare` opens `showSaveFilePicker` synchronously, in the click (stream), or resolves null (parts);
+  - `run` maps `runZip`'s outcome to `{ ok } | { ok: false, reason, message, resume: { from, nextPart } }`;
+  - *Download all* gets set folders unless the gallery has one set.
+- **The panel** `ZipPanel.tsx` registers the runner on mount and renders the store's `zip`: the progress against the view's set counts, photos, bytes, parts saved, how many are waiting, and *Cancel*, *Continue download*, *Retry*, *Dismiss*. It sits above the phone's bottom bar, and bottom right from `sm`. Leaving the page asks first (lane B's `beforeunload`).
+- **Tests:**
+  - zipNames, parts, urlQueue and zip (real archives read back);
+  - the runner (19: the picker opened synchronously, names, folders, Part 2 from the failed photo, the stream target);
+  - the panel on the page (Download all/set, the progress against the view's count, Cancel, Retry with one action id) and its words.
+- **Still open:** S9.3 (a 2 GB stream in Chrome with flat memory; parts in Firefox) and Verification 4 need a browser run with a large local gallery.
+
 ## Checklist
 
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
 - [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 waits for a dev server)
-- [ ] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3)
+- [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 wait for a browser run)
 - [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)
 - [ ] **M1 done**

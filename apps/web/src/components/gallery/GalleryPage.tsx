@@ -16,6 +16,7 @@ import { PinDialog } from './downloads/PinDialog';
 import { browserDownloadDeps } from './downloads/save';
 import { DownloadStore } from './downloads/store';
 import { ZipButton } from './downloads/ZipButton';
+import { ZipPanel } from './downloads/ZipPanel';
 import { GalleryHeader } from './GalleryHeader';
 import { usePreviewToken } from './hooks';
 import { Lightbox } from './Lightbox';
@@ -253,6 +254,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
             <IdentifyDialog studioName={view.studio.name} theme={gallery.theme} purpose={store ? 'favourites' : 'downloads'} />
             <PinDialog studioName={view.studio.name} />
             <DownloadStatus />
+            {downloads ? <ZipPanel sets={sets} /> : null}
             {reviewing ? (
               <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} />
             ) : (
