@@ -1776,6 +1776,8 @@ Open for M4 (lane B, 2026-11-26, checked against master d1c887e; each with a rec
 Open for M5 (lane C, 2026-11-26, against master `309c087`; numbered from 17, since lane B uses 16;
 each with a recommendation):
 
+**Answered by the owner on 2026-12-01: 17–22 as recommended.**
+
 17. **What happens to the proof's original when an edit replaces it?** a. **The edit becomes the
     original; the proof's original is deleted an hour after the swap (D5.27, D5.29).** b. Keep the
     proof as a hidden previous version, restorable. **Recommendation: a.** Downloads (Phase 9) must give
