@@ -6,6 +6,7 @@ import { batch, type Options, type Statement } from '@repo/db/client';
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { countPageHearts } from '@/lib/db/queries/favorites';
 import { listPageNoteStates } from '@/lib/db/queries/photo_comments';
+import { listPageDownloadCounts } from '@/lib/db/queries/photo_downloads';
 import { bumpContentStatement, CHANGED, clearCoverStatement, coverDefaultStatement, galleryCountStatement, photosChangedAt, setCoverStatement, switchToCustomSortStatement } from '@/lib/db/queries/galleries';
 import { deleteSetStatement, insertSetStatement, insertSplitSetStatement, recountSetsStatement, requireSplitSetsStatement, renameSetStatement, reorderSetsStatements } from '@/lib/db/queries/photo_sets';
 import {
@@ -99,6 +100,8 @@ export type ManagerPhoto = {
   hearts: number;
   /** Visitor notes on it (D7.19): an unread one, all read, or none. */
   notes: 'unread' | 'read' | 'none';
+  /** Single downloads of it (plan p09 D9.7, D9.11: the grid's download badge; ZIPs are not counted per photo). */
+  downloads: number;
 };
 
 export async function listManagerPhotos(
@@ -111,14 +114,16 @@ export async function listManagerPhotos(
   const rows = await listSetPhotos({ galleryId, setId: input.setId, after: input.after, hiddenOnly: input.hiddenOnly }, opts);
   const thumbs = adminThumbs();
   const thumbUrl = async (p: PhotoRow) => (p.status === 'ready' ? thumbs(gallery, { id: p.id, rev: p.rev, ext: p.derivative_ext }) : null);
-  // The page's heart and note badges: two grouped reads, each bounded by its first and last sort key (D7.19).
+  // The page's heart, note and download badges: three grouped reads, each bounded by its first and last sort key (D7.19, p09 D9.11).
   const hearts = new Map<string, number>();
   const notes = new Map<string, 'unread' | 'read'>();
+  const downloads = new Map<string, number>();
   if (rows.length > 0) {
     const page = { galleryId, setId: input.setId, from: rows[0]!.sort_key, to: rows[rows.length - 1]!.sort_key };
-    const [counted, noted] = await Promise.all([countPageHearts(page, opts), listPageNoteStates(page, opts)]);
+    const [counted, noted, saved] = await Promise.all([countPageHearts(page, opts), listPageNoteStates(page, opts), listPageDownloadCounts(page, opts)]);
     for (const h of counted) hearts.set(h.photo_id, h.hearts);
     for (const n of noted) notes.set(n.photo_id, n.unread ? 'unread' : 'read');
+    for (const d of saved) downloads.set(d.photo_id, d.count);
   }
   const photos = await Promise.all(
     rows.map(async (p) => ({
@@ -132,6 +137,7 @@ export async function listManagerPhotos(
       thumbUrl: await thumbUrl(p),
       hearts: hearts.get(p.id) ?? 0,
       notes: notes.get(p.id) ?? ('none' as const),
+      downloads: downloads.get(p.id) ?? 0,
     })),
   );
   const last = rows.length === 200 ? rows[rows.length - 1] : undefined;

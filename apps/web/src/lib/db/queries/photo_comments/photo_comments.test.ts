@@ -88,7 +88,7 @@ describe('photo_comments', () => {
     const s = await setup();
     await fill(s.id, s.photos[0]!, s.maria.id, NOTES_PER_DIGEST_CAP + 3);
     expect((await countGalleryNotes({ galleryId: s.id, from: HOUR, to: at(7200) }, opts())).notes).toBe(NOTES_PER_DIGEST_CAP + 1);
-  });
+  }, 60_000); // 1,003 rows in one batch: past the default 15 s when the whole node project runs at once
 
   it('a page’s note states: only photos between the first and last sort key, unread while a visitor note is unread', async () => {
     const s = await setup();

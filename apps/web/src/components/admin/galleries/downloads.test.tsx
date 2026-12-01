@@ -6,8 +6,10 @@ import { BRANDING_DEFAULTS } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS, type GalleryDefaults } from '@/lib/settings/parseGalleryDefaultsInput';
 
 import { DownloadsSettingsCard } from './DownloadsSettingsCard';
+import { downloadCount, downloadWhat, DownloadsTab } from './DownloadsTab';
 import { IdentifySettingsCard } from './IdentifySettingsCard';
 import { NewGalleryForm } from './NewGalleryForm';
+import { PhotoGrid } from './PhotoGrid';
 import { SharingPanel } from './SharingPanel';
 
 /** The studio's download settings (plan p09 D9.11): New gallery, the manager's cards, the sharing panel. */
@@ -206,5 +208,72 @@ describe('the sharing panel', () => {
   it('asks nothing without a PIN', () => {
     render(<SharingPanel gallery={BASE} siteUrl="https://photos.example.com" open onClose={() => {}} />);
     expect(callsTo('GET', PIN_URL)).toHaveLength(0);
+  });
+});
+
+describe('the Downloads tab (commit 2)', () => {
+  const URL = `/api/admin/galleries/${G}/downloads`;
+  const ev = (n: number, over: Record<string, unknown> = {}) => ({
+    id: `e${n}`,
+    visitor: 'Maria',
+    email: 'maria@example.com',
+    kind: 'all',
+    size: 'full',
+    setName: null,
+    photos: 812,
+    bytes: 3 * 1024 ** 3,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:05:00.000Z',
+    ...over,
+  });
+
+  it.each([
+    [{ kind: 'single', setName: null }, 'One photo'],
+    [{ kind: 'set', setName: 'Ceremony' }, 'Set: Ceremony'],
+    [{ kind: 'set', setName: null }, 'A set since deleted'],
+    [{ kind: 'all', setName: null }, 'All photos'],
+    [{ kind: 'favourites', setName: null }, 'Their favourites'],
+  ] as const)('downloadWhat(%j) = %s', (event, text) => expect(downloadWhat(event)).toBe(text));
+
+  it.each([
+    [{ photos: 1, bytes: 0 }, '1 photo'],
+    [{ photos: 40, bytes: 0 }, '40 photos'],
+    [{ photos: 812, bytes: 3 * 1024 ** 3 }, '812 photos · 3.0 GB'],
+  ])('downloadCount(%j) = %s', (event, text) => expect(downloadCount(event)).toBe(text));
+
+  it('says so when nothing was downloaded yet', async () => {
+    routes[`GET ${URL}`] = [{ status: 200, body: { data: [], next: null } }];
+    render(<DownloadsTab galleryId={G} version={0} />);
+    expect(await screen.findByText('No downloads yet')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('a table (desktop) and a list (phone) of the same rows; Load more appends the next page', async () => {
+    routes[`GET ${URL}`] = [{ status: 200, body: { data: [ev(1), ev(2, { visitor: 'Guest 1', email: null, kind: 'single', size: 'web', photos: 1, bytes: 0 })], next: 'c1' } }];
+    routes[`GET ${URL}?cursor=c1`] = [{ status: 200, body: { data: [ev(3, { visitor: 'Jonas', email: null })], next: null } }];
+    render(<DownloadsTab galleryId={G} version={0} />);
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Who', 'What', 'Size', 'Photos', 'When']);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText('maria@example.com')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('812 photos · 3.0 GB')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Web size')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+});
+
+describe('the grid’s download badge', () => {
+  it('shows single downloads with words for a screen reader; none shows nothing', async () => {
+    const photo = (id: string, downloads: number) => ({ id, filename: `${id}.jpg`, width: 3, height: 2, color: '#888888', hidden: false, status: 'ready', thumbUrl: null, hearts: 0, notes: 'none', downloads });
+    routes[`GET /api/admin/galleries/${G}/photos?set_id=s1`] = [{ status: 200, body: { data: [photo('a', 3), photo('b', 0)], next: null } }];
+    render(<PhotoGrid galleryId={G} setId="s1" coverId={null} version={0} selected={new Set()} onSelectedChange={() => {}} />);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]!.textContent).toContain('3 downloads');
+    expect(items[1]!.textContent).not.toContain('download');
   });
 });

@@ -522,13 +522,24 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - Settings → Galleries gets one `Segmented` per purpose;
   - the sharing panel shows "Download PIN: 4721" with Copy under the link when one is set.
 
+**Commit 2 (T9.5), lane C, 2026-12-01.**
+- **The read:** `download_events/list.ts`, `listGalleryDownloadEvents`.
+  - Newest first through `ix_download_events_gallery`. The cursor is `created_at|id` (ties by id). It fetches the page plus one row, which says there is more.
+  - It joins the visitor (name, email, *Guest N*: the visitors module's `GUEST_NO` is exported for it) and the set's name. A deleted set reads as null ("A set since deleted").
+- **The route** is `GET /api/admin/galleries/[id]/downloads?cursor=`, answering `{ data: events, next }`. Its domain side, `lib/downloads/admin.ts`, labels each event `visitorLabel` and shows the email under a name.
+- **The badge:** `photo_downloads/read.ts` `listPageDownloadCounts`, bounded by the page's sort keys like the heart badge, adds `downloads` to `ManagerPhoto`. The grid shows "⤓ n" at the tile's bottom right. ZIPs are counted per action, not per photo (open question 5).
+- **The tab:** the manager's third tab, *Downloads* (`DownloadsTab`), read each time it opens.
+  - A table from `sm` up (Who, What, Size, Photos, When) and a list on a phone.
+  - 50 a page with *Load more*, and "No downloads yet" when empty.
+  - Bytes are shown for full size only: a web copy's size is not stored.
+
 ## Checklist
 
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
 - [ ] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules
 - [ ] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3)
-- [ ] T9.5 The Downloads tab and the single-download badge
+- [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)
 - [ ] **M1 done**
 - [ ] M2: T9.6 favourites ZIP

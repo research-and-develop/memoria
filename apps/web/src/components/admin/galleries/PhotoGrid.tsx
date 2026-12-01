@@ -27,6 +27,8 @@ export type ManagerPhoto = {
   hearts?: number;
   /** Visitor notes on it (p07 D7.14): one still unread, all read, or none. */
   notes?: 'unread' | 'read' | 'none';
+  /** Single downloads of it (plan p09 D9.11); ZIPs are counted per action, not per photo. */
+  downloads?: number;
 };
 
 /**
@@ -170,6 +172,15 @@ export function PhotoGrid({
                   <span className="absolute right-2 top-2">
                     <Badge>
                       <ProofingMarks photo={photo} />
+                    </Badge>
+                  </span>
+                ) : null}
+                {photo.downloads ? (
+                  <span className="absolute bottom-2 right-2">
+                    <Badge>
+                      <Icon name="download" size={12} strokeWidth={2.25} />
+                      {photo.downloads}
+                      <span className="sr-only">{photo.downloads === 1 ? ' download' : ' downloads'}</span>
                     </Badge>
                   </span>
                 ) : null}

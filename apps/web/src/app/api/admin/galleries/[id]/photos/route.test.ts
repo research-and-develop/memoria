@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { all, statement } from '@repo/db/client';
+import { all, run, statement } from '@repo/db/client';
 import { createTestDb, type TestDb } from '@repo/db/test-utils';
 import { flushDeferred, nudgeCount, resetTestPlatform, useTestPlatform } from '@repo/platform/testing/platform';
 
@@ -87,6 +87,15 @@ describe('photos', () => {
     expect(page.next).toBeNull();
     expect((await list(`set_id=${other.setId}`)).status).toBe(404);
     expect((await list(`set_id=${g.setId}&cursor=${'a'.repeat(701)}`)).status).toBe(400);
+  });
+
+  it('carries each photo’s single-download count for the grid’s badge (p09 D9.11); none reads as 0', async () => {
+    const g = await makeGallery(testDb.db);
+    const [a, b] = await makeReadyPhotos(testDb.db, g.id, g.setId, 2);
+    await run(statement('INSERT INTO photo_downloads (photo_id, gallery_id, count, last_at) VALUES (?, ?, 4, ?)', [a!, g.id, new Date().toISOString()]), db());
+    const page = await json(await photosRoute.GET(jsonRequest(`/api/admin/galleries/${g.id}/photos?set_id=${g.setId}`, undefined, { cookie }), params({ id: g.id })));
+    const counts = new Map((page.data as { id: string; downloads: number }[]).map((p) => [p.id, p.downloads]));
+    expect(counts).toEqual(new Map([[a!, 4], [b!, 0]]));
   });
 
   it('hidden=1 lists only the hidden photos, in order; any other value is 400', async () => {

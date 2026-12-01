@@ -19,6 +19,7 @@ import { DeliveryCard } from './DeliveryCard';
 import { keyboardMoves, type Placement } from './dropTarget';
 import { PhotoGrid } from './PhotoGrid';
 import { DownloadsSettingsCard } from './DownloadsSettingsCard';
+import { DownloadsTab } from './DownloadsTab';
 import { IdentifySettingsCard } from './IdentifySettingsCard';
 import { PhotoProofingDrawer, type DrawerPhoto } from './PhotoProofingDrawer';
 import { ProofingCard } from './ProofingCard';
@@ -49,10 +50,11 @@ export type ManagerGallery = {
   submittedSelections: number;
 };
 
-type Tab = 'photos' | 'settings';
+type Tab = 'photos' | 'settings' | 'downloads';
 const TABS = [
   { value: 'photos', label: 'Photos' },
   { value: 'settings', label: 'Settings' },
+  { value: 'downloads', label: 'Downloads' },
 ] as const;
 const SORTS = [
   { value: 'filename', label: 'Filename' },
@@ -80,8 +82,8 @@ type GalleryResponse = UploadProfile & {
 /**
  * The gallery manager (plan p05 → Screens): *Photos* (sets rail, the uploader, grid, selection, bulk
  * bar) and *Settings* (order, delivery, client proofing and the visitors' selections, downloads and
- * the PIN, what visitors are asked, save as preset, delete). Selections, Downloads and
- * Activity tabs come with Phases 8, 9 and 11. Every change reloads the gallery from the API.
+ * the PIN, what visitors are asked, save as preset, delete) and *Downloads* (who downloaded
+ * what, plan p09 D9.11, read each time it opens). Selections and Activity tabs come with Phases 8 and 11. Every change reloads the gallery from the API.
  */
 export function GalleryManager({ initial, title }: { initial: ManagerGallery; title: string }) {
   const tabsId = useId();
@@ -277,6 +279,9 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
           <SaveAsPresetCard galleryId={gallery.id} />
           <DeleteGalleryCard galleryId={gallery.id} title={title} submittedSelections={gallery.submittedSelections} />
         </div>
+      </TabPanel>
+      <TabPanel id={tabsId} value="downloads" selected={tab === 'downloads'}>
+        {tab === 'downloads' ? <DownloadsTab galleryId={gallery.id} version={version} /> : null}
       </TabPanel>
     </div>
   );
