@@ -29,6 +29,10 @@ export type GalleryRow = {
   access: GalleryAccess;
   password_version: number;
   delivery: GalleryDelivery;
+  /** Plan p09 D9.6: bumped by every PIN change (old `mk_` cookies stop). */
+  download_pin_version: number;
+  /** A download PIN is set (its sealed value never leaves `getDownloadPinSealed`). */
+  has_download_pin: boolean;
   settings: Record<string, unknown>;
   cover_photo_id: string | null;
   photo_count: number;
@@ -40,10 +44,10 @@ export type GalleryRow = {
   updated_at: string;
 };
 
-export type GalleryDbRow = Omit<GalleryRow, 'settings'> & { settings: string };
+export type GalleryDbRow = Omit<GalleryRow, 'settings' | 'has_download_pin'> & { settings: string; has_download_pin: number };
 
 export const GALLERY_COLUMNS =
-  'id, slug, title, shoot_date, client_name, client_email, purpose, status, access, password_version, delivery, settings, cover_photo_id, photo_count, content_version, published_at, first_published_at, deleted_at, created_at, updated_at';
+  'id, slug, title, shoot_date, client_name, client_email, purpose, status, access, password_version, delivery, download_pin_version, (download_pin_sealed IS NOT NULL) AS has_download_pin, settings, cover_photo_id, photo_count, content_version, published_at, first_published_at, deleted_at, created_at, updated_at';
 
 function readObject(json: string): Record<string, unknown> {
   const value = readJson<unknown>(json, {});
@@ -51,7 +55,7 @@ function readObject(json: string): Record<string, unknown> {
 }
 
 export function toGalleryRow(row: GalleryDbRow): GalleryRow {
-  return { ...row, settings: readObject(row.settings) };
+  return { ...row, settings: readObject(row.settings), has_download_pin: row.has_download_pin === 1 };
 }
 
 /** A new gallery (the create batch, D5.3/D5.4). `settings` is the JSON object of the snapshot. */

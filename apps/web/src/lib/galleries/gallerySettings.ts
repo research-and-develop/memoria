@@ -53,6 +53,15 @@ export type Proofing = {
  */
 export type VisitorIdentify = 'none' | 'name' | 'email' | 'either';
 
+/**
+ * What a visitor may download (plan p09 D9.1): nothing, the web-size copy, full resolution (only on a
+ * sharing gallery; web on a selection one), or after delivery (full once the purpose is sharing).
+ */
+export type DownloadMode = 'off' | 'web' | 'full' | 'after';
+
+/** Downloads (plan p09 D9.1): `mode: null` = by purpose (`downloadMode`). The PIN is a sealed column, never here. */
+export type Downloads = { mode: DownloadMode | null };
+
 export type GallerySettings = {
   processing: Processing;
   theme: GalleryTheme;
@@ -66,6 +75,7 @@ export type GallerySettings = {
   welcome: string;
   proofing: Proofing;
   identify: VisitorIdentify;
+  downloads: Downloads;
 };
 
 export const GALLERY_THEME_IDS: readonly GalleryTheme[] = ['light', 'dark', 'auto'];
@@ -74,6 +84,7 @@ export const GALLERY_SORTS: readonly GallerySort[] = ['filename', 'taken', 'cust
 export const WELCOME_MAX = 1000;
 export const PROOFING_MODES: readonly ProofingMode[] = ['favourites', 'approval'];
 export const VISITOR_IDENTIFY: readonly VisitorIdentify[] = ['none', 'name', 'email', 'either'];
+export const DOWNLOAD_MODES: readonly DownloadMode[] = ['off', 'web', 'full', 'after'];
 /** The bounds of `proofing.included` (D7.2). */
 export const INCLUDED_BOUNDS = [1, 5000] as const;
 /** Phase 4's bounds of a generated size (LONG_EDGE_MIN/MAX, QUALITY_MIN/MAX): pinned by the test. */
@@ -90,7 +101,13 @@ export const DEFAULT_GALLERY_SETTINGS: GallerySettings = {
   welcome: '',
   proofing: { enabled: null, mode: 'favourites', included: null, notes: true, retouch: true, filenames: false },
   identify: 'name',
+  downloads: { mode: null },
 };
+
+/** The download mode in force (D9.1): the explicit one, else by purpose (selection → off, sharing → full). */
+export function downloadMode(settings: Pick<GallerySettings, 'downloads'>, purpose: 'selection' | 'sharing'): DownloadMode {
+  return settings.downloads.mode ?? (purpose === 'sharing' ? 'full' : 'off');
+}
 
 /** Whether a gallery takes hearts (D7.2): the explicit switch, else by purpose. */
 export function proofingOn(settings: Pick<GallerySettings, 'proofing'>, purpose: 'selection' | 'sharing'): boolean {
@@ -133,6 +150,20 @@ function parseProofing(value: unknown, invalid: string[]): Proofing {
     retouch: field('retouch', isBool),
     filenames: field('filenames', isBool),
   };
+}
+
+function parseDownloads(value: unknown, invalid: string[]): Downloads {
+  const d = DEFAULT_GALLERY_SETTINGS.downloads;
+  if (value === undefined) return d;
+  if (!isRecord(value)) {
+    invalid.push('downloads');
+    return d;
+  }
+  const mode = value.mode;
+  if (mode === undefined || mode === null) return { mode: null };
+  if (typeof mode === 'string' && (DOWNLOAD_MODES as readonly string[]).includes(mode)) return { mode: mode as DownloadMode };
+  invalid.push('downloads.mode');
+  return d;
 }
 
 function parseProcessing(value: unknown): Processing | null {
@@ -191,6 +222,7 @@ export function parseGallerySettings(json: unknown): { value: GallerySettings; i
       welcome: pick('welcome', isWelcome, d.welcome),
       proofing: parseProofing(source.proofing, invalid),
       identify: pick('identify', oneOf(VISITOR_IDENTIFY), d.identify),
+      downloads: parseDownloads(source.downloads, invalid),
     },
     invalid,
   };

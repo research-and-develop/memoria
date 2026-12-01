@@ -86,17 +86,20 @@ describe('gallery.purge', () => {
     expect(audit).toEqual([{ summary: 'Purged a deleted gallery' }]);
   });
 
-  it('deletes the proofing rows: the photos’ hearts, retouch and notes, then the lists and the visitors (p07 D7.12)', async () => {
+  it('deletes the proofing and download rows: the photos’ hearts, retouch, notes and counters, then the lists, events and visitors (p07 D7.12, p09 D9.7)', async () => {
     const { id, setId } = await gallery();
     const p = photoUpload(id, setId, { now: at(1) });
     await stored(p);
     const v = await makeVisitor(testDb.db, id, { hearts: [p.id], submit: true, now: at(2) });
     await run(statement('INSERT INTO retouch_requests (visitor_id, photo_id, kind, gallery_id) VALUES (?, ?, ?, ?)', [v.id, p.id, 'crop', id]));
     await run(statement(`INSERT INTO photo_comments (id, gallery_id, photo_id, visitor_id, author, body) VALUES (?, ?, ?, ?, 'visitor', 'Hi')`, [uuid('c0'), id, p.id, v.id]));
+    // Downloads (plan p09 D9.7): an event of the visitor and the photo's counter.
+    await run(statement(`INSERT INTO download_events (id, gallery_id, visitor_id, kind, size, photo_count, bytes, created_at, updated_at) VALUES (?, ?, ?, 'all', 'full', 1, 10, ?, ?)`, [uuid('d0'), id, v.id, at(3), at(3)]));
+    await run(statement('INSERT INTO photo_downloads (photo_id, gallery_id, count, last_at) VALUES (?, ?, 1, ?)', [p.id, id, at(3)]));
     await deleted(id, 10);
 
     expect(await runAt(10 + 7 * DAY + 1)).toMatchObject({ done: 1 });
-    for (const table of ['favorites', 'retouch_requests', 'photo_comments', 'favorite_lists', 'visitors', 'galleries']) expect(await count(table, id)).toBe(0);
+    for (const table of ['favorites', 'retouch_requests', 'photo_comments', 'favorite_lists', 'download_events', 'photo_downloads', 'visitors', 'galleries']) expect(await count(table, id)).toBe(0);
   });
 
   it('a gallery restored before its purge keeps its visitors and their hearts', async () => {

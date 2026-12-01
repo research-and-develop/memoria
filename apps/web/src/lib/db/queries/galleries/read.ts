@@ -50,6 +50,12 @@ export async function getGalleryPasswordSealed(id: string, opts?: Options): Prom
   return row?.password_sealed ?? null;
 }
 
+/** The sealed download PIN (plan p09 D9.6), or null without one. Only `lib/downloads/pin.ts` opens it. */
+export async function getDownloadPinSealed(id: string, opts?: Options): Promise<string | null> {
+  const row = await first<{ download_pin_sealed: string | null }>(statement('SELECT download_pin_sealed FROM galleries WHERE id = ?', [id]), opts);
+  return row?.download_pin_sealed ?? null;
+}
+
 /**
  * Soft-deleted galleries whose purge window has passed (housekeeping's sweep, D5.17), oldest first,
  * through ix_galleries_list (`deleted_at` first). Ids only; `limit` ≤ 50.

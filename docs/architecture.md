@@ -522,6 +522,8 @@ D1 for tests. Rules: [AGENTS.md → Data rules](../AGENTS.md#data-rules-d1--non-
 | `favorites` | a photo in a list |
 | `retouch_requests` | one per (visitor, photo, kind) |
 | `photo_comments` | notes: one thread per (photo, visitor), the visitor's notes and the studio's replies |
+| `download_events` | one per download action (Phase 9): visitor, kind (single, set, all, favourites), size, photo count and bytes, upserted by each URL request of the action |
+| `photo_downloads` | single downloads per photo (an upserted counter) |
 
 **Galleries, sets and photos** (plan p05 → Data, migration `0006`):
 

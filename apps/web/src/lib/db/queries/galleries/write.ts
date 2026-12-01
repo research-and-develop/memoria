@@ -156,6 +156,17 @@ export function changeAccessStatement(input: { id: string; access: GalleryAccess
 }
 
 /**
+ * The download PIN (plan p09 D9.6): set, change (a sealed value) or remove (null). Every change bumps
+ * `download_pin_version`, so the `mk_` cookies minted for the old PIN stop. A live gallery only.
+ */
+export function setDownloadPinStatement(input: { id: string; sealed: string | null; now: string }): Statement {
+  return statement(
+    'UPDATE galleries SET download_pin_sealed = ?, download_pin_version = download_pin_version + 1, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+    [input.sealed, input.now, input.id],
+  );
+}
+
+/**
  * Image delivery (plan p06 D6.22): only while the gallery holds no ready or uploading photo. Its
  * derivatives would sit in the other bucket, and an upload in flight would look for its objects where it
  * did not put them. Deleted photos do not count: the purges delete from both buckets (D6.21).

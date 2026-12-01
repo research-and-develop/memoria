@@ -2,11 +2,13 @@ import { AppError } from '@repo/core/error';
 import type { Options } from '@repo/db/client';
 import type { Statement } from '@repo/platform/ports';
 
+import { deleteGalleryDownloadEventsStatement } from '@/lib/db/queries/download_events/write';
 import { deleteGalleryFavoriteListsStatement } from '@/lib/db/queries/favorite_lists/write';
 import { countLockedPhotos } from '@/lib/db/queries/favorites/read';
 import { photoLockedSql } from '@/lib/db/queries/favorites/types';
 import { deletePhotoFavoritesStatement } from '@/lib/db/queries/favorites/write';
 import { deletePhotoCommentsStatement } from '@/lib/db/queries/photo_comments/write';
+import { deletePhotoDownloadCountsStatement } from '@/lib/db/queries/photo_downloads/write';
 import { deletePhotoRetouchRequestsStatement } from '@/lib/db/queries/retouch_requests/write';
 import { deleteGalleryVisitorsStatement } from '@/lib/db/queries/visitors/write';
 
@@ -17,7 +19,7 @@ import { deleteGalleryVisitorsStatement } from '@/lib/db/queries/visitors/write'
  *   every purge runs them BEFORE it deletes photo rows (no FK cascades: D5.18). Each only deletes while
  *   its photo is still purgeable, so a gallery restored meanwhile keeps its proofing.
  * - `GALLERY_DEPENDENT_DELETES`: `gallery.purge`'s last batch runs them before the sets and the gallery
- *   row (lists, then visitors), each guarded by the same "deleted, window passed" condition.
+ *   row (lists, download events, then visitors), each guarded by the same "deleted, window passed" condition.
  * - `PHOTO_LOCK_CONDITION` + `photoChangeGuard`: a photo in a submitted selection cannot be hidden or
  *   deleted. The guard's pre-check gives the message (409); the condition in the statement decides, so
  *   a submit landing between the two still loses no photo. Move and show stay allowed (D7.11).
@@ -28,10 +30,12 @@ export const PHOTO_DEPENDENT_DELETES: ((photoIds: readonly string[]) => Statemen
   deletePhotoFavoritesStatement,
   deletePhotoRetouchRequestsStatement,
   deletePhotoCommentsStatement,
+  deletePhotoDownloadCountsStatement, // plan p09 D9.7
 ];
 
 export const GALLERY_DEPENDENT_DELETES: ((input: { galleryId: string; purgeBefore: string }) => Statement)[] = [
   deleteGalleryFavoriteListsStatement,
+  deleteGalleryDownloadEventsStatement, // plan p09 D9.7: before the visitors they reference
   deleteGalleryVisitorsStatement,
 ];
 

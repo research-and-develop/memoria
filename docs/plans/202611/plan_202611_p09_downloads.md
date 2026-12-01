@@ -317,7 +317,7 @@ apps/web/src/components/admin/galleries/DownloadsCard.tsx, DownloadsTab.tsx
 
 | Case | Answer |
 | --- | --- |
-| no `mp_` cookie, or a bad MAC | 401 `VISITOR_REQUIRED` (the client opens identify) |
+| no `mp_` cookie, or a bad MAC | 401 `NOT_IDENTIFIED`, as Phase 7 (the client opens identify) |
 | the visitor row lacks what `settings.identify` asks | 403 `IDENTITY_REQUIRED` |
 | a PIN gallery without a valid `mk_` | 403 `PIN_REQUIRED` |
 | a wrong PIN | 400 `PIN_WRONG`; 429 `PIN_LOCKED` after 5 an hour per IP or 20 a day per gallery ("Ask <studio> for the PIN") |
@@ -450,6 +450,24 @@ apps/web/src/components/admin/galleries/DownloadsCard.tsx, DownloadsTab.tsx
 
 **M1** = commits 0–6 (downloads usable); **M2** = commit 7. Commits 1, 2 and 5's pure parts do not
 wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
+
+## Built notes
+
+**Commit 1, server half (T9.1), lane A, 2026-12-01.**
+- Migration `0009_downloads.sql` as planned. `photo_downloads` references the photo AND its gallery (`fk_photo_downloads_photo` on `(photo_id, gallery_id)`, like Phase 7's tables).
+- `settings.downloads` = `{ mode }`, where `mode: null` (the default) means by purpose (`downloadMode`): selection → off, sharing → full. Existing galleries need no backfill.
+- `lib/downloads/rights.ts` (`downloadRights`, `allowedSizes`) imports nothing. Its context is `{ accessOk, pinOk, identityOk? }`; the caller computes `identityOk` (Phase 7's `identityComplete`), because this module cannot import the email parser. With nothing to download, nothing is asked.
+- The PIN:
+  - `lib/downloads/pin.ts` (seal/open with additional data `gallery.<id>.download-pin`, so a sealed password never opens as a PIN; `parsePin`, `generatePin` with no modulo bias, `sameSecret`);
+  - `lib/downloads/downloadPin.ts` (reveal, set, remove; audited without the PIN);
+  - `GET/PUT/DELETE /api/admin/galleries/[id]/download-pin`;
+  - `GalleryRow` gains `download_pin_version` and a boolean `has_download_pin`. The sealed value is read only by `getDownloadPinSealed`.
+  - No code is asked for a change: the gallery password's change asks none either.
+- Purges: `photo_downloads` by photo (`PHOTO_DEPENDENT_DELETES`, while purgeable), and `download_events` by gallery before the visitors (`GALLERY_DEPENDENT_DELETES`).
+- **Not yet built:**
+  - the edge upserts (`public.ts` of both modules, lane B's commit 3) and the tab's list (commit 2);
+  - **the studio cards**: New gallery's and the manager's *Downloads* card, the defaults in Settings → Galleries, and the PIN in the sharing panel (D9.11). Until then every gallery downloads by purpose, with no PIN.
+- Deviation agreed with lane B: a missing or bad `mp_` cookie is 401 `NOT_IDENTIFIED`, the code Phase 7 already uses, not `VISITOR_REQUIRED`.
 
 ## Checklist
 

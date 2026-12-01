@@ -8,7 +8,7 @@ import { DEFAULT_PAIRING } from '@repo/ui/theme/galleryFonts';
 import { BRANDING_DEFAULTS, GRID_STYLES } from '@/lib/settings/parseBrandingInput';
 import { GALLERY_DEFAULTS, LONG_EDGE_MAX, LONG_EDGE_MIN, QUALITY_MAX, QUALITY_MIN } from '@/lib/settings/parseGalleryDefaultsInput';
 
-import { DEFAULT_GALLERY_SETTINGS, GALLERY_GRIDS, GALLERY_THEME_IDS, parseGallerySettings, proofingOn, SIZE_BOUNDS } from './gallerySettings';
+import { DEFAULT_GALLERY_SETTINGS, downloadMode, GALLERY_GRIDS, GALLERY_THEME_IDS, parseGallerySettings, proofingOn, SIZE_BOUNDS } from './gallerySettings';
 
 describe('gallerySettings', () => {
   it('has no imports at all (worker.ts and the relay reach it)', () => {
@@ -41,6 +41,7 @@ describe('gallerySettings', () => {
     ['welcome', { welcome: 'x'.repeat(1001) }],
     ['identify', { identify: 'phone' }],
     ['proofing', { proofing: 'on' }],
+    ['downloads', { downloads: 'full' }],
     ['processing', { processing: { display: { longEdge: 100, quality: 75 }, thumb: { longEdge: 800, quality: 70 } } }],
     ['processing', { processing: { display: { longEdge: 1600, quality: 75 }, thumb: { longEdge: 800, quality: 70 }, watermark: 'yes' } }],
   ])('an invalid %s reads as its default and is reported', (field, settings) => {
@@ -93,5 +94,24 @@ describe('gallerySettings: proofing (plan p07 D7.2, D7.23)', () => {
     const key = field as keyof typeof value.proofing;
     expect(value.proofing[key]).toEqual(DEFAULT_GALLERY_SETTINGS.proofing[key]);
     if (field !== 'included') expect(value.proofing.included).toBe(12);
+  });
+});
+
+describe('gallerySettings: downloads (plan p09 D9.1)', () => {
+  it.each([
+    [null, 'selection', 'off'],
+    [null, 'sharing', 'full'],
+    ['web', 'selection', 'web'],
+    ['after', 'sharing', 'after'],
+    ['off', 'sharing', 'off'],
+  ] as const)('mode %s on a %s gallery → %s', (mode, purpose, expected) => {
+    expect(downloadMode({ downloads: { mode } }, purpose)).toBe(expected);
+  });
+
+  it('reads a valid mode, null and a missing one; an invalid mode reads as by purpose and is reported', () => {
+    expect(parseGallerySettings({ downloads: { mode: 'after' } }).value.downloads).toEqual({ mode: 'after' });
+    expect(parseGallerySettings({ downloads: { mode: null } })).toMatchObject({ value: { downloads: { mode: null } }, invalid: [] });
+    expect(parseGallerySettings({}).value.downloads).toEqual({ mode: null });
+    expect(parseGallerySettings({ downloads: { mode: 'zip' } })).toMatchObject({ value: { downloads: { mode: null } }, invalid: ['downloads.mode'] });
   });
 });

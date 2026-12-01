@@ -106,6 +106,7 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
     welcome: input.welcome,
     proofing: input.proofing,
     identify: input.identify,
+    downloads: { mode: null }, // plan p09 D9.11 adds the New gallery card (until then: by purpose)
   };
   const base = input.slugBase ?? slugBase(input.title);
   const now = new Date().toISOString();

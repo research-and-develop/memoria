@@ -205,6 +205,8 @@ describe('galleries: content version, counts and cover', () => {
     const { id } = await newGallery();
     const raw = await first<Record<string, unknown>>(statement('SELECT * FROM galleries WHERE id = ?', [id]), opts());
     const row = (await getGallery(id, opts()))!;
-    expect(Object.keys(raw!).filter((k) => !(k in row))).toEqual(['password_sealed']);
+    // The sealed password and the sealed download PIN (plan p09 D9.6) never leave the query module.
+    expect(Object.keys(raw!).filter((k) => !(k in row))).toEqual(['password_sealed', 'download_pin_sealed']);
+    expect(row).toMatchObject({ download_pin_version: 0, has_download_pin: false });
   });
 });
