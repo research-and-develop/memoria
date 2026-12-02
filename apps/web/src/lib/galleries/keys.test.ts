@@ -23,6 +23,17 @@ describe('keys', () => {
     expect(displayKey(G, P, 'zzzz2222', 'webp')).toMatch(/display\.webp$/);
   });
 
+  it('a replaced original has its own folder (plan p05 M5, D5.28); NULL keeps the key at upload', () => {
+    const base = { id: P, gallery_id: G, content_type: 'image/webp' as const, rev: 'abcd2345', derivative_ext: 'webp' as const };
+    expect(photoKeys({ ...base, original_rev: null }).original).toBe(`galleries/${G}/${P}/original.webp`);
+    const replaced = photoKeys({ ...base, original_rev: 'edit2345' });
+    expect(replaced.original).toBe(`galleries/${G}/${P}/edit2345/original.webp`);
+    expect(isBlobKey(replaced.original)).toBe(true);
+    expect(originalKey(G, P, 'image/png', 'edit2345')).toBe(`galleries/${G}/${P}/edit2345/original.png`);
+    // The derivatives do not move with the original.
+    expect(replaced.thumb).toBe(`galleries/${G}/${P}/abcd2345/thumb.webp`);
+  });
+
   it('mints revs and random strings of [a-z2-9], every character reachable', () => {
     for (let i = 0; i < 200; i += 1) expect(newRev()).toMatch(REV_RE);
     const long = randomString(5000);

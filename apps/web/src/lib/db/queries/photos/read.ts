@@ -78,7 +78,7 @@ export function listPurgeablePhotos(input: { galleryId?: string; limit: number }
   const gallery = input.galleryId ? ' AND gallery_id = ?' : '';
   return all<PurgeablePhoto>(
     statement(
-      `SELECT id, gallery_id, content_type, rev, derivative_ext FROM photos
+      `SELECT id, gallery_id, content_type, rev, derivative_ext, original_rev FROM photos
   WHERE status IN ('uploading', 'deleted') AND status = 'deleted'${gallery}
   ORDER BY updated_at LIMIT ?`,
       [...(input.galleryId ? [input.galleryId] : []), limit],
@@ -104,7 +104,7 @@ export function getCoverPhotos(photoIds: readonly string[], opts?: Options): Pro
 export function listGalleryPhotosForPurge(input: { galleryId: string; limit: number }, opts?: Options): Promise<PurgeablePhoto[]> {
   const limit = Math.max(1, Math.min(input.limit, MAX_BULK_PHOTOS));
   return all<PurgeablePhoto>(
-    statement('SELECT id, gallery_id, content_type, rev, derivative_ext FROM photos WHERE gallery_id = ? LIMIT ?', [input.galleryId, limit]),
+    statement('SELECT id, gallery_id, content_type, rev, derivative_ext, original_rev FROM photos WHERE gallery_id = ? LIMIT ?', [input.galleryId, limit]),
     opts,
   );
 }

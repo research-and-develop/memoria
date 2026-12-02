@@ -6,6 +6,14 @@ import { isUuid } from '@repo/core/validation';
 
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { deleteGalleryStatement, getGallery } from '@/lib/db/queries/galleries';
+import {
+  deleteSweptRevisionsStatement,
+  listPhotoRevisionKeys,
+  listSweepableRevisions,
+  nextRevisionSweepAt,
+  PENDING_SWEEP_MS,
+  RETIRED_SWEEP_MS,
+} from '@/lib/db/queries/photo_revisions';
 import { deletePurgedGallerySetsStatement } from '@/lib/db/queries/photo_sets';
 import {
   claimStaleUploadsStatement,
@@ -14,6 +22,7 @@ import {
   listGalleryPhotosForPurge,
   listPurgeablePhotos,
   PURGE_BATCH,
+  type PurgeablePhoto,
 } from '@/lib/db/queries/photos';
 import { jobStatement, type JobCondition } from '@/lib/jobs/enqueue';
 import type { JobKind } from '@/lib/jobs/types';
@@ -27,7 +36,6 @@ import { GALLERY_DEPENDENT_DELETES, PHOTO_DEPENDENT_DELETES } from './photoDepen
  * from rows, never from a bucket listing (no Class A `list` operations).
  */
 
-/** An upload left `uploading` this long is abandoned (its PUT URLs expired after 10 minutes). */
 /**
  * Deletes thumbnail and display keys from BOTH buckets (plan p06 D6.21), whatever the gallery's delivery
  * is now: the rows do not record the bucket, a delivery may have changed since (allowed once a gallery's
@@ -39,7 +47,40 @@ export async function deleteDerivatives(keys: readonly string[]): Promise<void> 
   await Promise.all([platform.blobs('media').delete([...keys]), platform.blobs('originals').delete([...keys])]);
 }
 
+/** An upload left `uploading` this long is abandoned (its PUT URLs expired after 10 minutes). */
 export const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The objects of photos about to be purged: each photo's original and derivatives, and every revision
+ * it still has (plan p05 M5: a pending upload's new objects, a retired swap's old ones). Then the batch
+ * deletes the revision rows with the other dependents.
+ */
+async function deletePhotoObjects(photos: readonly PurgeablePhoto[]): Promise<void> {
+  const keys = photos.map(photoKeys);
+  const revisions = await listPhotoRevisionKeys(photos.map((p) => p.id));
+  await getPlatform()
+    .blobs('originals')
+    .delete([...keys.map((k) => k.original), ...revisions.flatMap((r) => r.keys.originals)]);
+  await deleteDerivatives([...keys.flatMap((k) => [k.thumb, k.display]), ...revisions.flatMap((r) => r.keys.derivatives)]);
+}
+
+/**
+ * `media.purge`'s revision step (D5.27): ≤ 90 revisions retired for an hour or abandoned for a day,
+ * their objects first, then their rows (each only if unchanged since the read). Returns how many.
+ */
+async function sweepRevisions(now: Date): Promise<number> {
+  const rows = await listSweepableRevisions({ now, limit: PURGE_BATCH });
+  if (rows.length === 0) return 0;
+  await getPlatform()
+    .blobs('originals')
+    .delete(rows.flatMap((r) => r.keys.originals));
+  await deleteDerivatives(rows.flatMap((r) => r.keys.derivatives));
+  await batch([deleteSweptRevisionsStatement(rows)]);
+  return rows.length;
+}
+
+/** The earliest a self-scheduled `media.purge` runs again (no tight loop on a row that keeps changing). */
+const MIN_RESCHEDULE_MS = 60 * 1000;
 
 /** "No media.purge is waiting": at most one pending at a time, without a dedupe key (D5.17). */
 export function noPendingMediaPurge(excludeJobId?: string): JobCondition {
@@ -49,9 +90,11 @@ export function noPendingMediaPurge(excludeJobId?: string): JobCondition {
 }
 
 /**
- * `media.purge`: claims ≤ 90 stale uploads, then removes ≤ 90 deleted photos — their objects in both
- * buckets first, then their dependents and rows in one batch. When it found a full 90 it enqueues the
- * next run in that batch (the cron picks it up within a minute; no nudge).
+ * `media.purge`: claims ≤ 90 stale uploads, sweeps ≤ 90 revisions (plan p05 M5), then removes ≤ 90 deleted
+ * photos — their objects in both buckets first, then their dependents and rows in one batch. When it found
+ * a full 90 it enqueues the next run in that batch (the cron picks it up within a minute; no nudge). Else,
+ * while revisions wait for their hour (or day), it schedules itself for the first of them, unless a run is
+ * already pending (then a photo delete meanwhile waits for that run).
  */
 export const mediaPurgeJob: JobKind<Record<string, never>> = {
   kind: 'media.purge',
@@ -63,22 +106,22 @@ export const mediaPurgeJob: JobKind<Record<string, never>> = {
   async run(_payload, ctx) {
     const now = ctx.now.toISOString();
     await batch([claimStaleUploadsStatement({ now, staleBefore: new Date(ctx.now.getTime() - STALE_UPLOAD_MS).toISOString() })]);
+    const swept = await sweepRevisions(ctx.now);
     const photos = await listPurgeablePhotos({ limit: PURGE_BATCH });
-    if (photos.length === 0) {
-      logger.info({ event: 'purge_run', kind: 'media.purge', deleted: 0, more: false });
-      return;
-    }
-    const keys = photos.map(photoKeys);
-    await getPlatform().blobs('originals').delete(keys.map((k) => k.original));
-    await deleteDerivatives(keys.flatMap((k) => [k.thumb, k.display]));
+    if (photos.length > 0) await deletePhotoObjects(photos);
     const ids = photos.map((p) => p.id);
-    const more = photos.length === PURGE_BATCH;
-    await batch([
-      ...PHOTO_DEPENDENT_DELETES.map((build) => build(ids)),
-      deletePhotosStatement(ids),
-      ...(more ? [jobStatement(mediaPurgeJob, {}, { now: ctx.now, when: noPendingMediaPurge(ctx.jobId) }).statement] : []),
-    ]);
-    logger.info({ event: 'purge_run', kind: 'media.purge', deleted: photos.length, more });
+    const more = photos.length === PURGE_BATCH || swept === PURGE_BATCH;
+    const chain = (runAfter: Date) => jobStatement(mediaPurgeJob, {}, { now: ctx.now, runAfter, when: noPendingMediaPurge(ctx.jobId) }).statement;
+    const statements = [
+      ...(ids.length > 0 ? [...PHOTO_DEPENDENT_DELETES.map((build) => build(ids)), deletePhotosStatement(ids)] : []),
+      ...(more ? [chain(ctx.now)] : []),
+    ];
+    if (statements.length > 0) await batch(statements);
+    // Read after the batch: the photos just purged took their revisions with them.
+    const due = more ? null : await nextRevisionSweepAt();
+    const next = due ? new Date(Math.max(due.getTime(), ctx.now.getTime() + MIN_RESCHEDULE_MS)) : null;
+    if (next) await batch([chain(next)]);
+    logger.info({ event: 'purge_run', kind: 'media.purge', deleted: photos.length, swept, more, ...(next ? { next: next.toISOString() } : {}) });
   },
 };
 
@@ -89,10 +132,13 @@ export function mediaPurgeJobStatement(now: Date) {
 
 /**
  * Housekeeping's step (daily): enqueue `media.purge` when there is something to purge — a deleted
- * photo, or an upload stale for 24 hours (both through ix_photos_purge) — and none is pending.
+ * photo, or an upload stale for 24 hours (both through ix_photos_purge), or a revision due for its sweep
+ * (ix_photo_revisions_sweep) — and none is pending.
  */
 export function mediaPurgeIfNeededStatement(now: Date) {
   const staleBefore = new Date(now.getTime() - STALE_UPLOAD_MS).toISOString();
+  const retiredBefore = new Date(now.getTime() - RETIRED_SWEEP_MS).toISOString();
+  const pendingBefore = new Date(now.getTime() - PENDING_SWEEP_MS).toISOString();
   const pending = noPendingMediaPurge();
   return jobStatement(
     mediaPurgeJob,
@@ -100,8 +146,10 @@ export function mediaPurgeIfNeededStatement(now: Date) {
     {
       now,
       when: {
-        sql: `${pending.sql} AND EXISTS (SELECT 1 FROM photos WHERE status IN ('uploading', 'deleted') AND (status = 'deleted' OR updated_at < ?))`,
-        params: [staleBefore],
+        sql: `${pending.sql} AND (EXISTS (SELECT 1 FROM photos WHERE status IN ('uploading', 'deleted') AND (status = 'deleted' OR updated_at < ?))
+    OR EXISTS (SELECT 1 FROM photo_revisions WHERE state = 'retired' AND created_at < ?)
+    OR EXISTS (SELECT 1 FROM photo_revisions WHERE state = 'pending' AND created_at < ?))`,
+        params: [staleBefore, retiredBefore, pendingBefore],
       },
     },
   ).statement;
@@ -172,11 +220,7 @@ export const galleryPurgeJob: JobKind<GalleryPurgePayload> = {
       return;
     }
     const photos = await listGalleryPhotosForPurge({ galleryId, limit: PURGE_BATCH });
-    if (photos.length > 0) {
-      const keys = photos.map(photoKeys);
-      await getPlatform().blobs('originals').delete(keys.map((k) => k.original));
-      await deleteDerivatives(keys.flatMap((k) => [k.thumb, k.display]));
-    }
+    if (photos.length > 0) await deletePhotoObjects(photos);
     const ids = photos.map((p) => p.id);
     const rows = ids.length > 0 ? [...PHOTO_DEPENDENT_DELETES.map((build) => build(ids)), deletePurgedGalleryPhotosStatement({ galleryId, ids, purgeBefore })] : [];
     const more = photos.length === PURGE_BATCH;

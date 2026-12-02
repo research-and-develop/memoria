@@ -1,6 +1,6 @@
 import { statement, type SqlValue, type Statement } from '@repo/db/client';
 
-import { MAX_BULK_PHOTOS, type PhotoUpload } from './types';
+import { MAX_BULK_PHOTOS, type DerivativeExt, type PhotoContentType, type PhotoUpload } from './types';
 
 /**
  * The writes of `photos` (plan p05 → Writes that must not race): pure builders for the callers'
@@ -114,6 +114,67 @@ export function markReadyStatement(input: { galleryId: string; id: string; batch
     input.id,
     input.galleryId,
   ]);
+}
+
+/** The new derivatives of a replace or reprocess (plan p05 M5): what every swap writes. */
+export type PhotoSwap = {
+  photoId: string;
+  galleryId: string;
+  /** The rev the photo must still have (the revision was made from it). */
+  baseRev: string;
+  rev: string;
+  derivativeExt: DerivativeExt;
+  displayWidth: number;
+  displayHeight: number;
+  color: string;
+  processing: Record<string, unknown>;
+  /** Original + both derivatives. */
+  bytes: number;
+  /** A replace only: the new original (D5.29). The capture time, filename, set, order and hidden stay. */
+  original?: {
+    originalRev: string;
+    contentType: PhotoContentType;
+    originalBytes: number;
+    width: number;
+    height: number;
+    sha256: string;
+    meta: Record<string, unknown>;
+  };
+  batchNow: string;
+};
+
+/**
+ * The swap (D5.27): every field of the new revision at once, only while the photo is ready and still at
+ * `baseRev`, so a concurrent replace and reprocess cannot both win. A replace also refuses (0 changes) a
+ * hash another photo of the gallery holds, so `uq_photos_gallery_sha256` never fails the batch. Next in
+ * the batch: `retireSwappedStatement`, chained on this statement's changes.
+ */
+export function swapPhotoRevisionStatement(s: PhotoSwap): Statement {
+  const o = s.original;
+  const replaceSets = o ? ', original_rev = ?, content_type = ?, original_bytes = ?, width = ?, height = ?, sha256 = ?, meta = ?, replaced_at = ?' : '';
+  const replaceParams = o
+    ? [o.originalRev, o.contentType, o.originalBytes, o.width, o.height, o.sha256, JSON.stringify(o.meta), s.batchNow]
+    : [];
+  const unique = o ? ' AND NOT EXISTS (SELECT 1 FROM photos other WHERE other.gallery_id = ? AND other.sha256 = ? AND other.id != ?)' : '';
+  return statement(
+    `UPDATE photos SET rev = ?, derivative_ext = ?, display_width = ?, display_height = ?, color = ?, processing = ?, bytes = ?, updated_at = ?${replaceSets}
+  WHERE id = ? AND gallery_id = ? AND status = 'ready' AND rev = ?${unique}`,
+    [
+      s.rev,
+      s.derivativeExt,
+      s.displayWidth,
+      s.displayHeight,
+      s.color,
+      JSON.stringify(s.processing),
+      s.bytes,
+      s.batchNow,
+      ...replaceParams,
+      s.photoId,
+      s.galleryId,
+      s.baseRev,
+      ...(o ? [s.galleryId, o.sha256, s.photoId] : []),
+    ],
+  );
 }
 
 /** Move ready photos to another set of the SAME gallery (the composite FK refuses another's). */

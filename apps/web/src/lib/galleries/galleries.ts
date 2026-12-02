@@ -33,6 +33,7 @@ import { settingsCipher } from '@/lib/settings/secrets';
 
 import { adminThumbs } from './adminImages';
 import { parseGallerySettings, type GallerySettings } from './gallerySettings';
+import { newRev } from './keys';
 import type { GalleryCreateInput, GalleryPatchInput } from './parseGalleryInput';
 import { sealGalleryPassword } from './password';
 import { GALLERY_PURGE_AFTER_MS, galleryPurgeJobStatement, galleryPurgeRef } from './purge';
@@ -99,7 +100,7 @@ export async function createGallery(input: GalleryCreateInput, opts?: Options): 
   const id = crypto.randomUUID();
   const passwordSealed = input.access === 'password' && input.password ? await sealGalleryPassword(await cipher(), id, input.password) : null;
   const settings: GallerySettings = {
-    processing: { display: input.display, thumb: input.thumb, watermark, ext: 'webp' },
+    processing: { id: newRev(), display: input.display, thumb: input.thumb, watermark, ext: 'webp' },
     theme: input.theme,
     accent: input.accent,
     font: input.font,

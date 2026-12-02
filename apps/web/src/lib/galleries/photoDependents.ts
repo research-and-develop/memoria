@@ -9,6 +9,7 @@ import { photoLockedSql } from '@/lib/db/queries/favorites/types';
 import { deletePhotoFavoritesStatement } from '@/lib/db/queries/favorites/write';
 import { deletePhotoCommentsStatement } from '@/lib/db/queries/photo_comments/write';
 import { deletePhotoDownloadCountsStatement } from '@/lib/db/queries/photo_downloads/write';
+import { deletePhotoRevisionsStatement } from '@/lib/db/queries/photo_revisions/write';
 import { deletePhotoRetouchRequestsStatement } from '@/lib/db/queries/retouch_requests/write';
 import { deleteGalleryVisitorsStatement } from '@/lib/db/queries/visitors/write';
 
@@ -31,6 +32,7 @@ export const PHOTO_DEPENDENT_DELETES: ((photoIds: readonly string[]) => Statemen
   deletePhotoRetouchRequestsStatement,
   deletePhotoCommentsStatement,
   deletePhotoDownloadCountsStatement, // plan p09 D9.7
+  deletePhotoRevisionsStatement, // plan p05 M5 (D5.27): the purge deleted their objects first
 ];
 
 export const GALLERY_DEPENDENT_DELETES: ((input: { galleryId: string; purgeBefore: string }) => Statement)[] = [

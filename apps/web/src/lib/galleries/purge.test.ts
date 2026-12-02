@@ -134,3 +134,86 @@ describe('housekeeping → media.purge', () => {
     expect(await jobs()).toEqual(expect.arrayContaining([{ kind: 'housekeeping', status: 'done' }, { kind: 'media.purge', status: 'pending' }]));
   });
 });
+
+describe('media.purge: photo revisions (plan p05 M5, D5.27)', () => {
+  const MIN = 60_000;
+  const minutesAgo = (m: number) => new Date(NOW.getTime() - m * MIN).toISOString();
+  const keysOf = (photoId: string, rev: string) => ({
+    derivatives: [`galleries/x/${photoId}/${rev}/thumb.webp`, `galleries/x/${photoId}/${rev}/display.webp`],
+    originals: [`galleries/x/${photoId}/${rev}/original.jpg`],
+  });
+  const revision = (photoId: string, galleryId: string, rev: string, state: 'pending' | 'retired', createdAt: string) =>
+    statement(
+      `INSERT INTO photo_revisions (photo_id, rev, gallery_id, state, kind, base_rev, declared, keys, created_at) VALUES (?, ?, ?, ?, 'replace', ?, ?, ?, ?)`,
+      [photoId, rev, galleryId, state, state === 'pending' ? 'abcd2345' : null, state === 'pending' ? '{}' : null, JSON.stringify(keysOf(photoId, rev)), createdAt],
+    );
+  async function putKeys(k: { derivatives: string[]; originals: string[] }) {
+    for (const key of k.originals) await getPlatform().blobs('originals').put(key, new Uint8Array([1]), { contentType: 'image/jpeg' });
+    for (const key of k.derivatives) {
+      await getPlatform().blobs('media').put(key, new Uint8Array([1]), { contentType: 'image/webp' });
+      await getPlatform().blobs('originals').put(key, new Uint8Array([1]), { contentType: 'image/webp' });
+    }
+  }
+  const gone = async (k: { derivatives: string[]; originals: string[] }) => {
+    const heads = await Promise.all([
+      ...k.originals.map((key) => getPlatform().blobs('originals').head(key)),
+      ...k.derivatives.flatMap((key) => [getPlatform().blobs('media').head(key), getPlatform().blobs('originals').head(key)]),
+    ]);
+    return heads.every((h) => h === null);
+  };
+  const revisionRows = () => all<{ rev: string }>(statement('SELECT rev FROM photo_revisions ORDER BY rev'));
+  const pendingPurges = () => all<{ run_after: string }>(statement(`SELECT run_after FROM jobs WHERE kind = 'media.purge' AND status = 'pending'`));
+
+  it('sweeps a retired revision after an hour and a pending one after a day (objects, then rows); schedules itself for the next', async () => {
+    const { id, setId } = await gallery();
+    const p = photoUpload(id, setId, { now: at(1) });
+    await stored(p, true);
+    await batch([
+      revision(p.id, id, 'retired2', 'retired', minutesAgo(61)),
+      revision(p.id, id, 'young222', 'retired', minutesAgo(20)),
+      revision(p.id, id, 'pending2', 'pending', minutesAgo(25 * 60)),
+    ]);
+    for (const rev of ['retired2', 'young222', 'pending2']) await putKeys(keysOf(p.id, rev));
+
+    await enqueuePurge();
+    expect(await runJobs()).toMatchObject({ done: 1 });
+    expect(await gone(keysOf(p.id, 'retired2'))).toBe(true);
+    expect(await gone(keysOf(p.id, 'pending2'))).toBe(true);
+    expect(await gone(keysOf(p.id, 'young222'))).toBe(false);
+    expect(await revisionRows()).toEqual([{ rev: 'young222' }]);
+    // The young one is due 40 minutes from now: the run scheduled itself for then.
+    expect(await pendingPurges()).toEqual([{ run_after: new Date(NOW.getTime() + 40 * MIN).toISOString() }]);
+    expect(await photoIds()).toEqual([p.id]);
+  });
+
+  it('a purged photo takes its revisions and their objects with it', async () => {
+    const { id, setId } = await gallery();
+    const p = photoUpload(id, setId, { now: at(1) });
+    const keys = await stored(p, true);
+    await batch([revision(p.id, id, 'pending2', 'pending', minutesAgo(5)), revision(p.id, id, 'retired2', 'retired', minutesAgo(5))]);
+    await putKeys(keysOf(p.id, 'pending2'));
+    await putKeys(keysOf(p.id, 'retired2'));
+    await run(bulkDeleteStatement({ galleryId: id, ids: [p.id], batchNow: at(2) }));
+
+    await enqueuePurge();
+    expect(await runJobs()).toMatchObject({ done: 1 });
+    expect(await photoIds()).toEqual([]);
+    expect(await revisionRows()).toEqual([]);
+    expect(await gone(keysOf(p.id, 'pending2'))).toBe(true);
+    expect(await gone(keysOf(p.id, 'retired2'))).toBe(true);
+    expect(await getPlatform().blobs('originals').head(keys.original)).toBeNull();
+    expect(await pendingPurges()).toEqual([]);
+  });
+
+  it('housekeeping enqueues a purge for a due revision, not for a young one', async () => {
+    const { id, setId } = await gallery();
+    const p = photoUpload(id, setId, { now: at(1) });
+    await stored(p, true);
+    await run(revision(p.id, id, 'young222', 'retired', minutesAgo(10)));
+    await run(mediaPurgeIfNeededStatement(NOW));
+    expect(await pendingPurges()).toEqual([]);
+    await run(revision(p.id, id, 'retired2', 'retired', minutesAgo(90)));
+    await run(mediaPurgeIfNeededStatement(NOW));
+    expect(await pendingPurges()).toHaveLength(1);
+  });
+});

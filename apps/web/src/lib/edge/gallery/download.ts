@@ -119,7 +119,7 @@ function nextCursor(plan: Plan, rows: readonly DownloadPhotoRow[]): string | nul
 
 async function fileUrl(urls: BlobUrls, gallery: PublicGalleryRow, photo: DownloadPhotoRow, size: DownloadSize, name: string): Promise<string> {
   if (size === 'full') {
-    return urls.readUrl(originalKey(gallery.id, photo.id, photo.content_type), { bucket: 'originals', downloadName: name, expiresInSeconds: DOWNLOAD_URL_TTL_SECONDS });
+    return urls.readUrl(originalKey(gallery.id, photo.id, photo.content_type, photo.original_rev), { bucket: 'originals', downloadName: name, expiresInSeconds: DOWNLOAD_URL_TTL_SECONDS });
   }
   const key = displayKey(gallery.id, photo.id, photo.rev, photo.ext);
   const bucket = derivativeBucket(gallery.delivery);

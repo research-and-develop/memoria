@@ -51,6 +51,15 @@ describe('gallerySettings', () => {
     expect(value[key]).toEqual(DEFAULT_GALLERY_SETTINGS[key]);
   });
 
+  it('keeps a profile id of 8 [a-z2-9] (plan p05 M5, D5.30); drops a bad one and reports it, keeping the sizes', () => {
+    const sizes = { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 800, quality: 70 }, watermark: null, ext: 'webp' };
+    expect(parseGallerySettings({ processing: { id: 'abcd2345', ...sizes } }).value.processing).toEqual({ id: 'abcd2345', ...sizes });
+    expect(parseGallerySettings({ processing: sizes }).value.processing).toEqual(sizes);
+    const bad = parseGallerySettings({ processing: { id: 'ABCD', ...sizes } });
+    expect(bad.value.processing).toEqual(sizes);
+    expect(bad.invalid).toEqual(['processing.id']);
+  });
+
   it('keeps a watermark snapshot and valid fields, and reports unreadable JSON', () => {
     const watermark = { kind: 'text', text: '© Studio', font: 'sans', ink: 'light', position: 'tiled', size: 20, opacity: 60, margin: 3 };
     const processing = { display: { longEdge: 2048, quality: 82 }, thumb: { longEdge: 800, quality: 70 }, watermark, ext: 'webp' };

@@ -88,12 +88,14 @@ export type DownloadPhotoRow = {
   filename: string;
   content_type: 'image/jpeg' | 'image/png' | 'image/webp';
   original_bytes: number;
+  /** The original's key folder after a replace (plan p05 M5, D5.28); NULL = the key at upload. */
+  original_rev: string | null;
   rev: string;
   ext: DerivativeExt;
   sort_key: string;
 };
 
-const DOWNLOAD_COLUMNS = 'p.id, p.gallery_id, p.set_id, p.filename, p.content_type, p.original_bytes, p.rev, p.derivative_ext AS ext, p.sort_key';
+const DOWNLOAD_COLUMNS = 'p.id, p.gallery_id, p.set_id, p.filename, p.content_type, p.original_bytes, p.original_rev, p.rev, p.derivative_ext AS ext, p.sort_key';
 
 /** One photo by id (`kind: 'single'`). */
 export function downloadPhotoStatement(galleryId: string, photoId: string): Statement {

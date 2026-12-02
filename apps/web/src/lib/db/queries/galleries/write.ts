@@ -1,6 +1,6 @@
 import { run, statement, type Options, type SqlValue, type Statement, type WriteResult } from '@repo/db/client';
 
-import type { Condition, GalleryAccess, GalleryDelivery, GalleryInsert, GalleryPatch } from './types';
+import type { Condition, GalleryAccess, GalleryDelivery, GalleryInsert, GalleryPatch, GalleryPurpose } from './types';
 
 /**
  * The writes of `galleries` (plan p05 → Writes that must not race). Pure `*Statement` builders for
@@ -178,6 +178,21 @@ export function changeDeliveryStatement(input: { id: string; delivery: GalleryDe
   WHERE id = ? AND deleted_at IS NULL AND delivery <> ?
     AND NOT EXISTS (SELECT 1 FROM photos WHERE gallery_id = ? AND status IN ('uploading', 'ready'))`,
     [input.delivery, input.now, input.id, input.delivery, input.id],
+  );
+}
+
+/**
+ * The processing switch (plan p05 M5, D5.31): a new profile (with its new `id`) and, for Phase 8's
+ * delivery, a new purpose, in one statement that also bumps `content_version`. It changes nothing already
+ * made: the photos made with the old profile are then *stale* and the manager offers Reprocess. A live
+ * gallery only (0 changes otherwise). `profile` is the whole `settings.processing` object.
+ */
+export function switchProcessingStatement(input: { id: string; profile: Record<string, unknown>; purpose: GalleryPurpose | null; now: string }): Statement {
+  return statement(
+    `UPDATE galleries SET settings = json_set(settings, '$.processing', json(?)), purpose = coalesce(?, purpose),
+    content_version = content_version + 1, updated_at = ?
+  WHERE id = ? AND deleted_at IS NULL`,
+    [JSON.stringify(input.profile), input.purpose, input.now, input.id],
   );
 }
 

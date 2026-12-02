@@ -22,9 +22,12 @@ export type ProcessingSize = { longEdge: number; quality: number };
  * `Watermark` object (image or text, with its placement) as it was at creation, or null for none;
  * this module keeps any object with a `kind` of `image` or `text` and leaves the full check to
  * `parseWatermarkInput` where it is used. `ext` is the derivatives' preferred encoding (the browser
- * falls back to JPEG when it cannot encode WebP).
+ * falls back to JPEG when it cannot encode WebP). `id` (plan p05 M5, D5.30): 8 of `[a-z2-9]`, new on every
+ * profile (creation, `switchProcessingStatements`), copied into each upload's `photos.processing`, so the
+ * photos made with another profile are found by one string comparison; a gallery made before M5 has none.
  */
 export type Processing = {
+  id?: string;
   display: ProcessingSize;
   thumb: ProcessingSize;
   watermark: Record<string, unknown> | null;
@@ -166,7 +169,10 @@ function parseDownloads(value: unknown, invalid: string[]): Downloads {
   return d;
 }
 
-function parseProcessing(value: unknown): Processing | null {
+const PROFILE_ID_RE = /^[a-z2-9]{8}$/;
+
+/** A bad `id` alone is dropped (`processing.id`): the sizes and watermark still say what was made. */
+function parseProcessing(value: unknown, invalid: string[]): Processing | null {
   if (!isRecord(value)) return null;
   const display = parseSize(value.display);
   const thumb = parseSize(value.thumb);
@@ -174,7 +180,9 @@ function parseProcessing(value: unknown): Processing | null {
   const wm = value.watermark;
   const watermark = isRecord(wm) && (wm.kind === 'image' || wm.kind === 'text') ? wm : null;
   if (wm !== null && wm !== undefined && !watermark) return null;
-  return { display, thumb, watermark, ext: 'webp' };
+  const id = value.id;
+  if (id !== undefined && !(typeof id === 'string' && PROFILE_ID_RE.test(id))) invalid.push('processing.id');
+  return { ...(typeof id === 'string' && PROFILE_ID_RE.test(id) ? { id } : {}), display, thumb, watermark, ext: 'webp' };
 }
 
 export function parseGallerySettings(json: unknown): { value: GallerySettings; invalid: string[] } {
@@ -207,7 +215,7 @@ export function parseGallerySettings(json: unknown): { value: GallerySettings; i
 
   let processing = d.processing;
   if (source.processing !== undefined) {
-    const parsed = parseProcessing(source.processing);
+    const parsed = parseProcessing(source.processing, invalid);
     if (parsed) processing = parsed;
     else invalid.push('processing');
   }

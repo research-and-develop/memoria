@@ -1611,6 +1611,48 @@ with lane A's additions):
     The count badge is portalled to `body`: an ancestor that makes a containing block had carried the
     `fixed` badge away from the pointer.
 
+**M5 commit 1 (revisions and the processing switch, T5.15), lane A, 2026-12-02, on master `e3154d8`.**
+
+- **Migration `0010_photo_revisions.sql`**: `photos.original_rev` (CHECK, NULL for every original
+  uploaded so far) and `photos.replaced_at`, and the `photo_revisions` table with its partial unique
+  index (one pending row per photo), the sweep index and the gallery index. The relay must ship before
+  the app (its purge reads the new table); nothing breaks in the other order.
+- **`lib/db/queries/photo_revisions/`**: `upsertPendingStatement` (a ready photo still at `baseRev`;
+  `RETURNING rev`), `retirePendingStatement`, `retireSwappedStatement` and
+  `deletePendingAfterSwapStatement` (each chained on `changes() > 0`), `deleteSweptRevisionsStatement`,
+  `deletePhotoRevisionsStatement` (a purge dependent), `getPendingRevisions`, `listSweepableRevisions`,
+  `nextRevisionSweepAt` and `listPhotoRevisionKeys`. The swap itself is `swapPhotoRevisionStatement` in
+  `photos/write.ts`.
+- **`keys.ts`**: `originalKey(g, p, type, originalRev?)`; `photoKeys` reads `original_rev`. Phase 9's
+  full-size download follows it (`downloadPhotoStatement` selects `p.original_rev`; test added).
+- **The profile id**: `settings.processing.id` (8 of `[a-z2-9]`) is set when a gallery is created and is
+  new on every switch. A bad id alone is dropped and reported as `processing.id`. Galleries made before
+  M5 have none.
+- **The switch**: `switchProcessingStatement` in the galleries query module (the SQL), and
+  `lib/galleries/switchProcessing.ts` → `switchProcessingStatements({ galleryId, profile, purpose?, now })`
+  → `{ profileId, statements }`: the update, then its audit (`changes() > 0`, no profile values).
+- **The purges**: `media.purge` sweeps ≤ 90 revisions per run (retired after 1 h, abandoned pending
+  after 24 h), objects first, then the rows (each only if its `created_at` is unchanged). Both purges
+  delete a purged photo's revision objects with its own, and `PHOTO_DEPENDENT_DELETES` gains the
+  revisions. Housekeeping also enqueues for a due revision.
+
+Different from the design above:
+
+- **`keys` is `{ derivatives, originals }`**, not `{ media, originals }`: since Phase 6 T6.8 a
+  protected gallery keeps its derivatives in the originals bucket, so derivative keys are deleted from
+  both buckets (`deleteDerivatives`), as every other purge does.
+- **The FK is composite**, `(photo_id, gallery_id)` → `photos (id, gallery_id)`, like Phase 7's tables.
+- **Re-registering refreshes only the same revision** (`rev`, `kind` and `keys` equal). A different
+  pending revision makes the upsert return nothing: the caller retires it first
+  (`retirePendingStatement`), so an abandoned replace's uploaded original is never left out of a row.
+- **`media.purge` schedules itself** for the next due revision (at least a minute ahead), so retired
+  objects go about an hour after the swap rather than at the next daily housekeeping. A pending run
+  blocks other enqueues (`noPendingMediaPurge`), so a photo deleted meanwhile is purged by that run, up
+  to an hour later.
+- Tests: `photo_revisions.test.ts` (20 + the query plans), `switchProcessing.test.ts`, `purge.test.ts`
+  (sweep, self-scheduling, a purged photo's revisions, housekeeping), `keys.test.ts`,
+  `gallerySettings.test.ts`, `download.test.ts`.
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;

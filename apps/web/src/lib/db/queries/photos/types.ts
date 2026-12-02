@@ -35,6 +35,10 @@ export type PhotoRow = {
   meta: Record<string, unknown>;
   status: PhotoStatus;
   hidden: boolean;
+  /** Set by a replace (plan p05 M5, D5.28): the folder of the original's key; NULL = the key at upload. */
+  original_rev: string | null;
+  /** The last replace with an edited version (the manager's *Edited* badge). */
+  replaced_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -42,7 +46,7 @@ export type PhotoRow = {
 export type PhotoDbRow = Omit<PhotoRow, 'processing' | 'meta' | 'hidden'> & { processing: string; meta: string; hidden: number };
 
 export const PHOTO_COLUMNS =
-  'id, gallery_id, set_id, filename, sort_key, content_type, original_bytes, bytes, width, height, taken_at, sha256, rev, derivative_ext, display_width, display_height, color, processing, meta, status, hidden, created_at, updated_at';
+  'id, gallery_id, set_id, filename, sort_key, content_type, original_bytes, bytes, width, height, taken_at, sha256, rev, derivative_ext, display_width, display_height, color, processing, meta, status, hidden, original_rev, replaced_at, created_at, updated_at';
 
 const object = (json: string): Record<string, unknown> => {
   const value = readJson<unknown>(json, {});
@@ -87,4 +91,4 @@ export type PhotoUpload = {
 export type KnownPhoto = { id: string; sha256: string; status: PhotoStatus; rev: string; derivative_ext: DerivativeExt };
 
 /** What the purge needs to derive a photo's keys (lib/galleries/keys.ts). */
-export type PurgeablePhoto = { id: string; gallery_id: string; content_type: PhotoContentType; rev: string; derivative_ext: DerivativeExt };
+export type PurgeablePhoto = { id: string; gallery_id: string; content_type: PhotoContentType; rev: string; derivative_ext: DerivativeExt; original_rev: string | null };

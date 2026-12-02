@@ -200,7 +200,7 @@ describe('photos: purge', () => {
     const now = at(60 * 25);
     expect(await changes(claimStaleUploadsStatement({ now, staleBefore: at(60) }))).toBe(1);
     const purgeable = await listPurgeablePhotos({ galleryId: id, limit: 90 }, opts());
-    expect(purgeable).toEqual([{ id: stale.id, gallery_id: id, content_type: 'image/jpeg', rev: stale.rev, derivative_ext: 'webp' }]);
+    expect(purgeable).toEqual([{ id: stale.id, gallery_id: id, content_type: 'image/jpeg', rev: stale.rev, derivative_ext: 'webp', original_rev: null }]);
     expect(await changes(deletePhotosStatement([stale.id, completed.id]))).toBe(1);
     expect(await listPurgeablePhotos({ limit: 90 }, opts())).toEqual([]);
   });

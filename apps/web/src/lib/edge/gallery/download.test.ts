@@ -380,3 +380,13 @@ describe('the rate limits', () => {
     expect(await count('download_events')).toBe(1);
   });
 });
+
+describe('a replaced original (plan p05 M5, D5.28)', () => {
+  it('the full-size URL follows original_rev to the edit, never the proof it replaced', async () => {
+    const w = await world();
+    await run(statement(`UPDATE photos SET original_rev = 'edit2345', content_type = 'image/png' WHERE id = ?`, [w.photos[0]!]), opts());
+    const res = await download(setup(), w, single(w.photos[0]!));
+    const url = new URL((await dataOf(res)).files[0]!.url);
+    expect(url.pathname).toBe(`/memoria-originals/galleries/${w.galleryId}/${w.photos[0]}/edit2345/original.png`);
+  });
+});
