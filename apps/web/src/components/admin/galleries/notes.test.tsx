@@ -34,7 +34,12 @@ describe('the grid’s proofing badge', () => {
       {
         status: 200,
         body: {
-          data: [tile('p1', { hearts: 2, notes: 'unread' }), tile('p2', { hearts: 0, notes: 'read' }), tile('p3', { hearts: 0, notes: 'none' })],
+          data: [
+            tile('p1', { hearts: 2, notes: 'unread' }),
+            tile('p2', { hearts: 0, notes: 'read' }),
+            tile('p3', { hearts: 0, notes: 'none' }),
+            tile('p4', { hearts: 0, notes: 'none', retouch: 2 }),
+          ],
           next: null,
         },
       },
@@ -46,7 +51,9 @@ describe('the grid’s proofing badge', () => {
     const tiles = await screen.findAllByRole('listitem');
     expect(tiles[0]).toHaveTextContent('♥ 2 visitors’ favourite unread notes');
     expect(tiles[1]).toHaveTextContent('notes, all read');
-    expect(tiles[2]).not.toHaveTextContent(/note|♥/);
+    expect(tiles[2]).not.toHaveTextContent(/note|♥|retouch/);
+    // A retouch alone still marks the photo (T7.10, D7.19).
+    expect(tiles[3]).toHaveTextContent('2 retouches asked for');
   });
 
   it('with onOpenProofing the badge is a button (outside the checkbox’s label) that opens the photo', async () => {
@@ -56,7 +63,8 @@ describe('the grid’s proofing badge', () => {
     expect(button.closest('label')).toBeNull();
     await userEvent.click(button);
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));
-    expect(screen.getAllByRole('button', { name: /open the client proofing/ })).toHaveLength(2);
+    // p1 (hearts, notes), p2 (notes) and p4 (retouch only).
+    expect(screen.getAllByRole('button', { name: /open the client proofing/ })).toHaveLength(3);
   });
 });
 
@@ -67,9 +75,13 @@ describe('PhotoProofingDrawer', () => {
       label: 'Maria',
       email: 'maria@example.com',
       hearted: true,
+      retouch: [
+        { kind: 'brighter', label: 'Brighter' },
+        { kind: 'sepia', label: 'Other' },
+      ],
       notes: [{ id: 'n1', author: 'visitor', body: 'Brighter?', createdAt: '2026-11-27T10:00:00.000Z', readAt: null }],
     },
-    { id: 'v2', label: 'Guest 1', email: null, hearted: true, notes: [] },
+    { id: 'v2', label: 'Guest 1', email: null, hearted: true, retouch: [], notes: [] },
   ];
   const open = (onChanged = vi.fn(), onClose = vi.fn()) => {
     render(<PhotoProofingDrawer galleryId={G} photo={{ id: 'p1', filename: 'IMG_1.jpg' }} onClose={onClose} onChanged={onChanged} />);
@@ -90,7 +102,10 @@ describe('PhotoProofingDrawer', () => {
     expect(maria).toHaveTextContent('Maria');
     expect(maria).toHaveTextContent('maria@example.com');
     expect(maria).toHaveTextContent('In their favourites');
+    const asked = within(maria!).getByRole('list', { name: 'Retouches Maria asked for' });
+    expect(within(asked).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Brighter', 'Other']);
     expect(guest).toHaveTextContent('Guest 1');
+    expect(within(guest!).queryByRole('list', { name: /Retouches/ })).toBeNull();
     await waitFor(() => expect(calls('POST', `${BASE}/photos/p1/proofing/read`)).toHaveLength(1));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
@@ -124,7 +139,7 @@ describe('PhotoProofingDrawer', () => {
     replies[`GET ${BASE}/photos/p1/proofing`] = [{ status: 200, body: { data: { visitors: [] } } }];
     replies[`POST ${BASE}/photos/p1/proofing/read`] = [{ status: 200, body: { data: { marked: 0 } } }];
     const { onChanged } = open();
-    expect(await screen.findByText('No one has chosen this photo or written about it yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No one has chosen this photo, asked for a retouch or written about it yet.')).toBeInTheDocument();
     expect(onChanged).not.toHaveBeenCalled();
   });
 });

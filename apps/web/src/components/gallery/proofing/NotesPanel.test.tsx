@@ -9,7 +9,8 @@ import { GalleryApp } from '../GalleryApp';
 import { resetPreviewToken } from '../hooks';
 
 /** Notes in the lightbox (plan p07 T7.9, D7.14): the visitor's thread on the photo shown, through the store. */
-const PROOFING: ViewProofing = { mode: 'favourites', included: 50, notes: true, retouch: true, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'site' };
+// Retouch off: with both on, the toggle reads "Retouch & notes" (RetouchChips.test.tsx).
+const PROOFING: ViewProofing = { mode: 'favourites', included: 50, notes: true, retouch: false, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'site' };
 const P2 = photo(2)[0];
 const ME: VisitorState = {
   name: 'Maria',

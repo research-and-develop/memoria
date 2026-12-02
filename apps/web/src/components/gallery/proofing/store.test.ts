@@ -4,7 +4,7 @@ import type { ViewProofing } from '@/lib/edge/gallery/view';
 import type { VisitorState } from '@/lib/proofing/state';
 
 import { enqueue, opKey, requeue, takeBatch } from './queue';
-import { NOT_SAVED, ProofingStore, REFUSAL_MESSAGES, type ProofingDeps } from './store';
+import { NOT_SAVED, ProofingStore, REFUSAL_MESSAGES, retouchKey, type ProofingDeps } from './store';
 
 const PROOFING: ViewProofing = { mode: 'favourites', included: 50, notes: true, retouch: true, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'k' };
 const ME: VisitorState = {
@@ -242,5 +242,70 @@ describe('ProofingStore', () => {
       h.store.toggleHeart(p(1));
       expect(h.store.getSnapshot().favourites.has(p(1))).toBe(false);
     }
+  });
+});
+
+describe('retouch requests (T7.10, D7.15)', () => {
+  const sent = (h: ReturnType<typeof harness>) => (h.calls.at(-1)?.body as { ops: unknown[] }).ops;
+
+  it('a chip is optimistic and rides the same batch as the hearts; the saved state is the one from the page', async () => {
+    const h = harness({ me: { ...ME, retouch: { [p(1)]: ['crop'] } } });
+    expect(h.store.getSnapshot().retouch.has(retouchKey(p(1), 'crop'))).toBe(true);
+    h.store.toggleRetouch(p(1), 'black-white');
+    h.store.toggleRetouch(p(1), 'crop');
+    h.store.toggleHeart(p(1));
+    expect([...h.store.getSnapshot().retouch]).toEqual([retouchKey(p(1), 'black-white')]);
+    await h.tick();
+    expect(sent(h)).toEqual([
+      { op: 'retouch', photo: p(1), kind: 'black-white', on: true },
+      { op: 'retouch', photo: p(1), kind: 'crop', on: false },
+      { op: 'heart', photo: p(1), on: true },
+    ]);
+  });
+
+  it('an undo before the flush sends nothing', async () => {
+    const h = harness();
+    h.store.toggleRetouch(p(2), 'skin');
+    h.store.toggleRetouch(p(2), 'skin');
+    expect(h.store.getSnapshot().pending).toBe(0);
+  });
+
+  it('a refused chip (locked) rolls back with its message; a 400 rolls every chip back', async () => {
+    const refused = Response.json({ data: { applied: 0, refused: [{ i: 0, reason: 'locked' }], counts: { favourites: 1, rejected: 0 } } });
+    const h = harness({ answers: [refused, Response.json({ error: 'x', errorCode: 'INVALID_PARAMS' }, { status: 400 })] });
+    h.store.toggleRetouch(p(1), 'brighter');
+    await h.tick();
+    expect(h.store.getSnapshot().retouch.size).toBe(0);
+    expect(h.store.getSnapshot().message).toBe(REFUSAL_MESSAGES.locked);
+    h.store.toggleRetouch(p(1), 'brighter');
+    await h.tick();
+    expect(h.store.getSnapshot().retouch.size).toBe(0);
+  });
+
+  it('not identified: the chip waits for the dialog and is applied once they answer', async () => {
+    const h = harness({ me: null, answers: [Response.json({ data: { me: { ...ME, favourites: [] } } })] });
+    h.store.toggleRetouch(p(3), 'remove-object');
+    expect(h.store.getSnapshot()).toMatchObject({ identify: 'first', pending: 0 });
+    expect(await h.store.identify({ name: 'Maria', turnstileToken: 't' })).toEqual({ ok: true });
+    expect(h.store.getSnapshot().retouch.has(retouchKey(p(3), 'remove-object'))).toBe(true);
+    expect(h.store.getSnapshot().pending).toBe(1);
+  });
+
+  it('locked with a submitted selection; not offered when the switch is off or in a preview', () => {
+    const locked = harness({ me: { ...ME, selection: { ...ME.selection, submittedAt: '2026-12-02T10:00:00.000Z' } } });
+    locked.store.toggleRetouch(p(1), 'crop');
+    expect(locked.store.getSnapshot().retouch.size).toBe(0);
+    for (const proofing of [{ retouch: false }, { readOnly: true }]) {
+      const h = harness({ proofing });
+      expect(h.store.retouchShown).toBe(false);
+      h.store.toggleRetouch(p(1), 'crop');
+      expect(h.store.getSnapshot().pending).toBe(0);
+    }
+  });
+
+  it('Not you? clears the chips', async () => {
+    const h = harness({ me: { ...ME, retouch: { [p(1)]: ['crop'] } } });
+    await h.store.forget();
+    expect(h.store.getSnapshot().retouch.size).toBe(0);
   });
 });

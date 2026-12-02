@@ -779,6 +779,23 @@ Milestones:
     - `npm run preview`.
     - The studio-side steps (hide, delete → 409, password change, *New link*, purge), which are lane C's commit 5 and the shared Verification 2.
 
+**T7.10, retouch requests (lane C, 2026-12-02).** The registry (`retouch.ts`) and the edge op (insert, delete, `locked`, `off`) were already built in commit 2; this adds the client and the studio sides.
+- **Client:** `ProofingStore` gains `retouch` (optimistic keys `photo|kind`, from the page's `me.retouch`) and `toggleRetouch`.
+  - The chips ride the hearts' queue and batch: an undo before the flush sends nothing.
+  - A refused chip (`locked`, `off`, `photo`) or a 400 rolls back; the heart and chip rollback is one helper.
+  - Someone not yet identified is asked first; the chip is applied once they answer.
+  - Locked with a submitted selection. `retouchShown` = the switch on and not a preview.
+- **`RetouchChips`** (`@repo/ui/chip`, `aria-pressed`): the five kinds for the photo shown, disabled with the reason while submitted. They sit in the lightbox's side panel above the notes. The panel's toggle reads *Notes*, *Retouch* or *Retouch & notes* (`Lightbox`'s new `notesLabel`).
+- **Studio:**
+  - a *Retouch requests* switch in `ProofingFields` (`ProofingValue.retouch`; New gallery's draft keeps it; default on);
+  - the grid's retouch mark (a wand icon and n, the number of distinct kinds: `retouch_requests/read.ts` `listPageRetouchCounts`, bounded by the page's sort keys like the hearts), and a retouch-only photo gets the drawer button too;
+  - the drawer lists each visitor's kinds as pills ("Asked for …", `retouchLabel`, *Other* for a kind no longer listed). `listPhotoVisitors` now also brings visitors who only asked for a retouch (`ix_retouch_requests_photo`).
+- **Tests:**
+  - the store (6: the batch, undo, a refusal and a 400, identify first, locked, off and preview, *Not you?*);
+  - the chips through `GalleryApp` (4: the saved chip pressed, ops sent, locked, the toggle's name);
+  - the drawer route (each visitor's kinds, a retouch-only visitor, *Other*) and the grid's counts;
+  - the studio components (the mark, the pills, the switch in the PATCH and the create body).
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
@@ -790,7 +807,7 @@ Milestones:
 - [x] T7.7 `Progress` primitive
 - [x] T7.8 Studio: proofing settings, heart badges, Proofing card
 - [x] T7.9 Notes: threads, reply, unread, digest (M2)
-- [ ] T7.10 Retouch requests (M2)
+- [x] T7.10 Retouch requests (M2)
 - [ ] T7.11 Named lists (M3)
 - [ ] T7.12 Shared lists, continue link (M3)
 - [ ] T7.13 Approval mode (M3)

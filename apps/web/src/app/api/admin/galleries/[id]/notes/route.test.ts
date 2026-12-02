@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { all, run, statement } from '@repo/db/client';
+import { all, batch, run, statement } from '@repo/db/client';
 import { createTestDb, type TestDb } from '@repo/db/test-utils';
 import { flushDeferred, resetTestPlatform, useTestPlatform } from '@repo/platform/testing/platform';
 
@@ -180,5 +180,45 @@ describe('POST …/photos/[photoId]/proofing/read and the grid’s note badges',
     ]);
     expect(await badges()).toEqual({ [s.photos[0]!]: 'read', [s.photos[1]!]: 'unread', [s.photos[2]!]: 'none' });
     expect((await markRead(crypto.randomUUID(), s.photos[0]!)).status).toBe(404);
+  });
+});
+
+describe('retouch requests in the drawer and on the grid (T7.10, D7.15, D7.19)', () => {
+  const retouch = (galleryId: string, photoId: string, visitorId: string, kind: string, created: string) =>
+    statement('INSERT INTO retouch_requests (visitor_id, photo_id, kind, gallery_id, created_at) VALUES (?, ?, ?, ?, ?)', [visitorId, photoId, kind, galleryId, created]);
+
+  it('the drawer lists each visitor’s kinds (labelled; "Other" for one no longer listed), and a visitor who only asked a retouch is there', async () => {
+    const s = await setup();
+    const ana = await makeVisitor(testDb.db, s.id, { name: 'Ana', now: at(3) });
+    await batch(
+      [
+        retouch(s.id, s.photos[0]!, s.maria.id, 'crop', at(10)),
+        retouch(s.id, s.photos[0]!, s.maria.id, 'black-white', at(11)),
+        retouch(s.id, s.photos[0]!, ana.id, 'sepia-tone', at(12)),
+        retouch(s.id, s.photos[1]!, ana.id, 'brighter', at(13)),
+      ],
+      db(),
+    );
+    const { visitors } = await drawer(s.id, s.photos[0]!);
+    expect(visitors!.map((v) => [v.label, v.hearted, v.retouch, v.notes.length])).toEqual([
+      ['Maria', true, [{ kind: 'crop', label: 'Crop tighter' }, { kind: 'black-white', label: 'Black & white' }], 0],
+      ['Ana', false, [{ kind: 'sepia-tone', label: 'Other' }], 0],
+    ]);
+  });
+
+  it('the grid counts the distinct kinds asked for each photo of the page', async () => {
+    const s = await setup();
+    await batch(
+      [
+        retouch(s.id, s.photos[0]!, s.maria.id, 'crop', at(10)),
+        retouch(s.id, s.photos[0]!, s.guest.id, 'crop', at(11)),
+        retouch(s.id, s.photos[0]!, s.guest.id, 'skin', at(12)),
+        retouch(s.id, s.photos[2]!, s.guest.id, 'brighter', at(13)),
+      ],
+      db(),
+    );
+    const res = await photosRoute.GET(jsonRequest(`/api/admin/galleries/${s.id}/photos?set_id=${s.setId}`, undefined, { cookie }), params({ id: s.id }));
+    const counts = Object.fromEntries(((await res.json()) as { data: { id: string; retouch: number }[] }).data.map((p) => [p.id, p.retouch]));
+    expect(counts).toEqual({ [s.photos[0]!]: 2, [s.photos[1]!]: 0, [s.photos[2]!]: 1 });
   });
 });

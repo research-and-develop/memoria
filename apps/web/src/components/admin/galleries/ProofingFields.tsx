@@ -6,9 +6,9 @@ import type { ProofingValue } from './proofingValue';
 
 /**
  * The client proofing fields (plan p07 T7.8, D7.2, D7.23), shared by New gallery and the manager's
- * *Client proofing* card: the switch, the number included, filenames and notes on photos (M2). What
+ * *Client proofing* card: the switch, the number included, filenames, notes on photos and retouch requests (M2). What
  * visitors are asked is its own field (`IdentifyField`, D7.23): downloads ask it too (p09 D9.4).
- * *How they choose* (M3) and the retouch switch (T7.10) come with their features.
+ * *How they choose* (M3) comes with approval mode.
  */
 export function ProofingFields({
   value,
@@ -65,6 +65,13 @@ export function ProofingFields({
             disabled={disabled}
             label="Notes on photos"
             description="Your client can write to you about a photo. Only you see their notes, and you can answer."
+          />
+          <Toggle
+            checked={value.retouch}
+            onCheckedChange={(retouch) => onChange({ ...value, retouch })}
+            disabled={disabled}
+            label="Retouch requests"
+            description="Your client can ask for a retouch: remove an object, black & white, brighter, crop tighter, skin softening."
           />
         </>
       ) : null}

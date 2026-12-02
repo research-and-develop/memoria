@@ -26,6 +26,7 @@ const FIELDS: DraftFields = {
   included: '50',
   filenames: true,
   notes: false,
+  retouch: false,
   identify: 'either',
   downloadMode: 'web',
   downloadPinOn: true,

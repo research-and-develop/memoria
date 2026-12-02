@@ -1,6 +1,7 @@
 import type { ProofOp } from '@/lib/edge/gallery/proofOps';
 import type { ViewProofing } from '@/lib/edge/gallery/view';
 import { identityComplete } from '@/lib/proofing/parseVisitorInput';
+import type { RetouchKind } from '@/lib/proofing/retouch';
 import type { VisitorState } from '@/lib/proofing/state';
 
 import type { IdentifyInput, IdentifyResult, IdentityPort } from '../visitor/identity';
@@ -39,7 +40,18 @@ export type ProofingSnapshot = {
   /** The identify dialog: `first` (no visitor yet) or `more` (the gallery now asks for more, D7.23). */
   identify: 'first' | 'more' | null;
   busy: 'submit' | 'reopen' | null;
+  /** The retouch chips the visitor sees as asked (optimistic), as `retouchKey(photo, kind)` (D7.15). */
+  retouch: ReadonlySet<string>;
 };
+
+/** One retouch request in `ProofingSnapshot.retouch`. */
+export const retouchKey = (photoId: string, kind: string) => `${photoId}|${kind}`;
+
+function retouchKeys(me: VisitorState | null): Set<string> {
+  const keys = new Set<string>();
+  for (const [photo, kinds] of Object.entries(me?.retouch ?? {})) for (const kind of kinds) keys.add(retouchKey(photo, kind));
+  return keys;
+}
 
 export const REFUSAL_MESSAGES: Record<string, string> = {
   photo: 'Some photos are no longer in the gallery.',
@@ -63,6 +75,9 @@ export class ProofingStore implements IdentityPort {
   private timer: unknown = null;
   private attempts = 0;
   private pendingHeart: string | null = null;
+  /** A chip pressed before the visitor said who they are: applied once they answer (like a heart). */
+  private pendingRetouch: { photo: string; kind: RetouchKind } | null = null;
+  private confirmedRetouch: Set<string>;
   /** Other features waiting for the identify dialog's answer (`askIdentity`: a download, p09 D9.4). */
   private asked: ((ok: boolean) => void)[] = [];
   private settled: (() => void)[] = [];
@@ -72,7 +87,17 @@ export class ProofingStore implements IdentityPort {
     private readonly deps: ProofingDeps,
   ) {
     this.confirmed = new Set(input.me?.favourites ?? []);
-    this.snapshot = { me: input.me, favourites: new Set(this.confirmed), pending: 0, failed: false, message: null, identify: null, busy: null };
+    this.confirmedRetouch = retouchKeys(input.me);
+    this.snapshot = {
+      me: input.me,
+      favourites: new Set(this.confirmed),
+      pending: 0,
+      failed: false,
+      message: null,
+      identify: null,
+      busy: null,
+      retouch: new Set(this.confirmedRetouch),
+    };
   }
 
   // ── the external store ────────────────────────────────────────────────────
@@ -127,6 +152,51 @@ export class ProofingStore implements IdentityPort {
 
   get locked(): boolean {
     return (this.snapshot.me?.selection.submittedAt ?? null) !== null;
+  }
+
+  /** Retouch chips (D7.15) are offered: the gallery's switch, a published gallery. */
+  get retouchShown(): boolean {
+    return this.input.proofing.retouch && !this.input.proofing.readOnly;
+  }
+
+  // ── retouch requests (plan p07 T7.10, D7.15) ──────────────────────────────
+
+  /** Ask for (or take back) a retouch of this kind; through the proof queue, locked with the selection. */
+  toggleRetouch(photoId: string, kind: RetouchKind): void {
+    if (!this.retouchShown || this.locked) return;
+    const me = this.snapshot.me;
+    if (!me || !identityComplete(me, this.input.proofing.identify)) {
+      this.pendingRetouch = { photo: photoId, kind };
+      this.set({ identify: me ? 'more' : 'first' });
+      return;
+    }
+    this.setRetouch(photoId, kind, !this.snapshot.retouch.has(retouchKey(photoId, kind)));
+  }
+
+  private setRetouch(photoId: string, kind: RetouchKind, on: boolean): void {
+    const retouch = new Set(this.snapshot.retouch);
+    const key = retouchKey(photoId, kind);
+    if (on) retouch.add(key);
+    else retouch.delete(key);
+    this.queue = enqueue(this.queue, { op: 'retouch', photo: photoId, kind, on }, (op) => op.op === 'retouch' && op.on === this.confirmedRetouch.has(retouchKey(op.photo, op.kind)));
+    this.attempts = 0;
+    this.set({ retouch, failed: false });
+    this.schedule();
+  }
+
+  /** Ops not saved: back to what the server holds, unless a newer op for the same target is queued (it decides). */
+  private rollBack(ops: readonly ProofOp[], favourites: Set<string>, retouch: Set<string>): void {
+    for (const op of ops) {
+      if (this.queue.has(opKey(op))) continue;
+      if (op.op === 'heart') {
+        if (this.confirmed.has(op.photo)) favourites.add(op.photo);
+        else favourites.delete(op.photo);
+      } else if (op.op === 'retouch') {
+        const key = retouchKey(op.photo, op.kind);
+        if (this.confirmedRetouch.has(key)) retouch.add(key);
+        else retouch.delete(key);
+      }
+    }
   }
 
   // ── hearts ────────────────────────────────────────────────────────────────
@@ -208,24 +278,29 @@ export class ProofingStore implements IdentityPort {
       this.attempts = 0;
       const refused = new Map(body.data.refused.map((r) => [r.i, r.reason]));
       const favourites = new Set(this.snapshot.favourites);
+      const retouch = new Set(this.snapshot.retouch);
       const reasons = new Set<string>();
+      const back: ProofOp[] = [];
       batch.forEach((op, i) => {
         const reason = refused.get(i);
-        if (op.op !== 'heart') return;
+        if (op.op !== 'heart' && op.op !== 'retouch') return;
         if (reason === undefined) {
-          if (op.on) this.confirmed.add(op.photo);
-          else this.confirmed.delete(op.photo);
+          if (op.op === 'heart') {
+            if (op.on) this.confirmed.add(op.photo);
+            else this.confirmed.delete(op.photo);
+          } else {
+            const key = retouchKey(op.photo, op.kind);
+            if (op.on) this.confirmedRetouch.add(key);
+            else this.confirmedRetouch.delete(key);
+          }
           return;
         }
         reasons.add(reason);
-        // Roll back, unless a newer change for this photo is already queued (it decides).
-        if (!this.queue.has(opKey(op))) {
-          if (this.confirmed.has(op.photo)) favourites.add(op.photo);
-          else favourites.delete(op.photo);
-        }
+        back.push(op);
       });
+      this.rollBack(back, favourites, retouch);
       const message = [...reasons].map((r) => REFUSAL_MESSAGES[r] ?? FALLBACK).join(' ') || null;
-      this.set({ favourites, failed: false, ...(message ? { message } : {}) });
+      this.set({ favourites, retouch, failed: false, ...(message ? { message } : {}) });
       return 'next';
     }
     const code = body.errorCode;
@@ -242,8 +317,9 @@ export class ProofingStore implements IdentityPort {
     if (res?.status === 400) {
       // A request the server cannot read changes nothing: show what is saved.
       const favourites = new Set(this.snapshot.favourites);
-      for (const op of batch) if (op.op === 'heart' && !this.queue.has(opKey(op))) (this.confirmed.has(op.photo) ? favourites.add(op.photo) : favourites.delete(op.photo));
-      this.set({ favourites, message: FALLBACK });
+      const retouch = new Set(this.snapshot.retouch);
+      this.rollBack(batch, favourites, retouch);
+      this.set({ favourites, retouch, message: FALLBACK });
       return 'next';
     }
     this.queue = requeue(this.queue, batch);
@@ -325,18 +401,23 @@ export class ProofingStore implements IdentityPort {
       // A new visitor: what the server holds is empty; the hearts already queued go to them.
       me = (body.data as { me: VisitorState }).me;
       this.confirmed = new Set(me.favourites);
+      this.confirmedRetouch = retouchKeys(me);
     }
     this.set({ me, identify: null, failed: false, message: null });
     this.answerAsked(true);
     const heart = this.pendingHeart;
+    const chip = this.pendingRetouch;
     this.pendingHeart = null;
+    this.pendingRetouch = null;
     if (heart && !this.snapshot.favourites.has(heart)) this.setHeart(heart, true);
+    else if (chip && !this.snapshot.retouch.has(retouchKey(chip.photo, chip.kind))) this.setRetouch(chip.photo, chip.kind, true);
     else this.schedule();
     return { ok: true };
   }
 
   cancelIdentify(): void {
     this.pendingHeart = null;
+    this.pendingRetouch = null;
     this.set({ identify: null });
     this.answerAsked(false);
   }
@@ -347,7 +428,8 @@ export class ProofingStore implements IdentityPort {
     await this.call(`/api/g/${this.input.slug}/visitor/forget`, 'POST', {});
     this.queue = new Map();
     this.confirmed = new Set();
-    this.set({ me: null, favourites: new Set(), failed: false, message: null });
+    this.confirmedRetouch = new Set();
+    this.set({ me: null, favourites: new Set(), retouch: new Set(), failed: false, message: null });
   }
 
   // ── notes on photos (plan p07 T7.9, D7.14) ────────────────────────────────

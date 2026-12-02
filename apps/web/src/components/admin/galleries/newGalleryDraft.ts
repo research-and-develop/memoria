@@ -43,6 +43,7 @@ export type DraftFields = {
   included: string;
   filenames: boolean;
   notes: boolean;
+  retouch: boolean;
   identify: VisitorIdentify;
   /** Downloads (plan p09 D9.11): null = the studio's default for the purpose. */
   downloadMode: DownloadMode | null;
@@ -91,6 +92,7 @@ const FIELDS: Record<keyof DraftFields, Check> = {
   included: (v) => typeof v === 'string' && /^\d{0,4}$/.test(v),
   filenames: (v) => typeof v === 'boolean',
   notes: (v) => typeof v === 'boolean',
+  retouch: (v) => typeof v === 'boolean',
   identify: oneOf('none', 'name', 'email', 'either'),
   downloadMode: (v) => v === null || (typeof v === 'string' && ['off', 'web', 'full', 'after'].includes(v)),
   downloadPinOn: (v) => typeof v === 'boolean',

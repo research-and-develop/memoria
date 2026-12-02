@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { Button } from '@repo/ui/button';
 import { Dialog } from '@repo/ui/dialog';
+import { Pill } from '@repo/ui/layout';
 import { Caption, Heading, Text } from '@repo/ui/typography';
 
 import { Icon } from '@/components/admin/icons';
@@ -90,7 +91,7 @@ export function PhotoProofingDrawer({ galleryId, photo, onClose, onChanged }: { 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {loaded.state === 'loading' ? <Caption>Loading…</Caption> : null}
           {loaded.state === 'error' ? <Text tone="danger">{loaded.message}</Text> : null}
-          {loaded.state === 'ready' && loaded.visitors.length === 0 ? <Caption>No one has chosen this photo or written about it yet.</Caption> : null}
+          {loaded.state === 'ready' && loaded.visitors.length === 0 ? <Caption>No one has chosen this photo, asked for a retouch or written about it yet.</Caption> : null}
           {loaded.state === 'ready' ? (
             <ul className="flex flex-col gap-6">
               {loaded.visitors.map((visitor) => (
@@ -108,6 +109,20 @@ export function PhotoProofingDrawer({ galleryId, photo, onClose, onChanged }: { 
                       </Caption>
                     ) : null}
                   </div>
+                  {visitor.retouch.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Caption>Asked for</Caption>
+                      <ul aria-label={`Retouches ${visitor.label} asked for`} className="contents">
+                        {visitor.retouch.map((r) => (
+                          <li key={r.kind}>
+                            <Pill tone="accent" size="sm">
+                              {r.label}
+                            </Pill>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   {confirming?.visitorId === visitor.id ? (
                     <div role="group" aria-label="Delete this note?" className="flex flex-col gap-2 rounded-control border border-line bg-wash p-3">
                       <Text as="p" size="body-sm">

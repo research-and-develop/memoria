@@ -89,13 +89,15 @@ export function NewGalleryForm({
   const [included, setIncluded] = useState('');
   const [filenames, setFilenames] = useState(false);
   const [notes, setNotes] = useState(true);
+  const [retouch, setRetouch] = useState(true);
   const [identify, setIdentify] = useState<VisitorIdentify>(defaults.identify);
-  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes };
+  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes, retouch };
   const setProofing = (next: ProofingValue) => {
     setProofingEnabled(next.enabled);
     setIncluded(next.included);
     setFilenames(next.filenames);
     setNotes(next.notes);
+    setRetouch(next.retouch);
   };
   // Downloads (plan p09 D9.11): null = the studio's default for the purpose, until one is picked. A
   // pick the purpose does not offer (after switching purpose) reads as null again.
@@ -111,7 +113,7 @@ export function NewGalleryForm({
 
   // The draft (T5.13): saved while the form differs from how it opened, offered back on the next
   // visit until the photographer restores it, discards it or starts typing (which replaces it).
-  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, notes, identify, downloadMode: downloadPick, downloadPinOn };
+  const fields: DraftFields = { title, shootDate, clientName, clientEmail, slugBase, purpose, access, delivery, theme, accent, font, grid, sort, welcome, presetId, watermarkOn, display, thumb, proofingEnabled, included, filenames, notes, retouch, identify, downloadMode: downloadPick, downloadPinOn };
   const fieldsJson = JSON.stringify(fields);
   const [initialJson] = useState(fieldsJson);
   const dirty = fieldsJson !== initialJson;
@@ -150,6 +152,7 @@ export function NewGalleryForm({
     if (f.included !== undefined) setIncluded(f.included);
     if (f.filenames !== undefined) setFilenames(f.filenames);
     if (f.notes !== undefined) setNotes(f.notes);
+    if (f.retouch !== undefined) setRetouch(f.retouch);
     if (f.identify !== undefined) setIdentify(f.identify);
     if (f.downloadMode !== undefined) setDownloadPick(f.downloadMode);
     if (f.downloadPinOn !== undefined) setDownloadPinOn(f.downloadPinOn);

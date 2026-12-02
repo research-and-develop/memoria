@@ -29,6 +29,8 @@ export type ManagerPhoto = {
   notes?: 'unread' | 'read' | 'none';
   /** Single downloads of it (plan p09 D9.11); ZIPs are counted per action, not per photo. */
   downloads?: number;
+  /** How many retouch kinds visitors asked for (p07 D7.19). */
+  retouch?: number;
 };
 
 /**
@@ -232,10 +234,10 @@ function DropMark({ side }: { side: 'left' | 'right' }) {
   return <span aria-hidden="true" className={twMerge('absolute inset-y-0 z-10 w-1 rounded-full bg-accent', side === 'left' ? '-left-1.5' : '-right-1.5')} />;
 }
 
-/** A photo with something to show in its drawer: a heart or a note. */
-const proofed = (photo: ManagerPhoto) => (photo.hearts ?? 0) > 0 || (photo.notes !== undefined && photo.notes !== 'none');
+/** A photo with something to show in its drawer: a heart, a retouch request or a note. */
+const proofed = (photo: ManagerPhoto) => (photo.hearts ?? 0) > 0 || (photo.retouch ?? 0) > 0 || (photo.notes !== undefined && photo.notes !== 'none');
 
-/** "♥ 2" and a note mark (with a dot while one is unread), each with its words for a screen reader. */
+/** "♥ 2", a retouch mark with its count and a note mark (with a dot while one is unread), each with its words for a screen reader. */
 function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
   return (
     <>
@@ -244,6 +246,13 @@ function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
           <span aria-hidden="true">♥ </span>
           {photo.hearts}
           <span className="sr-only">{photo.hearts === 1 ? ' visitor’s favourite' : ' visitors’ favourite'}</span>
+        </span>
+      ) : null}
+      {photo.retouch ? (
+        <span className="inline-flex items-center gap-0.5">
+          <Icon name="retouch" size={12} strokeWidth={2.25} />
+          {photo.retouch}
+          <span className="sr-only">{photo.retouch === 1 ? ' retouch asked for' : ' retouches asked for'}</span>
         </span>
       ) : null}
       {photo.notes === 'unread' || photo.notes === 'read' ? (

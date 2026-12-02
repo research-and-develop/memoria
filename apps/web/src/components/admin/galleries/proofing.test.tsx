@@ -35,14 +35,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const G = 'g1';
-const SAVED = { enabled: null, included: '', filenames: false, notes: true };
+const SAVED = { enabled: null, included: '', filenames: false, notes: true, retouch: true };
 
 describe('the proofing values', () => {
   it('stored settings → the form, and the form → the API body (blank = no number)', () => {
-    expect(proofingValue({ enabled: null, included: null, filenames: false, notes: true })).toEqual(SAVED);
-    expect(proofingValue({ enabled: true, included: 50, filenames: true, notes: false })).toEqual({ enabled: true, included: '50', filenames: true, notes: false });
-    expect(proofingBody({ enabled: false, included: '', filenames: true, notes: false })).toEqual({ proofing: { enabled: false, included: null, filenames: true, notes: false } });
-    expect(proofingBody({ enabled: null, included: '012', filenames: false, notes: true }).proofing.included).toBe(12);
+    expect(proofingValue({ enabled: null, included: null, filenames: false, notes: true, retouch: true })).toEqual(SAVED);
+    expect(proofingValue({ enabled: true, included: 50, filenames: true, notes: false, retouch: false })).toEqual({ enabled: true, included: '50', filenames: true, notes: false, retouch: false });
+    expect(proofingBody({ enabled: false, included: '', filenames: true, notes: false, retouch: true })).toEqual({ proofing: { enabled: false, included: null, filenames: true, notes: false, retouch: true } });
+    expect(proofingBody({ enabled: null, included: '012', filenames: false, notes: true, retouch: true }).proofing.included).toBe(12);
   });
 
   it.each([
@@ -73,9 +73,10 @@ describe('ProofingSettingsCard', () => {
     await userEvent.type(screen.getByLabelText('Photos included'), '50');
     expect(screen.queryByRole('radio', { name: /Their email/ })).toBeNull(); // the Visitors card asks it (D7.23, p09 D9.4)
     await userEvent.click(screen.getByRole('switch', { name: 'Notes on photos' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Retouch requests' }));
     await userEvent.click(save);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, included: 50, filenames: false, notes: false } });
+    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, included: 50, filenames: false, notes: false, retouch: false } });
   });
 
   it('switching it off on a selection gallery sends false and hides the other fields; Undo changes brings them back', async () => {

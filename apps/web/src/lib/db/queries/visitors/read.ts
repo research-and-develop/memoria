@@ -38,8 +38,9 @@ export async function countVisitorsSince(input: { galleryId: string; since: stri
 export type PhotoVisitorRow = VisitorListRow & { hearted: number };
 
 /**
- * Who hearted this photo or wrote on it (the drawer): driven from the photo (`ix_favorites_photo`,
- * `ix_photo_comments_photo`), each visitor by its primary key, with *Guest N*. At most 200, oldest first.
+ * Who hearted this photo, wrote on it or asked for a retouch of it (the drawer): driven from the photo
+ * (`ix_favorites_photo`, `ix_photo_comments_photo`, `ix_retouch_requests_photo`), each visitor by its
+ * primary key, with *Guest N*. At most 200, oldest first.
  */
 export function listPhotoVisitors(input: { galleryId: string; photoId: string }, opts?: Options): Promise<PhotoVisitorRow[]> {
   return all<PhotoVisitorRow>(
@@ -49,9 +50,10 @@ export function listPhotoVisitors(input: { galleryId: string; photoId: string },
   FROM visitors v
   WHERE v.gallery_id = ? AND v.id IN (
     SELECT l.visitor_id FROM favorites f JOIN favorite_lists l ON l.id = f.list_id AND l.kind = 'favourites' WHERE f.photo_id = ?
-    UNION SELECT visitor_id FROM photo_comments WHERE photo_id = ?)
+    UNION SELECT visitor_id FROM photo_comments WHERE photo_id = ?
+    UNION SELECT visitor_id FROM retouch_requests WHERE photo_id = ?)
   ORDER BY v.created_at, v.id LIMIT ?`,
-      [input.photoId, input.galleryId, input.photoId, input.photoId, VISITOR_LIST_LIMIT],
+      [input.photoId, input.galleryId, input.photoId, input.photoId, input.photoId, VISITOR_LIST_LIMIT],
     ),
     opts,
   );

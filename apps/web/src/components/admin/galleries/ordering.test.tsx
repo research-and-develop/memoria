@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const renderManager = () => render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: null, sort, delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads: 0, purpose: 'selection', proofing: { enabled: null, included: '', filenames: false, notes: true }, identify: 'name', downloads: { mode: null, hasPin: false }, submittedSelections: 0 }} />);
+const renderManager = () => render(<GalleryManager title="Maria & Jonas" initial={{ id: G, coverPhotoId: null, sort, delivery: 'public', sets: SETS, upload: UPLOAD, unfinishedUploads: 0, purpose: 'selection', proofing: { enabled: null, included: '', filenames: false, notes: true, retouch: true }, identify: 'name', downloads: { mode: null, hasPin: false }, submittedSelections: 0 }} />);
 
 describe('GalleryManager: order and filters (T5.13)', () => {
   it('the keyboard path: Later moves the selection one place; a first move switches to Custom and says so; the selection stays', async () => {

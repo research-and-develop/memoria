@@ -28,6 +28,7 @@ import { FavouritesBar } from './proofing/FavouritesBar';
 import { HeartButton } from './proofing/HeartButton';
 import { IdentifyDialog } from './proofing/IdentifyDialog';
 import { NotesPanel } from './proofing/NotesPanel';
+import { RetouchChips } from './proofing/RetouchChips';
 import { SelectionReview } from './proofing/SelectionReview';
 import { ProofingStore, browserDeps } from './proofing/store';
 import { SETS_ID, SetNav } from './SetNav';
@@ -297,7 +298,17 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
                 onClose={closePhoto}
                 favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
                 onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
-                notes={store?.notesShown ? (photo) => <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : undefined}
+                notes={
+                  store && (store.notesShown || store.retouchShown)
+                    ? (photo) => (
+                        <div className="flex flex-col gap-6">
+                          <RetouchChips photoId={photo.id} />
+                          {store.notesShown ? <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : null}
+                        </div>
+                      )
+                    : undefined
+                }
+                notesLabel={store?.notesShown && store.retouchShown ? 'Retouch & notes' : store?.retouchShown ? 'Retouch' : 'Notes'}
                 download={downloads ? (photo, label) => <PhotoDownload photoId={photo.id} label={label} variant="lightbox" /> : undefined}
               />
             ) : null}

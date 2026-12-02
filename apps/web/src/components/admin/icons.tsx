@@ -18,7 +18,8 @@ export type IconName =
   | 'down'
   | 'pencil'
   | 'note'
-  | 'download';
+  | 'download'
+  | 'retouch';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   logo: (
@@ -46,6 +47,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   pencil: <path d="M17 3l4 4L8 20H4v-4z" />,
   note: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   download: <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />,
+  retouch: <path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5" />,
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
 };
 

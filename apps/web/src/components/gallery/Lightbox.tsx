@@ -38,8 +38,10 @@ export type LightboxProps = {
   onFavourite?: (photo: PhotoRef) => void;
   /** *Download* for the photo shown (p09 T9.3), in the header before *Notes*. */
   download?: (photo: PhotoRef, label: string) => ReactNode;
-  /** The notes panel for the photo shown (p07 T7.9), behind a *Notes* toggle in the header. */
+  /** The photo's panel (p07 T7.9 notes, T7.10 retouch chips), behind a toggle in the header. */
   notes?: (photo: PhotoRef) => ReactNode;
+  /** The toggle's and the panel's name: *Notes* by default (*Retouch*, *Retouch & notes*). */
+  notesLabel?: string;
 };
 
 /**
@@ -51,7 +53,7 @@ export type LightboxProps = {
  * phone; it stays open from photo to photo); downloads arrive with Phase 9. Keys typed into a field
  * stay the field's.
  */
-export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes, download }: LightboxProps) {
+export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes, notesLabel = 'Notes', download }: LightboxProps) {
   const photo = photos[index];
   const of = Math.max(total, photos.length);
   const hasPrev = index > 0;
@@ -115,7 +117,7 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
           {download ? download(photo, label) : null}
           {notes ? (
             <Button variant="scrim" size="sm" pill aria-expanded={notesOpen} aria-controls={notesId} onClick={() => setNotesOpen((open) => !open)}>
-              Notes
+              {notesLabel}
             </Button>
           ) : null}
           <Button variant="scrim" size="icon" pill aria-label="Close" onClick={onClose}>
@@ -167,7 +169,7 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
             ) : null}
           </div>
           {notes && notesOpen ? (
-            <aside id={notesId} aria-label="Notes" className="max-h-[45%] flex-none overflow-y-auto border-t border-line bg-surface px-4 py-4 sm:max-h-none sm:w-80 sm:border-l sm:border-t-0">
+            <aside id={notesId} aria-label={notesLabel} className="max-h-[45%] flex-none overflow-y-auto border-t border-line bg-surface px-4 py-4 sm:max-h-none sm:w-80 sm:border-l sm:border-t-0">
               {notes(photo)}
             </aside>
           ) : null}

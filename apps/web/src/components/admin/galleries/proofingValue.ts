@@ -13,13 +13,15 @@ export type ProofingValue = {
   filenames: boolean;
   /** Visitors may leave a note on a photo (M2, D7.14); on by default. */
   notes: boolean;
+  /** Visitors may ask for retouches with chips (M2, D7.15); on by default. */
+  retouch: boolean;
 };
 
-export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'included' | 'filenames' | 'notes'>): ProofingValue {
-  return { enabled: proofing.enabled, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, notes: proofing.notes };
+export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'included' | 'filenames' | 'notes' | 'retouch'>): ProofingValue {
+  return { enabled: proofing.enabled, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, notes: proofing.notes, retouch: proofing.retouch };
 }
 
 /** What the API takes: blank = no number; the server checks the bounds (1–5000). */
-export function proofingBody(value: ProofingValue): { proofing: { enabled: boolean | null; included: number | null; filenames: boolean; notes: boolean } } {
-  return { proofing: { enabled: value.enabled, included: value.included === '' ? null : Number(value.included), filenames: value.filenames, notes: value.notes } };
+export function proofingBody(value: ProofingValue): { proofing: { enabled: boolean | null; included: number | null; filenames: boolean; notes: boolean; retouch: boolean } } {
+  return { proofing: { enabled: value.enabled, included: value.included === '' ? null : Number(value.included), filenames: value.filenames, notes: value.notes, retouch: value.retouch } };
 }

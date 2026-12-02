@@ -6,11 +6,13 @@ import { batch, type Options } from '@repo/db/client';
 import { conditionalAuditStatement } from '@/lib/db/queries/audit_log';
 import { listVisitorSelections } from '@/lib/db/queries/favorite_lists';
 import { deleteNoteStatement, insertStudioReplyStatement, listPhotoNotes, markPhotoNotesReadStatement } from '@/lib/db/queries/photo_comments';
+import { listPhotoRetouch } from '@/lib/db/queries/retouch_requests';
 import { listGalleryVisitors, listPhotoVisitors, VISITOR_LIST_LIMIT } from '@/lib/db/queries/visitors';
 import { requireGallery } from '@/lib/galleries/galleries';
 import { proofingOn } from '@/lib/galleries/gallerySettings';
 
 import { visitorLabel } from './label';
+import { retouchLabel } from './retouch';
 
 /** Where a visitor's selection stands (D7.9): sent, sent then reopened by the client, or not sent yet. */
 export type SelectionStatus = 'submitted' | 'reopened' | 'choosing';
@@ -75,15 +77,28 @@ export async function proofingOverview(galleryId: string, opts?: Options): Promi
 export type StudioNote = { id: string; author: 'visitor' | 'studio'; body: string; createdAt: string; readAt: string | null };
 
 /** One visitor in a photo's drawer: their label, whether they hearted it, and their thread with the studio. */
-export type DrawerVisitor = { id: string; label: string; email: string | null; hearted: boolean; notes: StudioNote[] };
+/** A retouch the visitor asked for (D7.15): its kind and its label ("Other" for a kind no longer listed). */
+export type DrawerRetouch = { kind: string; label: string };
+
+export type DrawerVisitor = { id: string; label: string; email: string | null; hearted: boolean; retouch: DrawerRetouch[]; notes: StudioNote[] };
 
 /**
- * The drawer of one photo (`GET …/photos/[photoId]/proofing`): every visitor who hearted it or wrote on
- * it, oldest first, each with their thread. Retouch requests join in T7.10.
+ * The drawer of one photo (`GET …/photos/[photoId]/proofing`): every visitor who hearted it, wrote on it
+ * or asked for a retouch of it, oldest first, each with their retouch kinds (T7.10) and their thread.
  */
 export async function photoProofing(galleryId: string, photoId: string, opts?: Options): Promise<{ visitors: DrawerVisitor[] }> {
   await requireGallery(galleryId, opts);
-  const [visitors, notes] = await Promise.all([listPhotoVisitors({ galleryId, photoId }, opts), listPhotoNotes({ galleryId, photoId }, opts)]);
+  const [visitors, notes, retouch] = await Promise.all([
+    listPhotoVisitors({ galleryId, photoId }, opts),
+    listPhotoNotes({ galleryId, photoId }, opts),
+    listPhotoRetouch({ galleryId, photoId }, opts),
+  ]);
+  const asked = new Map<string, DrawerRetouch[]>();
+  for (const r of retouch) {
+    const list = asked.get(r.visitor_id) ?? [];
+    list.push({ kind: r.kind, label: retouchLabel(r.kind) });
+    asked.set(r.visitor_id, list);
+  }
   const byVisitor = new Map<string, StudioNote[]>();
   for (const n of notes) {
     const list = byVisitor.get(n.visitor_id) ?? [];
@@ -96,6 +111,7 @@ export async function photoProofing(galleryId: string, photoId: string, opts?: O
       label: visitorLabel({ name: v.name, email: v.email, guestNo: v.guest_no }),
       email: v.name ? v.email : null,
       hearted: v.hearted === 1,
+      retouch: asked.get(v.id) ?? [],
       notes: byVisitor.get(v.id) ?? [],
     })),
   };
