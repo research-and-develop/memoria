@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DrawerVisitor } from '@/lib/proofing/admin';
 
-import { PhotoGrid } from './PhotoGrid';
+import { PhotoGrid, proofingWords } from './PhotoGrid';
 import { PhotoProofingDrawer } from './PhotoProofingDrawer';
 
 /** The studio's side of notes (plan p07 T7.9): the grid's badge and the photo's drawer. */
@@ -28,6 +28,15 @@ const G = 'g1';
 const BASE = `/api/admin/galleries/${G}`;
 const tile = (id: string, over: Record<string, unknown>) => ({ id, filename: `${id}.jpg`, width: 3, height: 2, color: '#777777', hidden: false, status: 'ready', thumbUrl: `/t/${id}`, ...over });
 
+describe('proofingWords (the badge for a screen reader)', () => {
+  it.each([
+    [{ hearts: 1, retouch: 0, notes: 'none' }, '1 visitor’s favourite'],
+    [{ hearts: 2, retouch: 1, notes: 'unread' }, '2 visitors’ favourite, 1 retouch asked for, unread notes'],
+    [{ hearts: 0, retouch: 3, notes: 'read' }, '3 retouches asked for, notes, all read'],
+    [{ hearts: 0, retouch: 0, notes: 'none' }, ''],
+  ] as const)('%j → %s', (photo, words) => expect(proofingWords(photo)).toBe(words));
+});
+
 describe('the grid’s proofing badge', () => {
   beforeEach(() => {
     replies[`GET ${BASE}/photos`] = [
@@ -49,7 +58,7 @@ describe('the grid’s proofing badge', () => {
   it('reads the hearts and whether a note is unread; a photo with neither has no badge', async () => {
     render(<PhotoGrid galleryId={G} setId="s1" coverId={null} version={0} selected={new Set()} onSelectedChange={vi.fn()} />);
     const tiles = await screen.findAllByRole('listitem');
-    expect(tiles[0]).toHaveTextContent('♥ 2 visitors’ favourite unread notes');
+    expect(tiles[0]).toHaveTextContent('2 visitors’ favourite, unread notes');
     expect(tiles[1]).toHaveTextContent('notes, all read');
     expect(tiles[2]).not.toHaveTextContent(/note|♥|retouch/);
     // A retouch alone still marks the photo (T7.10, D7.19).

@@ -194,7 +194,9 @@ describe('the heart badge and the delete warning', () => {
     ];
     render(<PhotoGrid galleryId={G} setId="s1" coverId={null} version={0} selected={new Set()} onSelectedChange={vi.fn()} />);
     const tiles = await screen.findAllByRole('listitem');
-    expect(within(tiles[0]!).getByText('visitors’ favourite', { exact: false }).closest('span.rounded-full')).toHaveTextContent('♥ 2 visitors’ favourite');
+    const badge = within(tiles[0]!).getByText('2 visitors’ favourite').closest('span.rounded-full');
+    expect(badge).toHaveTextContent('♥ 2');
+    expect(within(badge as HTMLElement).getByText('♥ 2')).toHaveAttribute('aria-hidden', 'true');
     expect(within(tiles[1]!).queryByText('♥', { exact: false })).toBeNull();
   });
 

@@ -237,31 +237,34 @@ function DropMark({ side }: { side: 'left' | 'right' }) {
 /** A photo with something to show in its drawer: a heart, a retouch request or a note. */
 const proofed = (photo: ManagerPhoto) => (photo.hearts ?? 0) > 0 || (photo.retouch ?? 0) > 0 || (photo.notes !== undefined && photo.notes !== 'none');
 
-/** "♥ 2", a retouch mark with its count and a note mark (with a dot while one is unread), each with its words for a screen reader. */
+/** What the badge says to a screen reader: its parts joined by commas (the visible marks are hidden from it). Pure. */
+export function proofingWords(photo: Pick<ManagerPhoto, 'hearts' | 'retouch' | 'notes'>): string {
+  const parts: string[] = [];
+  if (photo.hearts) parts.push(`${photo.hearts} ${photo.hearts === 1 ? 'visitor’s favourite' : 'visitors’ favourite'}`);
+  if (photo.retouch) parts.push(`${photo.retouch} ${photo.retouch === 1 ? 'retouch asked for' : 'retouches asked for'}`);
+  if (photo.notes === 'unread') parts.push('unread notes');
+  if (photo.notes === 'read') parts.push('notes, all read');
+  return parts.join(', ');
+}
+
+/** "♥ 2", a retouch mark with its count and a note mark (a dot while one is unread); one phrase for a screen reader. */
 function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
   return (
     <>
-      {photo.hearts ? (
-        <span>
-          <span aria-hidden="true">♥ </span>
-          {photo.hearts}
-          <span className="sr-only">{photo.hearts === 1 ? ' visitor’s favourite' : ' visitors’ favourite'}</span>
-        </span>
-      ) : null}
+      {photo.hearts ? <span aria-hidden="true">{`♥ ${photo.hearts}`}</span> : null}
       {photo.retouch ? (
-        <span className="inline-flex items-center gap-0.5">
+        <span aria-hidden="true" className="inline-flex items-center gap-0.5">
           <Icon name="retouch" size={12} strokeWidth={2.25} />
           {photo.retouch}
-          <span className="sr-only">{photo.retouch === 1 ? ' retouch asked for' : ' retouches asked for'}</span>
         </span>
       ) : null}
       {photo.notes === 'unread' || photo.notes === 'read' ? (
-        <span className="relative inline-flex">
+        <span aria-hidden="true" className="relative inline-flex">
           <Icon name="note" size={12} strokeWidth={2.25} />
-          {photo.notes === 'unread' ? <span aria-hidden="true" className="absolute -right-1 -top-1 size-1.5 rounded-full bg-accent ring-1 ring-scrim" /> : null}
-          <span className="sr-only">{photo.notes === 'unread' ? ' unread notes' : ' notes, all read'}</span>
+          {photo.notes === 'unread' ? <span className="absolute -right-1 -top-1 size-1.5 rounded-full bg-accent ring-1 ring-scrim" /> : null}
         </span>
       ) : null}
+      <span className="sr-only">{proofingWords(photo)}</span>
     </>
   );
 }
