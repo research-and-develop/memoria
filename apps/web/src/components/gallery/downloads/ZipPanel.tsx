@@ -70,7 +70,8 @@ export function ZipPanel({ sets, env }: { sets: readonly { id: string; name: str
   const scope = zip.scope;
   const set = scope.kind === 'set' ? sets.find((s) => s.id === scope.setId) : undefined;
   const total = scope.kind === 'all' ? sets.reduce((sum, s) => sum + s.count, 0) : (set?.count ?? null);
-  const name = scope.kind === 'all' ? 'All photos' : (set?.name ?? 'A set');
+  // Favourites (T9.6): no total (hidden photos are left out by the server), so the text counts files.
+  const name = scope.kind === 'all' ? 'All photos' : scope.kind === 'favourites' ? 'Your favourites' : (set?.name ?? 'A set');
   const running = zip.status === 'running' || zip.status === 'queued';
 
   return (

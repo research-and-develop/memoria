@@ -488,7 +488,7 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - **Paging:**
   - The cursor is base64url of `<set id>|<last sort_key>`. A page never spans two sets: `all` walks the sets in position order, and a page at a set's end may be short or empty.
   - A cursor naming a set that is gone answers 400 ("start again"); another gallery's set yields nothing.
-  - `kind: 'favourites'` answers 400 until T9.6 (M2).
+  - `kind: 'favourites'` answered 400 until T9.6 (M2; built in commit 7).
 - **URLs** (15 min): full size presigns `originals` with `Content-Disposition`. Web size uses the public media URL for a public gallery with a media domain, otherwise a presigned GET of the bucket its delivery names (D6.21).
 - **The edge's media config:**
   - **`packages/platform/mediaConfig.ts`** (`parseMediaConfig`) is import-free and now shared by `parseConfig` and `edgeGalleryConfig`. `EdgeGalleryConfig` gains optional `media` and `hashSalt`.
@@ -582,6 +582,17 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - the panel on the page (Download all/set, the progress against the view's count, Cancel, Retry with one action id) and its words.
 - **Still open:** S9.3 (a 2 GB stream in Chrome with flat memory; parts in Firefox) and Verification 4 need a browser run with a large local gallery.
 
+**Commit 7 (T9.6, M2), lane B, 2026-12-02.**
+- **The route:** `kind: 'favourites'` (`{ action, kind, size, cursor? }`; no photo ids: the browser never lists them) walks the gallery set by set like `all`. It keeps only the photos in the visitor's OWN favourites list (`downloadPageStatement`'s `favouritesOf`: an `EXISTS` on `pk_favorites`, the list found through `uq_favorite_lists_system`), ready and visible, in the gallery's order.
+  - It writes one event of kind `favourites` (`set_id` null) and no per-photo counters (open question 5).
+  - **Cost:** a page reads the set's photos until it has 40 favourites, so a whole favourites ZIP reads about the gallery's photos once. Driving the walk from the list instead would sort every favourite on every request.
+- **The browser:** lane C's `urlQueue` pages favourites by the cursor (only `single` still sends id chunks). The runner names the archive `<Gallery> - Favourites.zip`, flat (no set folders; duplicate names become `(2)`). The panel says *Your favourites* with no total, because hidden photos are left out by the server.
+- ***Download my favourites*** is in the review's top row (`SelectionReview`), shown when the visitor has favourites and a ZIP runner is registered.
+  - `ZipButton` gains `ready`. The click starts the hearts queue's flush (`flushAll`), and the store awaits it after `prepare` and before the first page, so a heart given a moment ago is in the ZIP.
+  - A failed flush does not stop the ZIP: it holds what the server has.
+- **The submitted selection** needs nothing more: a submitted favourites list is the same list (it is locked, not copied).
+- **Tests:** the route (own favourites only, hidden left out, the order across sets, one event, none without favourites), the request parser, the queue's cursor paging, the runner's name and flat entries, the store's `ready`, and the button through `GalleryApp` (the heart's flush before the ZIP's first page).
+
 ## Checklist
 
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
@@ -591,7 +602,7 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)
 - [ ] **M1 done**
-- [ ] M2: T9.6 favourites ZIP
+- [x] M2: T9.6 favourites ZIP
 
 ## Note from Phase 6 M2 (lane A, 2026-11-26)
 

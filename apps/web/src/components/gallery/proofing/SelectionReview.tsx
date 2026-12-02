@@ -7,6 +7,7 @@ import { FormField, Textarea } from '@repo/ui/input';
 import { Progress } from '@repo/ui/progress';
 import { Display, Text } from '@repo/ui/typography';
 
+import { ZipButton } from '../downloads/ZipButton';
 import { ChevronLeftIcon } from '../icons';
 import { thumbUrl, type MediaRoot, type PhotoRef } from '../media';
 import { closeSelection } from '../photoHash';
@@ -79,11 +80,13 @@ export function SelectionReview({
 
   return (
     <section aria-labelledby="selection-title" className="mx-auto flex max-w-content flex-col gap-6 px-4 pb-32 pt-6 sm:px-8">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" onClick={closeSelection}>
           <ChevronLeftIcon className="size-4" />
           Back to the gallery
         </Button>
+        {/* Plan p09 T9.6: the visitor's own favourites as one ZIP, once the hearts queued are saved. */}
+        {count > 0 ? <ZipButton scope={{ kind: 'favourites' }} label="Download my favourites" ready={() => store.flushAll()} /> : null}
       </div>
       <Display size="md" as="h2" id="selection-title" tabIndex={-1} className="focus:outline-none">
         Your selection

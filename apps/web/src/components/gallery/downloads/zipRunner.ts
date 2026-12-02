@@ -40,8 +40,13 @@ export function readResume(value: unknown): ZipResume | null {
   return { from: { cursor, chunk, skip }, nextPart: nextPart as number };
 }
 
-/** The set a *Download set* names; null for *Download all*. */
-const setTitleOf = (job: Pick<ZipBase, 'scope' | 'sets'>) => (job.scope.kind === 'set' ? (job.sets.find((s) => s.id === (job.scope as { setId: string }).setId)?.name ?? 'Photos') : null);
+/** The archive's second part: the set a *Download set* names, `Favourites` (T9.6); null for *Download all*. */
+function setTitleOf(job: Pick<ZipBase, 'scope' | 'sets'>): string | null {
+  const scope = job.scope;
+  if (scope.kind === 'favourites') return 'Favourites';
+  if (scope.kind === 'set') return job.sets.find((s) => s.id === scope.setId)?.name ?? 'Photos';
+  return null;
+}
 
 /** What the panel says when a ZIP stops (the dialogs' refusals are the store's). */
 export function failureMessage(error: DownloadError): string {

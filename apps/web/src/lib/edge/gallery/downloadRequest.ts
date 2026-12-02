@@ -4,9 +4,11 @@
  * - `parseDownloadRequest(text)`: the body, ≤ 4 KB, exactly these keys:
  *   - `{ action, kind: 'single', size, photoIds: [id] }`: one photo;
  *   - `{ action, kind: 'set', size, setId, cursor? }`: the next page of a set, in its order;
- *   - `{ action, kind: 'all', size, cursor? }`: the next page of the gallery, set by set (position order).
+ *   - `{ action, kind: 'all', size, cursor? }`: the next page of the gallery, set by set (position order);
+ *   - `{ action, kind: 'favourites', size, cursor? }` (M2, T9.6): the same walk, only the photos in the
+ *     visitor's own favourites list (read by the server, never sent by the browser).
  *   `action` is the browser's uuid v4 for the whole download (one `download_events` row, D9.7); ids are
- *   lower-case UUIDs. `kind: 'favourites'` is M2 (T9.6) and refused for now. Anything else → 400.
+ *   lower-case UUIDs. Anything else → 400.
  * - The cursor is opaque to the browser: base64url of `<setId>|<last sort_key>`. A page never spans two
  *   sets, so a page at a set's end may be short (even empty): the browser follows `next` until null.
  * - `downloadFileName(photo, size)`: the name the browser saves (the URL's `Content-Disposition` carries
@@ -16,14 +18,15 @@
 export const DOWNLOAD_BATCH = 40;
 export const DOWNLOAD_MAX_BYTES = 4 * 1024;
 
-export type DownloadKind = 'single' | 'set' | 'all';
+export type DownloadKind = 'single' | 'set' | 'all' | 'favourites';
 export type DownloadSize = 'web' | 'full';
 export type DownloadCursor = { setId: string; afterSortKey: string };
 
 export type DownloadRequest =
   | { action: string; kind: 'single'; size: DownloadSize; photoId: string }
   | { action: string; kind: 'set'; size: DownloadSize; setId: string; cursor: DownloadCursor | null }
-  | { action: string; kind: 'all'; size: DownloadSize; cursor: DownloadCursor | null };
+  | { action: string; kind: 'all'; size: DownloadSize; cursor: DownloadCursor | null }
+  | { action: string; kind: 'favourites'; size: DownloadSize; cursor: DownloadCursor | null };
 
 export type ParseDownloadResult = { ok: true; request: DownloadRequest } | { ok: false; message: string };
 
@@ -100,14 +103,14 @@ export function parseDownloadRequest(text: string): ParseDownloadResult {
       if (body.cursor !== undefined && body.cursor !== null && (!cursor || cursor.setId !== body.setId)) return invalid('The download cannot continue. Start it again.');
       return { ok: true, request: { action, kind: 'set', size, setId: body.setId, cursor } };
     }
-    case 'all': {
+    case 'all':
+    case 'favourites': {
+      const kind = body.kind;
       if (!keysOk(body, ['action', 'kind', 'size'], ['cursor'])) return invalid('The request could not be read.');
       const cursor = body.cursor === undefined || body.cursor === null ? null : decodeCursor(body.cursor);
       if (body.cursor !== undefined && body.cursor !== null && !cursor) return invalid('The download cannot continue. Start it again.');
-      return { ok: true, request: { action, kind: 'all', size, cursor } };
+      return { ok: true, request: { action, kind, size, cursor } };
     }
-    case 'favourites':
-      return invalid('Downloading favourites is not available yet.');
     default:
       return invalid('The request could not be read.');
   }

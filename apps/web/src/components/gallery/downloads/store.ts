@@ -21,7 +21,8 @@ import type { IdentityPort } from '../visitor/identity';
  *   pauses it; the visitor's next click (*Continue download*) resumes it from the runner's `resume`.
  */
 export type DownloadSize = 'web' | 'full';
-export type ZipScope = { kind: 'all' } | { kind: 'set'; setId: string };
+/** What a ZIP holds: the whole gallery, one set, or the visitor's own favourites (M2, T9.6). */
+export type ZipScope = { kind: 'all' } | { kind: 'set'; setId: string } | { kind: 'favourites' };
 
 export type ZipBase = {
   action: string;
@@ -66,7 +67,8 @@ export type DownloadStoreDeps = QueueDeps & {
 const FALLBACK = 'The download did not work. Try again.';
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 
-type ZipJob = { base: ZipBase; prepared: Promise<unknown>; resume: unknown | null };
+/** `ready`: what must be done before the first page is asked (the hearts queued, for favourites). */
+type ZipJob = { base: ZipBase; prepared: Promise<unknown>; resume: unknown | null; ready?: Promise<unknown> };
 
 export class DownloadStore {
   private snapshot: DownloadsSnapshot = { single: null, pin: null, message: null, zip: null, queued: 0, zipAvailable: false };
@@ -311,15 +313,19 @@ export class DownloadStore {
     return status === 'running' || status === 'queued' || status === 'paused';
   }
 
-  /** *Download all* / *Download set*: call it IN the click handler. */
-  startZip(request: { scope: ZipScope; size?: DownloadSize }): void {
+  /**
+   * *Download all* / *Download set* / *Download my favourites*: call it IN the click handler. `ready` is
+   * awaited before the run (never before `prepare`): *Download my favourites* passes the proofing
+   * queue's flush, so a heart given a moment ago is in the ZIP.
+   */
+  startZip(request: { scope: ZipScope; size?: DownloadSize; ready?: Promise<unknown> }): void {
     const runner = this.runner;
     const size = request.size ?? this.defaultSize;
     if (!runner || !this.sizes.includes(size)) return;
     const base = this.baseOf(request.scope, size);
     if (this.busyZip()) {
       // Behind the current one; its picker opens now, while the click lasts.
-      this.queue.push({ base, prepared: runner.prepare({ ...base, resume: null }), resume: null });
+      this.queue.push({ base, prepared: runner.prepare({ ...base, resume: null }), resume: null, ready: request.ready });
       this.set({});
       return;
     }
@@ -333,7 +339,7 @@ export class DownloadStore {
       });
       return;
     }
-    void this.runJob({ base, prepared: runner.prepare({ ...base, resume: null }), resume: null });
+    void this.runJob({ base, prepared: runner.prepare({ ...base, resume: null }), resume: null, ready: request.ready });
   }
 
   /** *Continue download* after a dialog: call it IN the click handler. */
@@ -396,6 +402,8 @@ export class DownloadStore {
     } catch {
       return this.finish('cancelled', null);
     }
+    // A failed flush is not a reason to stop: the ZIP holds what the server has.
+    if (job.ready) await job.ready.catch(() => undefined);
     let result: ZipRunResult;
     try {
       result = await runner.run({

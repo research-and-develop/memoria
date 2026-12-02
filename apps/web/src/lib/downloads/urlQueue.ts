@@ -19,7 +19,8 @@ export type DownloadSize = 'web' | 'full';
 export type DownloadScope =
   | { kind: 'all' }
   | { kind: 'set'; setId: string }
-  | { kind: 'single' | 'favourites'; photoIds: readonly string[] };
+  | { kind: 'favourites' }
+  | { kind: 'single'; photoIds: readonly string[] };
 
 /** One file of the answer: `name` is ready to save (the server builds it), `bytes` may be unknown. */
 export type DownloadFile = { photoId: string; setId: string | null; name: string; bytes: number | null; url: string };
@@ -117,9 +118,10 @@ export function failureOf(status: number, errorCode: string | undefined): Downlo
 /** The JSON body of one page request (only the fields the route knows: it refuses unknown ones). */
 export function pageBody(input: QueueInput, at: Pick<Resume, 'cursor' | 'chunk'>): Record<string, unknown> {
   const { action, size, scope } = input;
-  if (scope.kind === 'all') return { action, kind: 'all', size, ...(at.cursor === null ? {} : { cursor: at.cursor }) };
+  // The visitor's favourites (T9.6) walk the gallery like `all`: the server reads their list.
+  if (scope.kind === 'all' || scope.kind === 'favourites') return { action, kind: scope.kind, size, ...(at.cursor === null ? {} : { cursor: at.cursor }) };
   if (scope.kind === 'set') return { action, kind: 'set', size, setId: scope.setId, ...(at.cursor === null ? {} : { cursor: at.cursor }) };
-  return { action, kind: scope.kind, size, photoIds: scope.photoIds.slice(at.chunk * DOWNLOAD_BATCH, (at.chunk + 1) * DOWNLOAD_BATCH) };
+  return { action, kind: 'single', size, photoIds: scope.photoIds.slice(at.chunk * DOWNLOAD_BATCH, (at.chunk + 1) * DOWNLOAD_BATCH) };
 }
 
 /** Retries `run` on a `network` failure after each of `RETRY_DELAYS_MS`; any other failure is final. */
@@ -162,7 +164,7 @@ export function requestPage(deps: QueueDeps, input: QueueInput, at: Pick<Resume,
   });
 }
 
-/** True when the scope pages by id chunks (single, favourites) rather than by the route's cursor. */
+/** True when the scope pages by id chunks (single) rather than by the route's cursor (all, set, favourites). */
 const byIds = (scope: DownloadScope): scope is Extract<DownloadScope, { photoIds: readonly string[] }> => 'photoIds' in scope;
 
 /**

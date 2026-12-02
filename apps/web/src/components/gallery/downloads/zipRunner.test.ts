@@ -100,6 +100,20 @@ describe('run', () => {
     expect(await names(one.saved[0]!.blob)).toEqual(['IMG_1.jpg']);
   });
 
+  it('Download my favourites (T9.6): "<Gallery> - Favourites.zip", flat (no set folders), names de-duplicated; the picker named the same', async () => {
+    const { env: e, saved } = env(DESKTOP, [
+      { files: [file(1, 's1')], next: 'c1' },
+      { files: [{ ...file(2, 's2'), name: 'IMG_1.jpg' }], next: null },
+    ]);
+    expect(await run(createZipRunner(e), base({ scope: { kind: 'favourites' } }), null)).toEqual({ ok: true });
+    expect(saved.map((s) => s.name)).toEqual(['Anna & Tom - Favourites.zip']);
+    expect(await names(saved[0]!.blob)).toEqual(['IMG_1.jpg', 'IMG_1 (2).jpg']);
+
+    const picker = vi.fn<SavePicker>(async () => ({ createWritable: async () => new WritableStream<Uint8Array>() }));
+    void createZipRunner(env(CHROME, [], new Set(), picker).env).prepare({ ...base({ scope: { kind: 'favourites' } }), resume: null });
+    expect(picker.mock.calls[0]![0].suggestedName).toBe('Anna & Tom - Favourites.zip');
+  });
+
   it('a failed photo: the files before it saved as Part 1; Retry with the resume writes Part 2 from that photo', async () => {
     const first = env(DESKTOP, [{ files: [file(1), file(2), file(3)], next: null }], new Set(['p2']));
     const runner = createZipRunner(first.env);

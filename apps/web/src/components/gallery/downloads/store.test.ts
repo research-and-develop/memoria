@@ -264,6 +264,35 @@ describe('ZIPs: the runner contract', () => {
     expect(r.order).toEqual(['prepare:null', 'run:picker:null']);
   });
 
+  it('ready (T9.6: the hearts queued, for favourites): prepare at once in the click, the run only once ready resolves', async () => {
+    const h = harness();
+    const r = runner();
+    h.store.registerZipRunner(r.runner);
+    let saved!: () => void;
+    const ready = new Promise<void>((resolve) => (saved = resolve));
+    h.store.startZip({ scope: { kind: 'favourites' }, ready });
+    expect(r.prepare).toHaveBeenCalledTimes(1);
+    expect(r.prepare.mock.calls[0]![0]).toMatchObject({ scope: { kind: 'favourites' } });
+    await tick();
+    await tick();
+    expect(r.run).not.toHaveBeenCalled();
+    saved();
+    await tick();
+    await tick();
+    expect(r.run).toHaveBeenCalledTimes(1);
+    expect(h.store.getSnapshot().zip).toMatchObject({ status: 'done', scope: { kind: 'favourites' } });
+  });
+
+  it('a failed ready does not stop the ZIP (it holds what the server has)', async () => {
+    const h = harness();
+    const r = runner();
+    h.store.registerZipRunner(r.runner);
+    h.store.startZip({ scope: { kind: 'favourites' }, ready: Promise.reject(new Error('offline')) });
+    await tick();
+    await tick();
+    expect(r.run).toHaveBeenCalledTimes(1);
+  });
+
   it('a closed picker (prepare rejects) cancels silently', async () => {
     const h = harness();
     h.store.registerZipRunner({ prepare: () => Promise.reject(new DOMException('closed', 'AbortError')), run: vi.fn() } as unknown as ZipRunner);

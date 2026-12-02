@@ -75,12 +75,17 @@ describe('pageBody', () => {
     expect(pageBody(input(scope), at)).toEqual(expected);
   });
 
-  it('favourites send ≤ 40 ids per chunk', () => {
+  it('single sends ≤ 40 ids per chunk', () => {
     const ids = Array.from({ length: 95 }, (_, i) => `p${i}`);
-    const chunks = [0, 1, 2].map((chunk) => pageBody(input({ kind: 'favourites', photoIds: ids }), { cursor: null, chunk }).photoIds as string[]);
+    const chunks = [0, 1, 2].map((chunk) => pageBody(input({ kind: 'single', photoIds: ids }), { cursor: null, chunk }).photoIds as string[]);
     expect(chunks.map((c) => c.length)).toEqual([40, 40, 15]);
     expect(chunks.flat()).toEqual(ids);
     expect(DOWNLOAD_BATCH).toBe(40);
+  });
+
+  it('favourites (T9.6) page by the cursor, like all: no ids (the server reads the list)', () => {
+    expect(pageBody(input({ kind: 'favourites' }), { cursor: null, chunk: 0 })).toEqual({ action: ACTION, kind: 'favourites', size: 'full' });
+    expect(pageBody(input({ kind: 'favourites' }), { cursor: 'c2', chunk: 0 })).toEqual({ action: ACTION, kind: 'favourites', size: 'full', cursor: 'c2' });
   });
 });
 
@@ -159,15 +164,27 @@ describe('listFiles', () => {
     expect(net.calls[0]?.body?.cursor).toBe('c3');
   });
 
-  it('pages favourites by id chunks, ignoring next', async () => {
+  it('pages a single scope by id chunks, ignoring next', async () => {
     const ids = Array.from({ length: 41 }, (_, i) => `p${i}`);
     const net = fakeNet([json(200, { data: { files: [file(1)], next: null } }), json(200, { data: { files: [file(2)], next: null } })]);
-    const listed = await collect(listFiles(net.deps, input({ kind: 'favourites', photoIds: ids })));
+    const listed = await collect(listFiles(net.deps, input({ kind: 'single', photoIds: ids })));
     expect(listed.map((l) => [l.file.photoId, l.at.chunk])).toEqual([
       ['p1', 0],
       ['p2', 1],
     ]);
     expect(net.calls.map((c) => (c.body?.photoIds as string[]).length)).toEqual([40, 1]);
+  });
+
+  it('pages favourites by the cursor until next is null, through an empty page at a set boundary', async () => {
+    const net = fakeNet([
+      json(200, { data: { files: [file(1)], next: 'c1' } }),
+      json(200, { data: { files: [], next: 'c2' } }),
+      json(200, { data: { files: [file(2)], next: null } }),
+    ]);
+    const listed = await collect(listFiles(net.deps, input({ kind: 'favourites' })));
+    expect(listed.map((l) => l.file.photoId)).toEqual(['p1', 'p2']);
+    expect(net.calls.map((c) => c.body?.cursor ?? null)).toEqual([null, 'c1', 'c2']);
+    expect(net.calls.every((c) => c.body?.photoIds === undefined)).toBe(true);
   });
 
   it.each([

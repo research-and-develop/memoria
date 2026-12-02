@@ -74,7 +74,7 @@ const error = (status: number, errorCode: string, message: string, deps: EdgeGal
 /** The page a request asks for: what the batch reads (`read`, one more than a page for the set's end) and embeds (`page`). */
 type Plan = { read: Statement; page: Statement; setId: string | null; nextSet: string | null; kind: DownloadRequest['kind'] };
 
-function planOf(request: DownloadRequest, galleryId: string, sets: readonly string[]): Plan | 'unknown-set' | 'empty' {
+function planOf(request: DownloadRequest, galleryId: string, sets: readonly string[], visitorId: string): Plan | 'unknown-set' | 'empty' {
   switch (request.kind) {
     case 'single': {
       const read = downloadPhotoStatement(galleryId, request.photoId);
@@ -90,18 +90,21 @@ function planOf(request: DownloadRequest, galleryId: string, sets: readonly stri
         kind: 'set',
       };
     }
-    case 'all': {
+    case 'all':
+    case 'favourites': {
+      // The visitor's favourites walk the gallery the same way, set by set (T9.6).
+      const only = request.kind === 'favourites' ? visitorId : null;
       const current = request.cursor?.setId ?? sets[0];
       if (!current) return 'empty';
       const index = sets.indexOf(current);
       if (index < 0) return 'unknown-set';
       const after = request.cursor?.afterSortKey ?? '';
       return {
-        read: downloadPageStatement(galleryId, current, after, DOWNLOAD_BATCH + 1),
-        page: downloadPageStatement(galleryId, current, after, DOWNLOAD_BATCH),
+        read: downloadPageStatement(galleryId, current, after, DOWNLOAD_BATCH + 1, only),
+        page: downloadPageStatement(galleryId, current, after, DOWNLOAD_BATCH, only),
         setId: current,
         nextSet: sets[index + 1] ?? null,
-        kind: 'all',
+        kind: request.kind,
       };
     }
   }
@@ -146,7 +149,7 @@ export async function handleDownloadRequest(request: Request, route: DownloadRou
       first = await deps.db.batch<Record<string, unknown>>([
         galleryBySlugStatement(route.slug),
         stateVisitorsStatement(route.slug, candidates),
-        ...(req.kind === 'all' ? [downloadSetsBySlugStatement(route.slug)] : []),
+        ...(req.kind === 'all' || req.kind === 'favourites' ? [downloadSetsBySlugStatement(route.slug)] : []),
       ]);
     } catch {
       throw new Unavailable();
@@ -190,7 +193,7 @@ export async function handleDownloadRequest(request: Request, route: DownloadRou
     }
 
     const sets = ((first[2]?.rows ?? []) as { id: string }[]).map((s) => s.id);
-    const plan = planOf(req, gallery.id, sets);
+    const plan = planOf(req, gallery.id, sets, visitorId);
     if (plan === 'unknown-set') return json(400, { error: 'Invalid parameters', errorCode: 'INVALID_PARAMS', details: { message: 'The download cannot continue. Start it again.' } }, deps);
     if (plan === 'empty') return json(200, { data: { files: [], next: null } satisfies DownloadAnswer }, deps);
 

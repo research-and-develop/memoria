@@ -164,6 +164,51 @@ describe('single downloads on the page', () => {
     expect(screen.getByRole('button', { name: 'Favourite photo 1 of 5' })).toBeTruthy();
   });
 
+  it('Download my favourites (T9.6), in the review: the heart just given is saved first, then the favourites ZIP is asked', async () => {
+    window.history.replaceState(null, '', '/g/maria-jonas-k2m4#selection');
+    const proofCalls: string[] = [];
+    fetchMock.mockImplementation(async (url, init) => {
+      proofCalls.push(String(url));
+      if (url === '/g/maria-jonas-k2m4/proof') {
+        const ops = (JSON.parse(String(init?.body)) as { ops: unknown[] }).ops;
+        return Response.json({ data: { applied: ops.length, refused: [], counts: { favourites: 2, rejected: 0 } } });
+      }
+      if (url === '/g/maria-jonas-k2m4/download') return Response.json({ data: { files: [{ photoId: P1, setId: 's', name: 'IMG_0001.jpg', bytes: 3, url: FILE_URL }], next: null } });
+      if (url === FILE_URL) return new Response(new Blob(['abc'], { type: 'image/jpeg' }));
+      return Response.json({ error: 'Not found', errorCode: 'NOT_FOUND' }, { status: 404 });
+    });
+    mount({
+      purpose: 'selection',
+      downloads: { sizes: ['web'] },
+      me: { ...ME, favourites: [P1] },
+      proofing: { mode: 'favourites', included: null, notes: false, retouch: false, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'site' },
+    });
+    await screen.findByRole('button', { name: 'Download my favourites' });
+    // A heart given a moment ago (queued, not yet saved): the ZIP must include it.
+    window.location.hash = '';
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Favourite photo 2 of 5' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Favourite photo 2 of 5' }));
+    window.location.hash = '#selection';
+    fireEvent.click(await screen.findByRole('button', { name: 'Download my favourites' }));
+    await waitFor(() => expect(saved).toEqual(['Maria & Jonas - Favourites.zip']));
+    const order = proofCalls.filter((u) => u.startsWith('/g/'));
+    expect(order.indexOf('/g/maria-jonas-k2m4/proof')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('/g/maria-jonas-k2m4/proof')).toBeLessThan(order.indexOf('/g/maria-jonas-k2m4/download'));
+    expect(downloadBodies()).toEqual([expect.objectContaining({ kind: 'favourites', size: 'web' })]);
+    expect(downloadBodies()[0]).not.toHaveProperty('photoIds');
+  });
+
+  it('no favourites yet: no Download my favourites', async () => {
+    window.history.replaceState(null, '', '/g/maria-jonas-k2m4#selection');
+    mount({
+      purpose: 'selection',
+      downloads: { sizes: ['web'] },
+      proofing: { mode: 'favourites', included: null, notes: false, retouch: false, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'site' },
+    });
+    await screen.findByRole('heading', { name: 'Your selection' });
+    expect(screen.queryByRole('button', { name: 'Download my favourites' })).toBeNull();
+  });
+
   it('no downloads in the view: no Download anywhere', () => {
     removeView = injectView(pageView({}, { downloads: null }));
     render(<GalleryApp />);

@@ -301,6 +301,40 @@ describe('the answer', () => {
     expect(await events()).toEqual([expect.objectContaining({ kind: 'all', set_id: null, photo_count: 4 })]);
   });
 
+  it('my favourites (T9.6): only MY hearted, visible photos, set by set in the gallery order; one event of kind favourites', async () => {
+    const w = await world({ photos: 4 });
+    const second = '5e700000-0000-4000-8000-0000000000c2';
+    await batch([insertSetStatement({ id: second, galleryId: w.galleryId, name: 'Party', now: NOW.toISOString() })], opts());
+    const more = await makeReadyPhotos(testDb.db, w.galleryId, second, 3);
+    const listOf = async (visitorId: string) =>
+      (await first<{ id: string }>(statement("SELECT id FROM favorite_lists WHERE visitor_id = ? AND kind = 'favourites'", [visitorId]), opts()))!.id;
+    const heart = async (visitorId: string, photos: string[]) => {
+      const list = await listOf(visitorId);
+      for (const p of photos) await run(statement('INSERT INTO favorites (list_id, photo_id, gallery_id, created_at) VALUES (?, ?, ?, ?)', [list, p, w.galleryId, NOW.toISOString()]), opts());
+    };
+    // Mine: two in the first set (one hidden), two in the second, hearted out of order.
+    await heart(w.visitorId, [more[2]!, w.photos[3]!, w.photos[1]!, more[0]!]);
+    await run(statement('UPDATE photos SET hidden = 1 WHERE id = ?', [w.photos[3]!]), opts());
+    // Another visitor's hearts never come with mine.
+    await makeVisitor(testDb.db, w.galleryId, { name: 'Eve', hearts: [w.photos[0]!, more[1]!] });
+
+    const a = await dataOf(await download(setup(), w, { action: ACTION, kind: 'favourites', size: 'full' }));
+    expect(a.files.map((f) => [f.photoId, f.setId])).toEqual([[w.photos[1], w.setId]]);
+    expect(decodeCursor(a.next)).toEqual({ setId: second, afterSortKey: '' });
+    const b = await dataOf(await download(setup(), w, { action: ACTION, kind: 'favourites', size: 'full', cursor: a.next }));
+    expect(b.files.map((f) => f.photoId)).toEqual([more[0], more[2]]);
+    expect(b.next).toBeNull();
+    expect(await events()).toEqual([expect.objectContaining({ id: ACTION, kind: 'favourites', set_id: null, photo_count: 3 })]);
+    expect(await count('photo_downloads')).toBe(0);
+  });
+
+  it('my favourites with none hearted: empty pages to the end, no event', async () => {
+    const w = await world({ photos: 2 });
+    const page = await dataOf(await download(setup(), w, { action: ACTION, kind: 'favourites', size: 'web' }));
+    expect(page).toEqual({ files: [], next: null });
+    expect(await count('download_events')).toBe(0);
+  });
+
   it("a cursor naming a set that is gone → 400 (start again); another gallery's set → nothing", async () => {
     const w = await world();
     const other = await world();

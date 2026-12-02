@@ -163,7 +163,8 @@ POST /g/<slug>/download            worker.ts: same-origin → an mp_ at all → 
   and, for a single photo, its counter. The writes carry `WHERE` the limits hold and embed the same page
   SELECT, so what is written is exactly what is answered, and a limited request writes nothing but its
   hits.
-- **Paging**: a set in its order (`sort_key`, `ix_photos_set_order`), the whole gallery set by set; the
+- **Paging**: a set in its order (`sort_key`, `ix_photos_set_order`), the whole gallery set by set, and
+  the visitor's own favourites the same way (`kind: 'favourites'`: the server reads their list); the
   cursor (`<set id>|<sort_key>`, base64url) never spans two sets, so a page at a set's end may be short.
 - **In the browser** (`components/gallery/downloads/`): `view.downloads` (`{ sizes, pin, identify }`,
   null when nothing can be downloaded; `pin` false once this visitor's `mk_` is valid) drives the buttons.

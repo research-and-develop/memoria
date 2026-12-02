@@ -108,14 +108,23 @@ export function downloadPhotoStatement(galleryId: string, photoId: string): Stat
  * The next `limit` photos of a set after `afterSortKey` (`''` = from the start), in the gallery's order,
  * through `ix_photos_set_order`. A set of another gallery yields nothing (the join). The handler reads
  * `limit + 1` to learn whether the set goes on; the upserts embed the same page with `limit`.
+ *
+ * `favouritesOf` (p09 T9.6, *Download my favourites*): only the photos in THAT visitor's favourites list
+ * of this gallery (`pk_favorites` by the list, found through `uq_favorite_lists_system`). The walk still
+ * follows the set's order, so a page reads the set's photos until it has `limit` favourites.
  */
-export function downloadPageStatement(galleryId: string, setId: string, afterSortKey: string, limit: number): Statement {
+export function downloadPageStatement(galleryId: string, setId: string, afterSortKey: string, limit: number, favouritesOf: string | null = null): Statement {
+  const favourites = favouritesOf
+    ? `AND EXISTS (SELECT 1 FROM favorites f
+         WHERE f.photo_id = p.id
+           AND f.list_id = (SELECT l.id FROM favorite_lists l WHERE l.visitor_id = ? AND l.gallery_id = ? AND l.kind = 'favourites'))`
+    : '';
   return statement(
     `SELECT ${DOWNLOAD_COLUMNS} FROM photos p
      JOIN photo_sets s ON s.id = p.set_id AND s.gallery_id = ?
-     WHERE p.set_id = ? AND p.sort_key > ? AND p.hidden = 0 AND p.status = 'ready'
+     WHERE p.set_id = ? AND p.sort_key > ? AND p.hidden = 0 AND p.status = 'ready' ${favourites}
      ORDER BY p.sort_key
      LIMIT ?`,
-    [galleryId, setId, afterSortKey, Math.min(Math.max(Math.trunc(limit), 1), 41)],
+    [galleryId, setId, afterSortKey, ...(favouritesOf ? [favouritesOf, galleryId] : []), Math.min(Math.max(Math.trunc(limit), 1), 41)],
   );
 }

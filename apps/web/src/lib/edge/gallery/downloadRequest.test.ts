@@ -20,6 +20,12 @@ describe('parseDownloadRequest', () => {
       { action: ACTION, kind: 'set', size: 'full', setId: SET, cursor: { setId: SET, afterSortKey: 'img_0042' } },
     ],
     ['the whole gallery, web size', body({ kind: 'all', size: 'web' }), { action: ACTION, kind: 'all', size: 'web', cursor: null }],
+    ['my favourites (T9.6)', body({ kind: 'favourites' }), { action: ACTION, kind: 'favourites', size: 'full', cursor: null }],
+    [
+      'my favourites, next page',
+      body({ kind: 'favourites', cursor: encodeCursor({ setId: OTHER_SET, afterSortKey: 'k' }) }),
+      { action: ACTION, kind: 'favourites', size: 'full', cursor: { setId: OTHER_SET, afterSortKey: 'k' } },
+    ],
     [
       'the whole gallery, next page',
       body({ kind: 'all', cursor: encodeCursor({ setId: OTHER_SET, afterSortKey: '' }) }),
@@ -38,7 +44,8 @@ describe('parseDownloadRequest', () => {
     ['no size', JSON.stringify({ action: ACTION, kind: 'all' })],
     ['an unknown size', body({ kind: 'all', size: 'original' })],
     ['an unknown kind', body({ kind: 'everything' })],
-    ['favourites (M2, T9.6)', body({ kind: 'favourites', photoIds: [PHOTO] })],
+    ['favourites with photo ids (the server reads the list)', body({ kind: 'favourites', photoIds: [PHOTO] })],
+    ['favourites with a set', body({ kind: 'favourites', setId: SET })],
     ['single: two photos', body({ kind: 'single', photoIds: [PHOTO, PHOTO] })],
     ['single: no photo', body({ kind: 'single', photoIds: [] })],
     ['single: an upper-case id', body({ kind: 'single', photoIds: [PHOTO.toUpperCase()] })],
