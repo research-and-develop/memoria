@@ -840,6 +840,23 @@ Milestones:
   - the client (the parameter stripped, the link and *Copy*).
 - **Left for T7.12b:** shared lists, after lane C's T7.11 named lists.
 
+**T7.11, named lists (lane C, 2026-12-02).** The edge `list` op (insert and delete, `off` for a list not the visitor's, the 2,000 cap, ≤ 3 lists a flush) was already built; this adds the routes and the client. Sharing is T7.12.
+- **Routes**, through `requireVisitor(req, slug, 'lists')` (30 an hour), logging ids only, never the name:
+  - `POST /api/g/[slug]/lists` `{ name }`: 201 with the list.
+  - `PATCH …/lists/[listId]` `{ name }` and `DELETE …/lists/[listId]`: the visitor's own named lists only. Another visitor's list, a system list or a bad id answers 404.
+- **The name** (`parseListName`): NFC, invisible characters removed, spaces collapsed, 1–40 code points.
+- **The caps are in the writes** (`insertNamedListStatement`, `renameNamedListStatement`): ≤ 10 a visitor (`NAMED_LISTS_MAX`, now in the import-free `types.ts`) and no repeated name, case-insensitive. A refusal reads its reason after: 409 `LIST_LIMIT` or `LIST_NAME_TAKEN`. A delete removes the list's `favorites` rows, then the list, in one batch.
+- **Client:**
+  - `takeBatch` keeps a flush to ≤ 3 named lists (a 4th list's op waits, in order), so the edge never refuses the whole flush.
+  - `ProofingStore` gains `lists` (from `me.lists`, optimistic membership), `toggleInList` (a proof op batched with the hearts, rolled back when refused), `createList` (asks who they are first), `renameList` and `deleteList` (which drops that list's queued ops).
+  - Lists never lock (they stay open after a submit) and are hidden in a preview.
+- **The lightbox's panel** is now `PhotoPanel`: *Add to list* (`ListPicker`: a checkbox per list; *New list* creates one and puts the photo in it; at 10, a line instead), then the retouch chips, then the notes. Its toggle names what it holds (`photoPanelLabel`): *Lists*, *Lists & notes*, *Lists & retouch*, *Retouch & notes*, or *Details* for all three.
+- **The review:** the named lists' tabs follow *Favourites* (favourites mode) or lane B's *Approved*, *Rejected* and *Undecided* (approval mode). A list's tab (`ListReview`) shows its photos with *Remove*, *Rename* and *Delete list* (asked first; the photos stay in the gallery). A deleted list's tab falls back to the first. Without lists, favourites mode has no tabs.
+- **Tests:**
+  - the routes (13: requireVisitor first, the name, 40 code points, the name taken, the 10th and 11th list, own lists only, delete with its photos);
+  - the store (6) and the queue's list cap;
+  - the page (14: the label table, ticking a list, New list, ten lists, the review's tabs, Remove, Rename and Delete with the fallback, approval mode's order, no tabs without lists).
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
@@ -852,8 +869,8 @@ Milestones:
 - [x] T7.8 Studio: proofing settings, heart badges, Proofing card
 - [x] T7.9 Notes: threads, reply, unread, digest (M2)
 - [x] T7.10 Retouch requests (M2)
-- [ ] T7.11 Named lists (M3)
-- [ ] T7.12 Shared lists, continue link (M3) (continue link done; shared lists wait for T7.11)
+- [x] T7.11 Named lists (M3; sharing is T7.12)
+- [ ] T7.12 Shared lists, continue link (M3) (continue link done; shared lists next, on T7.11)
 - [x] T7.13 Approval mode (M3)
 - [ ] Verification 1–5 (6 once deployed)
 

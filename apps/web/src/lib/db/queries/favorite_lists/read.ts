@@ -80,3 +80,16 @@ export function getSelection(input: { visitorId: string; galleryId: string }, op
 export function getListInGallery(input: { id: string; galleryId: string }, opts?: Options): Promise<SelectionRow | null> {
   return first<SelectionRow>(statement(`SELECT ${LIST_COLUMNS}, ${VISIBLE_COUNT} FROM favorite_lists l WHERE l.id = ? AND l.gallery_id = ?`, [input.id, input.galleryId]), opts);
 }
+
+/** A visitor's named lists in this gallery: how many, and whether one has this name (case-insensitive). The refusal's reason. */
+export async function namedListFacts(input: { visitorId: string; galleryId: string; name: string; except?: string }, opts?: Options): Promise<{ count: number; taken: boolean }> {
+  const row = await first<{ count: number; taken: number }>(
+    statement(
+      `SELECT count(*) AS count, coalesce(max(lower(name) = lower(?) AND id <> ?), 0) AS taken
+  FROM favorite_lists WHERE gallery_id = ? AND visitor_id = ? AND kind = 'named'`,
+      [input.name, input.except ?? '', input.galleryId, input.visitorId],
+    ),
+    opts,
+  );
+  return { count: row?.count ?? 0, taken: row?.taken === 1 };
+}

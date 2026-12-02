@@ -1,4 +1,4 @@
-import type { ProofOp } from '@/lib/edge/gallery/proofOps';
+import { PROOF_MAX_LISTS, type ProofOp } from '@/lib/edge/gallery/proofOps';
 
 /**
  * The browser's queue of proof ops (plan p07 D7.6): pure. Keyed by target (op, photo, list, kind); the
@@ -33,10 +33,24 @@ export function enqueue(queue: Queue, op: ProofOp, confirmed: (op: ProofOp) => b
   return next;
 }
 
-/** The oldest ≤ 50 ops to send, and what stays queued. */
+/**
+ * The oldest ≤ 50 ops to send, and what stays queued. A flush touches at most 3 named lists (the edge
+ * refuses the whole flush otherwise, D7.7): an op of a 4th list waits for the next one, in order.
+ */
 export function takeBatch(queue: Queue, max = FLUSH_MAX_OPS): { batch: ProofOp[]; rest: Queue } {
-  const entries = [...queue.entries()];
-  return { batch: entries.slice(0, max).map(([, op]) => op), rest: new Map(entries.slice(max)) };
+  const batch: ProofOp[] = [];
+  const rest = new Map<string, ProofOp>();
+  const lists = new Set<string>();
+  for (const [key, op] of queue) {
+    const listFull = op.op === 'list' && !lists.has(op.list) && lists.size >= PROOF_MAX_LISTS;
+    if (batch.length >= max || listFull) {
+      rest.set(key, op);
+      continue;
+    }
+    if (op.op === 'list') lists.add(op.list);
+    batch.push(op);
+  }
+  return { batch, rest };
 }
 
 /**

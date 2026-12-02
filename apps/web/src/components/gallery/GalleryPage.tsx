@@ -28,8 +28,7 @@ import { FavouritesBar } from './proofing/FavouritesBar';
 import { ApprovalButtons } from './proofing/ApprovalButtons';
 import { HeartButton } from './proofing/HeartButton';
 import { IdentifyDialog } from './proofing/IdentifyDialog';
-import { NotesPanel } from './proofing/NotesPanel';
-import { RetouchChips } from './proofing/RetouchChips';
+import { PhotoPanel, photoPanelOf } from './proofing/PhotoPanel';
 import { SelectionReview } from './proofing/SelectionReview';
 import { ProofingStore, browserDeps } from './proofing/store';
 import { SETS_ID, SetNav } from './SetNav';
@@ -80,6 +79,8 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, [store]);
   const reviewing = useSelectionHash() && store !== null;
+  // The lightbox's photo panel (lists, retouch, notes) and its toggle's name; none when it holds nothing.
+  const panelLabel = photoPanelOf(store);
 
   // Who the visitor is (p09 D9.4): the proofing store on a gallery with hearts, else a store of its own
   // when the gallery offers downloads. One identity serves both.
@@ -315,17 +316,8 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
                 }
                 onFavourite={store?.heartsShown ? (photo) => store.toggleHeart(photo.id) : undefined}
                 onVerdict={store?.verdictsShown ? (photo, value) => store.setVerdict(photo.id, value) : undefined}
-                notes={
-                  store && (store.notesShown || store.retouchShown)
-                    ? (photo) => (
-                        <div className="flex flex-col gap-6">
-                          <RetouchChips photoId={photo.id} />
-                          {store.notesShown ? <NotesPanel photoId={photo.id} studioName={view.studio.name} /> : null}
-                        </div>
-                      )
-                    : undefined
-                }
-                notesLabel={store?.notesShown && store.retouchShown ? 'Retouch & notes' : store?.retouchShown ? 'Retouch' : 'Notes'}
+                notes={store && panelLabel ? (photo) => <PhotoPanel photoId={photo.id} studioName={view.studio.name} notes={store.notesShown} /> : undefined}
+                notesLabel={panelLabel ?? undefined}
                 download={downloads ? (photo, label) => <PhotoDownload photoId={photo.id} label={label} variant="lightbox" /> : undefined}
               />
             ) : null}

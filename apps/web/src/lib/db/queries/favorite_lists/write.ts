@@ -1,5 +1,7 @@
 import { statement, type Statement } from '@repo/db/client';
 
+import { NAMED_LISTS_MAX } from './types';
+
 /**
  * A visitor's two system lists (identify, D7.3), in the batch after `insertVisitorStatement`: they
  * read the visitor row, so a visitor the batch did not insert gets no lists (0 rows, no FK error).
@@ -54,4 +56,44 @@ export function reopenSelectionStatement(input: { visitorId: string; galleryId: 
   WHERE visitor_id = ? AND gallery_id = ? AND kind = 'favourites' AND submitted_at IS NOT NULL`,
     [input.now, input.now, input.visitorId, input.galleryId],
   );
+}
+
+
+/**
+ * A new named list (D7.17), checked in the write: the visitor's row in this gallery, fewer than 10
+ * named lists, none with the same name (case-insensitive). `changes() = 0` = refused (the caller reads
+ * which reason after).
+ */
+export function insertNamedListStatement(input: { id: string; visitorId: string; galleryId: string; name: string; now: string }): Statement {
+  return statement(
+    `INSERT INTO favorite_lists (id, gallery_id, visitor_id, kind, name, created_at, updated_at)
+  SELECT ?, v.gallery_id, v.id, 'named', ?, ?, ? FROM visitors v
+  WHERE v.id = ? AND v.gallery_id = ?
+    AND (SELECT count(*) FROM favorite_lists WHERE gallery_id = v.gallery_id AND visitor_id = v.id AND kind = 'named') < ?
+    AND NOT EXISTS (SELECT 1 FROM favorite_lists WHERE gallery_id = v.gallery_id AND visitor_id = v.id AND kind = 'named' AND lower(name) = lower(?))`,
+    [input.id, input.name, input.now, input.now, input.visitorId, input.galleryId, NAMED_LISTS_MAX, input.name],
+  );
+}
+
+/** Rename one of the visitor's own named lists; another name of theirs taken (case-insensitive) → no change. */
+export function renameNamedListStatement(input: { id: string; visitorId: string; galleryId: string; name: string; now: string }): Statement {
+  return statement(
+    `UPDATE favorite_lists SET name = ?, updated_at = ?
+  WHERE id = ? AND visitor_id = ? AND gallery_id = ? AND kind = 'named'
+    AND NOT EXISTS (SELECT 1 FROM favorite_lists o WHERE o.gallery_id = favorite_lists.gallery_id AND o.visitor_id = favorite_lists.visitor_id
+      AND o.kind = 'named' AND o.id <> favorite_lists.id AND lower(o.name) = lower(?))`,
+    [input.name, input.now, input.id, input.visitorId, input.galleryId, input.name],
+  );
+}
+
+/**
+ * Delete one of the visitor's own named lists (D7.17): its photos first (the FK), then the list, in one
+ * batch; both conditioned on the list being theirs, so another visitor's id deletes nothing.
+ */
+export function deleteNamedListStatements(input: { id: string; visitorId: string; galleryId: string }): Statement[] {
+  const own = `SELECT id FROM favorite_lists WHERE id = ? AND visitor_id = ? AND gallery_id = ? AND kind = 'named'`;
+  return [
+    statement(`DELETE FROM favorites WHERE list_id IN (${own})`, [input.id, input.visitorId, input.galleryId]),
+    statement(`DELETE FROM favorite_lists WHERE id IN (${own})`, [input.id, input.visitorId, input.galleryId]),
+  ];
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ProofOp } from '@/lib/edge/gallery/proofOps';
 import type { ViewProofing } from '@/lib/edge/gallery/view';
 import type { VisitorState } from '@/lib/proofing/state';
 
@@ -83,6 +84,21 @@ describe('the queue (D7.6)', () => {
     const back = requeue(newer, batch);
     expect(back.size).toBe(60);
     expect(back.get(opKey({ op: 'heart', photo: 'p1', on: true }))).toEqual({ op: 'heart', photo: 'p1', on: false });
+  });
+
+  it('a batch touches at most 3 named lists (the edge refuses more): a 4th list waits, in order (T7.11)', () => {
+    const q = new Map<string, ProofOp>();
+    const add = (op: ProofOp) => q.set(opKey(op), op);
+    add({ op: 'list', list: 'l1', photo: 'p1', on: true });
+    add({ op: 'list', list: 'l2', photo: 'p1', on: true });
+    add({ op: 'heart', photo: 'p2', on: true });
+    add({ op: 'list', list: 'l3', photo: 'p1', on: true });
+    add({ op: 'list', list: 'l4', photo: 'p1', on: true });
+    add({ op: 'list', list: 'l1', photo: 'p3', on: true });
+    add({ op: 'heart', photo: 'p4', on: true });
+    const { batch, rest } = takeBatch(q);
+    expect(batch.map((o) => opKey(o))).toEqual(['list|l1|p1', 'list|l2|p1', 'heart|p2', 'list|l3|p1', 'list|l1|p3', 'heart|p4']);
+    expect([...rest.keys()]).toEqual(['list|l4|p1']);
   });
 });
 
@@ -371,5 +387,81 @@ describe('retouch requests (T7.10, D7.15)', () => {
     const h = harness({ me: { ...ME, retouch: { [p(1)]: ['crop'] } } });
     await h.store.forget();
     expect(h.store.getSnapshot().retouch.size).toBe(0);
+  });
+});
+
+describe('named lists (T7.11, D7.17)', () => {
+  const WITH_LISTS: VisitorState = { ...ME, lists: [{ id: 'l1', name: 'Album', shared: false, photos: [p(1)] }] };
+  const sent = (h: ReturnType<typeof harness>) => (h.calls.at(-1)?.body as { ops: unknown[] }).ops;
+  const listOf = (h: ReturnType<typeof harness>, id: string) => h.store.getSnapshot().lists.find((l) => l.id === id);
+
+  it('the page’s lists; a photo in or out is optimistic and rides the proof batch', async () => {
+    const h = harness({ me: WITH_LISTS });
+    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l1', name: 'Album', photos: [p(1)] }]);
+    h.store.toggleInList('l1', p(2));
+    h.store.toggleInList('l1', p(1));
+    expect(listOf(h, 'l1')!.photos).toEqual([p(2)]);
+    await h.tick();
+    expect(sent(h)).toEqual([
+      { op: 'list', list: 'l1', photo: p(2), on: true },
+      { op: 'list', list: 'l1', photo: p(1), on: false },
+    ]);
+  });
+
+  it('a refused op rolls back; lists stay open after a submit', async () => {
+    const refused = Response.json({ data: { applied: 0, refused: [{ i: 0, reason: 'cap' }], counts: { favourites: 1, rejected: 0 } } });
+    const h = harness({ me: { ...WITH_LISTS, selection: { ...ME.selection, submittedAt: '2026-12-02T10:00:00.000Z' } }, answers: [refused] });
+    h.store.toggleInList('l1', p(2));
+    expect(listOf(h, 'l1')!.photos).toEqual([p(1), p(2)]);
+    await h.tick();
+    expect(listOf(h, 'l1')!.photos).toEqual([p(1)]);
+    expect(h.store.getSnapshot().message).toBe(REFUSAL_MESSAGES.cap);
+  });
+
+  it('createList POSTs the name and adds the list; a refusal says why', async () => {
+    const h = harness({
+      answers: [
+        Response.json({ data: { id: 'l2', name: 'Grandma', shared: false, photos: [] } }, { status: 201 }),
+        Response.json({ error: 'x', errorCode: 'LIST_LIMIT', details: { field: 'name', message: 'You can have up to 10 lists.' } }, { status: 409 }),
+      ],
+    });
+    expect(await h.store.createList('Grandma')).toEqual({ ok: true, id: 'l2' });
+    expect(h.calls[0]).toMatchObject({ url: '/api/g/s-1/lists', init: { method: 'POST' }, body: { name: 'Grandma' } });
+    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l2', name: 'Grandma', photos: [] }]);
+    expect(await h.store.createList('One more')).toEqual({ ok: false, field: 'name', message: 'You can have up to 10 lists.' });
+  });
+
+  it('someone not yet identified is asked first; nothing is sent', async () => {
+    const h = harness({ me: null });
+    expect((await h.store.createList('Album')).ok).toBe(false);
+    expect(h.store.getSnapshot().identify).toBe('first');
+    expect(h.calls).toEqual([]);
+  });
+
+  it('renameList PATCHes; deleteList DELETEs and drops the list’s queued changes', async () => {
+    const h = harness({
+      me: WITH_LISTS,
+      answers: [Response.json({ data: { id: 'l1', name: 'Wedding album' } }), Response.json({ data: { id: 'l1' } })],
+    });
+    expect(await h.store.renameList('l1', 'Wedding album')).toEqual({ ok: true, id: 'l1' });
+    expect(listOf(h, 'l1')!.name).toBe('Wedding album');
+    h.store.toggleInList('l1', p(3));
+    expect(h.store.getSnapshot().pending).toBe(1);
+    expect(await h.store.deleteList('l1')).toEqual({ ok: true, id: 'l1' });
+    expect(h.calls.map((c) => [c.url, c.init.method])).toEqual([
+      ['/api/g/s-1/lists/l1', 'PATCH'],
+      ['/api/g/s-1/lists/l1', 'DELETE'],
+    ]);
+    expect(h.store.getSnapshot()).toMatchObject({ lists: [], pending: 0 });
+  });
+
+  it('not offered in a preview; Not you? clears them', async () => {
+    const preview = harness({ me: WITH_LISTS, proofing: { readOnly: true } });
+    expect(preview.store.listsShown).toBe(false);
+    preview.store.toggleInList('l1', p(2));
+    expect(preview.store.getSnapshot().pending).toBe(0);
+    const h = harness({ me: WITH_LISTS });
+    await h.store.forget();
+    expect(h.store.getSnapshot().lists).toEqual([]);
   });
 });

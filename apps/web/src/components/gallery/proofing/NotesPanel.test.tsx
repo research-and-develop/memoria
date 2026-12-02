@@ -9,7 +9,7 @@ import { GalleryApp } from '../GalleryApp';
 import { resetPreviewToken } from '../hooks';
 
 /** Notes in the lightbox (plan p07 T7.9, D7.14): the visitor's thread on the photo shown, through the store. */
-// Retouch off: with both on, the toggle reads "Retouch & notes" (RetouchChips.test.tsx).
+// Retouch off: the panel holds the lists and the notes, "Lists & notes" (PhotoPanel.tsx).
 const PROOFING: ViewProofing = { mode: 'favourites', included: 50, notes: true, retouch: false, filenames: false, identify: 'name', readOnly: false, turnstileSiteKey: 'site' };
 const P2 = photo(2)[0];
 const ME: VisitorState = {
@@ -70,11 +70,11 @@ describe('notes in the lightbox', () => {
   it('Notes opens the photo’s thread (loaded on open); a note sent joins it; keys typed stay in the box', async () => {
     const viewer = mount();
     expect(notesCalls()).toEqual([]);
-    const toggle = within(viewer).getByRole('button', { name: 'Notes' });
+    const toggle = within(viewer).getByRole('button', { name: 'Lists & notes' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const panel = within(viewer).getByRole('complementary', { name: 'Notes' });
+    const panel = within(viewer).getByRole('complementary', { name: 'Lists & notes' });
     expect(await within(panel).findByText('Of course, Maria.')).toBeInTheDocument();
     expect(within(panel).getByText('Lumen Studio', { selector: 'span' })).toBeInTheDocument();
     expect(notesCalls()).toEqual([{ url: `${NOTES_URL}?photo_id=${P2}`, method: 'GET', body: null }]);
@@ -95,8 +95,8 @@ describe('notes in the lightbox', () => {
 
   it('someone not yet identified is asked who they are before a first note; nothing is read', async () => {
     const viewer = mount({}, null);
-    fireEvent.click(within(viewer).getByRole('button', { name: 'Notes' }));
-    const panel = within(viewer).getByRole('complementary', { name: 'Notes' });
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Lists & notes' }));
+    const panel = within(viewer).getByRole('complementary', { name: 'Lists & notes' });
     expect(within(panel).queryByRole('textbox')).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: 'Write a note' }));
     expect(await screen.findByRole('dialog', { name: /who/i })).toBeInTheDocument();
@@ -108,6 +108,6 @@ describe('notes in the lightbox', () => {
     ['read-only', { readOnly: true }],
   ])('a gallery %s has no Notes button', (_label, proofing) => {
     const viewer = mount(proofing);
-    expect(within(viewer).queryByRole('button', { name: 'Notes' })).toBeNull();
+    expect(within(viewer).queryByRole('button', { name: /notes/i })).toBeNull();
   });
 });

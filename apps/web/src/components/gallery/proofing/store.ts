@@ -44,7 +44,29 @@ export type ProofingSnapshot = {
   busy: 'submit' | 'reopen' | null;
   /** The retouch chips the visitor sees as asked (optimistic), as `retouchKey(photo, kind)` (D7.15). */
   retouch: ReadonlySet<string>;
+  /** Named lists (D7.17), oldest first, each with its photos as the visitor sees them (optimistic). */
+  lists: readonly ListState[];
 };
+
+/** A named list in the snapshot. */
+export type ListState = { id: string; name: string; photos: readonly string[] };
+
+export type ListResult = { ok: true; id: string } | { ok: false; field: string | null; message: string };
+
+const memberKey = (listId: string, photoId: string) => `${listId}|${photoId}`;
+
+/** The photos with `photoId` in (appended) or out. */
+const withMember = (photos: readonly string[], photoId: string, on: boolean): string[] => (on ? (photos.includes(photoId) ? [...photos] : [...photos, photoId]) : photos.filter((p) => p !== photoId));
+
+function listStates(me: VisitorState | null): ListState[] {
+  return (me?.lists ?? []).map((l) => ({ id: l.id, name: l.name, photos: [...l.photos] }));
+}
+
+function memberKeys(me: VisitorState | null): Set<string> {
+  const keys = new Set<string>();
+  for (const l of me?.lists ?? []) for (const photo of l.photos) keys.add(memberKey(l.id, photo));
+  return keys;
+}
 
 /** One retouch request in `ProofingSnapshot.retouch`. */
 export const retouchKey = (photoId: string, kind: string) => `${photoId}|${kind}`;
@@ -84,6 +106,8 @@ export class ProofingStore implements IdentityPort {
   private pendingVerdict: { photo: string; value: Verdict } | null = null;
   /** Approval mode (D7.18): what the server last confirmed as rejected. */
   private confirmedRejected: Set<string>;
+  /** Named lists (D7.17): the memberships the server last confirmed, as `list|photo`. */
+  private confirmedMembers: Set<string>;
   /** Other features waiting for the identify dialog's answer (`askIdentity`: a download, p09 D9.4). */
   private asked: ((ok: boolean) => void)[] = [];
   private settled: (() => void)[] = [];
@@ -95,6 +119,7 @@ export class ProofingStore implements IdentityPort {
     this.confirmed = new Set(input.me?.favourites ?? []);
     this.confirmedRetouch = retouchKeys(input.me);
     this.confirmedRejected = new Set(input.me?.rejected ?? []);
+    this.confirmedMembers = memberKeys(input.me);
     this.snapshot = {
       me: input.me,
       favourites: new Set(this.confirmed),
@@ -105,6 +130,7 @@ export class ProofingStore implements IdentityPort {
       identify: null,
       busy: null,
       retouch: new Set(this.confirmedRetouch),
+      lists: listStates(input.me),
     };
   }
 
@@ -192,8 +218,74 @@ export class ProofingStore implements IdentityPort {
     this.schedule();
   }
 
+  // ── named lists (plan p07 T7.11, D7.17) ──────────────────────────────────
+
+  /** Lists are offered: a published gallery (they never lock and are never submitted). */
+  get listsShown(): boolean {
+    return !this.input.proofing.readOnly;
+  }
+
+  /** Put the photo in (or take it out of) one of the visitor's lists: a proof op, batched with the hearts. */
+  toggleInList(listId: string, photoId: string): void {
+    const list = this.snapshot.lists.find((l) => l.id === listId);
+    if (!this.listsShown || !list) return;
+    this.setMember(listId, photoId, !list.photos.includes(photoId));
+  }
+
+  private setMember(listId: string, photoId: string, on: boolean): void {
+    const lists = this.snapshot.lists.map((l) => (l.id === listId ? { ...l, photos: withMember(l.photos, photoId, on) } : l));
+    this.queue = enqueue(this.queue, { op: 'list', list: listId, photo: photoId, on }, (op) => op.op === 'list' && op.on === this.confirmedMembers.has(memberKey(op.list, op.photo)));
+    this.attempts = 0;
+    this.set({ lists, failed: false });
+    this.schedule();
+  }
+
+  /** A new list (≤ 10, 1–40 characters): asks who they are first when needed. */
+  async createList(name: string): Promise<ListResult> {
+    if (!this.canWriteNotes()) {
+      this.askIdentify();
+      return { ok: false, field: null, message: 'Tell us who you are first.' };
+    }
+    const { status, body } = await this.call<{ id: string; name: string }>(`/api/g/${this.input.slug}/lists`, 'POST', { name });
+    if (status === 201 && body.data) {
+      const created = body.data;
+      this.set({ lists: [...this.snapshot.lists, { id: created.id, name: created.name, photos: [] }] });
+      return { ok: true, id: created.id };
+    }
+    return this.listFailed(status, body);
+  }
+
+  async renameList(listId: string, name: string): Promise<ListResult> {
+    const { status, body } = await this.call<{ id: string; name: string }>(`/api/g/${this.input.slug}/lists/${listId}`, 'PATCH', { name });
+    if (status === 200 && body.data) {
+      const renamed = body.data;
+      this.set({ lists: this.snapshot.lists.map((l) => (l.id === listId ? { ...l, name: renamed.name } : l)) });
+      return { ok: true, id: listId };
+    }
+    return this.listFailed(status, body);
+  }
+
+  /** Delete a list and its photos; queued changes to it are dropped (the server would refuse them). */
+  async deleteList(listId: string): Promise<ListResult> {
+    const { status, body } = await this.call<{ id: string }>(`/api/g/${this.input.slug}/lists/${listId}`, 'DELETE', {});
+    if (status === 200 || status === 404) {
+      this.queue = new Map([...this.queue].filter(([, op]) => !(op.op === 'list' && op.list === listId)));
+      for (const key of [...this.confirmedMembers]) if (key.startsWith(`${listId}|`)) this.confirmedMembers.delete(key);
+      this.set({ lists: this.snapshot.lists.filter((l) => l.id !== listId) });
+      return { ok: true, id: listId };
+    }
+    return this.listFailed(status, body);
+  }
+
+  private listFailed(status: number, body: Envelope<unknown>): ListResult {
+    if (status === 401 && body.errorCode === 'NOT_IDENTIFIED') this.set({ me: null, identify: 'first' });
+    else if (status === 401 && body.errorCode === 'GALLERY_LOCKED') this.deps.reload();
+    return { ok: false, field: body.details?.field ?? null, message: body.details?.message ?? (status === 429 ? 'Too many changes for now. Try again later.' : FALLBACK) };
+  }
+
   /** Ops not saved: back to what the server holds, unless a newer op for the same target is queued (it decides). */
-  private rollBack(ops: readonly ProofOp[], favourites: Set<string>, retouch: Set<string>, rejected: Set<string>): void {
+  private rollBack(ops: readonly ProofOp[], favourites: Set<string>, retouch: Set<string>, rejected: Set<string>): readonly ListState[] {
+    let lists = this.snapshot.lists;
     for (const op of ops) {
       if (this.queue.has(opKey(op))) continue;
       if (op.op === 'verdict') {
@@ -209,8 +301,12 @@ export class ProofingStore implements IdentityPort {
         const key = retouchKey(op.photo, op.kind);
         if (this.confirmedRetouch.has(key)) retouch.add(key);
         else retouch.delete(key);
+      } else if (op.op === 'list') {
+        const on = this.confirmedMembers.has(memberKey(op.list, op.photo));
+        lists = lists.map((l) => (l.id === op.list ? { ...l, photos: withMember(l.photos, op.photo, on) } : l));
       }
     }
+    return lists;
   }
 
   // ── hearts ────────────────────────────────────────────────────────────────
@@ -341,29 +437,26 @@ export class ProofingStore implements IdentityPort {
       const back: ProofOp[] = [];
       batch.forEach((op, i) => {
         const reason = refused.get(i);
-        if (op.op !== 'heart' && op.op !== 'retouch' && op.op !== 'verdict') return;
         if (reason === undefined) {
           if (op.op === 'verdict') {
             this.confirmed.delete(op.photo);
             this.confirmedRejected.delete(op.photo);
             if (op.value === 'approve') this.confirmed.add(op.photo);
             if (op.value === 'reject') this.confirmedRejected.add(op.photo);
-          } else if (op.op === 'heart') {
-            if (op.on) this.confirmed.add(op.photo);
-            else this.confirmed.delete(op.photo);
           } else {
-            const key = retouchKey(op.photo, op.kind);
-            if (op.on) this.confirmedRetouch.add(key);
-            else this.confirmedRetouch.delete(key);
+            const [set, key] =
+              op.op === 'heart' ? [this.confirmed, op.photo] : op.op === 'retouch' ? [this.confirmedRetouch, retouchKey(op.photo, op.kind)] : [this.confirmedMembers, memberKey(op.list, op.photo)];
+            if (op.on) set.add(key);
+            else set.delete(key);
           }
           return;
         }
         reasons.add(reason);
         back.push(op);
       });
-      this.rollBack(back, favourites, retouch, rejected);
+      const lists = this.rollBack(back, favourites, retouch, rejected);
       const message = [...reasons].map((r) => REFUSAL_MESSAGES[r] ?? FALLBACK).join(' ') || null;
-      this.set({ favourites, retouch, rejected, failed: false, ...(message ? { message } : {}) });
+      this.set({ favourites, retouch, rejected, lists, failed: false, ...(message ? { message } : {}) });
       return 'next';
     }
     const code = body.errorCode;
@@ -382,8 +475,8 @@ export class ProofingStore implements IdentityPort {
       const favourites = new Set(this.snapshot.favourites);
       const retouch = new Set(this.snapshot.retouch);
       const rejected = new Set(this.snapshot.rejected);
-      this.rollBack(batch, favourites, retouch, rejected);
-      this.set({ favourites, retouch, rejected, message: FALLBACK });
+      const lists = this.rollBack(batch, favourites, retouch, rejected);
+      this.set({ favourites, retouch, rejected, lists, message: FALLBACK });
       return 'next';
     }
     this.queue = requeue(this.queue, batch);
@@ -436,7 +529,7 @@ export class ProofingStore implements IdentityPort {
 
   // ── who you are ───────────────────────────────────────────────────────────
 
-  private async call<T>(url: string, method: 'POST' | 'PATCH', body: unknown): Promise<{ status: number; body: Envelope<T> }> {
+  private async call<T>(url: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown): Promise<{ status: number; body: Envelope<T> }> {
     try {
       const res = await this.deps.fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
       return { status: res.status, body: (await res.json().catch(() => ({}))) as Envelope<T> };
@@ -467,8 +560,9 @@ export class ProofingStore implements IdentityPort {
       this.confirmed = new Set(me.favourites);
       this.confirmedRetouch = retouchKeys(me);
       this.confirmedRejected = new Set(me.rejected);
+      this.confirmedMembers = memberKeys(me);
     }
-    this.set({ me, identify: null, failed: false, message: null });
+    this.set({ me, identify: null, failed: false, message: null, ...(more ? {} : { lists: listStates(me) }) });
     this.answerAsked(true);
     const heart = this.pendingHeart;
     const chip = this.pendingRetouch;
@@ -499,7 +593,8 @@ export class ProofingStore implements IdentityPort {
     this.confirmed = new Set();
     this.confirmedRetouch = new Set();
     this.confirmedRejected = new Set();
-    this.set({ me: null, favourites: new Set(), retouch: new Set(), rejected: new Set(), failed: false, message: null });
+    this.confirmedMembers = new Set();
+    this.set({ me: null, favourites: new Set(), retouch: new Set(), rejected: new Set(), lists: [], failed: false, message: null });
   }
 
   // ── notes on photos (plan p07 T7.9, D7.14) ────────────────────────────────

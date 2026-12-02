@@ -62,10 +62,10 @@ afterEach(() => {
 const chip = (panel: HTMLElement, name: string) => within(panel).getByRole('button', { name });
 
 describe('retouch chips in the lightbox', () => {
-  it('Retouch & notes opens the chips (the saved one pressed) above the thread; a press is a proof op', async () => {
+  it('Details opens the chips (the saved one pressed) between the lists and the thread; a press is a proof op', async () => {
     const viewer = mount();
-    fireEvent.click(within(viewer).getByRole('button', { name: 'Retouch & notes' }));
-    const panel = within(viewer).getByRole('complementary', { name: 'Retouch & notes' });
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Details' }));
+    const panel = within(viewer).getByRole('complementary', { name: 'Details' });
     const group = within(panel).getByRole('region', { name: 'Ask for a retouch' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Remove object', 'Black & white', 'Brighter', 'Crop tighter', 'Skin softening']);
     expect(chip(group, 'Crop tighter')).toHaveAttribute('aria-pressed', 'true');
@@ -86,23 +86,28 @@ describe('retouch chips in the lightbox', () => {
 
   it('a submitted selection locks them, with the reason', () => {
     const viewer = mount({}, { ...ME, selection: { ...ME.selection, submittedAt: '2026-12-02T10:00:00.000Z', submitCount: 1 } });
-    fireEvent.click(within(viewer).getByRole('button', { name: 'Retouch & notes' }));
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Details' }));
     const group = within(viewer).getByRole('region', { name: 'Ask for a retouch' });
     expect(within(group).getAllByRole('button').every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
     expect(within(group).getByText('Your selection is submitted. Choose Make a change to edit it.')).toBeInTheDocument();
   });
 
   it.each([
-    [{ notes: false }, 'Retouch', true],
-    [{ retouch: false }, 'Notes', false],
+    [{ notes: false }, 'Lists & retouch', true],
+    [{ retouch: false }, 'Lists & notes', false],
   ])('the toggle names what the panel holds (%j → %s)', (proofing, label, chips) => {
     const viewer = mount(proofing);
     fireEvent.click(within(viewer).getByRole('button', { name: label }));
     expect(within(viewer).queryByRole('region', { name: 'Ask for a retouch' }) !== null).toBe(chips);
   });
 
-  it('no panel when both are off', () => {
+  it('with both off the panel holds the lists alone', () => {
     const viewer = mount({ notes: false, retouch: false });
-    expect(within(viewer).queryByRole('button', { name: /Retouch|Notes/ })).toBeNull();
+    expect(within(viewer).getByRole('button', { name: 'Lists' })).toBeInTheDocument();
+  });
+
+  it('a preview has no panel', () => {
+    const viewer = mount({ readOnly: true });
+    expect(within(viewer).queryByRole('button', { name: /Lists|Retouch|Notes|Details/ })).toBeNull();
   });
 });

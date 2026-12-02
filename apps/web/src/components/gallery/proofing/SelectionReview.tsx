@@ -15,6 +15,7 @@ import { closeSelection } from '../photoHash';
 import { ApprovalButtons } from './ApprovalButtons';
 import { ContinueLink } from './ContinueLink';
 import { useProofing, useProofingStore } from './context';
+import { ListReview } from './ListReview';
 
 export const UNDO_MS = 6000;
 
@@ -51,6 +52,9 @@ export function selectionStatus(count: number, included: number | null): { text:
  * Approval mode (D7.18): three counts and tabs, *Approved* (the selection that is submitted), *Rejected*
  * and *Undecided* (`all`: every photo of the gallery, which the page loads while the review is open;
  * `total`: the sets' counts). Each tile carries the Approve and Reject buttons instead of *Remove*.
+ *
+ * Named lists (T7.11, D7.17): a tab each after those (after *Favourites* in favourites mode), showing the
+ * list with *Remove*, *Rename* and *Delete list* (`ListReview`). Lists are never submitted.
  */
 export function SelectionReview({
   studioName,
@@ -72,7 +76,8 @@ export function SelectionReview({
   const [note, setNote] = useState(state?.me?.selection.note ?? '');
   const [removed, setRemoved] = useState<string | null>(null);
   const undoTimer = useRef<number | null>(null);
-  const [tab, setTab] = useState<ReviewTab>('approved');
+  // A verdict tab, 'selection' (favourites mode), or a named list's id (T7.11).
+  const [tab, setTab] = useState<string>('approved');
 
   useEffect(() => {
     document.getElementById('selection-title')?.focus();
@@ -95,7 +100,14 @@ export function SelectionReview({
     rejected: [...state.rejected],
     undecided: all.filter((p) => !state.favourites.has(p.id) && !state.rejected.has(p.id)).map((p) => p.id),
   };
-  const shown = approval ? tabIds[tab] : ids;
+  const lists = state.lists;
+  const list = lists.find((l) => l.id === tab) ?? null;
+  // A list deleted meanwhile, or a mode's tab that does not apply, falls back to the first tab.
+  const verdictTab: ReviewTab = tab === 'rejected' || tab === 'undecided' ? tab : 'approved';
+  const current = list ? list.id : approval ? verdictTab : 'selection';
+  const shown = approval ? tabIds[verdictTab] : ids;
+  const tabbed = approval || lists.length > 0;
+  const listItems = lists.map((l) => ({ value: l.id, label: l.name, count: l.photos.length }));
 
   const remove = (id: string) => {
     store.toggleHeart(id);
@@ -161,52 +173,65 @@ export function SelectionReview({
         ) : null}
       </div>
 
-      {approval ? (
+      {tabbed ? (
         <Tabs
           id={REVIEW_TABS_ID}
-          aria-label="Verdicts"
+          aria-label={approval ? (lists.length > 0 ? 'Verdicts and lists' : 'Verdicts') : 'Favourites and lists'}
           variant="chip"
-          value={tab}
+          value={current}
           onValueChange={setTab}
           items={[
-            { value: 'approved', label: 'Approved', count },
-            { value: 'rejected', label: 'Rejected', count: rejectedCount },
-            { value: 'undecided', label: 'Undecided', count: undecidedCount },
+            ...(approval
+              ? [
+                  { value: 'approved', label: 'Approved', count },
+                  { value: 'rejected', label: 'Rejected', count: rejectedCount },
+                  { value: 'undecided', label: 'Undecided', count: undecidedCount },
+                ]
+              : [{ value: 'selection', label: 'Favourites', count }]),
+            ...listItems,
           ]}
         />
       ) : null}
-      {approval ? (
-        <TabPanel id={REVIEW_TABS_ID} value={tab} selected>
+      {list ? (
+        <TabPanel id={REVIEW_TABS_ID} value={list.id} selected>
+          <ListReview list={list} media={media} galleryId={galleryId} photoOf={photoOf} />
+        </TabPanel>
+      ) : approval ? (
+        <TabPanel id={REVIEW_TABS_ID} value={verdictTab} selected>
           {shown.length === 0 ? (
             <Text as="p" tone="muted">
-              {EMPTY_TAB[tab]}
+              {EMPTY_TAB[verdictTab]}
             </Text>
           ) : (
             <PhotoTiles ids={shown} photoOf={photoOf} media={media} galleryId={galleryId} label="Photo" action={(id, name) => <ApprovalButtons photoId={id} label={name} />} />
           )}
         </TabPanel>
-      ) : count === 0 ? (
-        <Text as="p" tone="muted">
-          No favourites yet. Tap the heart on a photo to add it.
-        </Text>
       ) : (
-        <PhotoTiles
-          ids={ids}
-          photoOf={photoOf}
-          media={media}
-          galleryId={galleryId}
-          label="Selected photo"
-          listLabel="Selected photos"
-          action={
-            submitted
-              ? undefined
-              : (id, name) => (
-                  <Button variant="scrim" size="sm" pill aria-label={`Remove ${name.charAt(0).toLowerCase()}${name.slice(1)}`} onClick={() => remove(id)}>
-                    Remove
-                  </Button>
-                )
-          }
-        />
+        <TabPanelIf id={REVIEW_TABS_ID} value="selection" tabbed={tabbed}>
+          {count === 0 ? (
+            <Text as="p" tone="muted">
+              No favourites yet. Tap the heart on a photo to add it.
+            </Text>
+          ) : (
+            <PhotoTiles
+              ids={ids}
+              photoOf={photoOf}
+              media={media}
+              galleryId={galleryId}
+              label="Selected photo"
+              listLabel="Selected photos"
+              action={
+                submitted
+                  ? undefined
+                  : (id, name) => (
+                      <Button variant="scrim" size="sm" pill aria-label={`Remove ${name.charAt(0).toLowerCase()}${name.slice(1)}`} onClick={() => remove(id)}>
+                        Remove
+                      </Button>
+                    )
+              }
+            />
+          )}
+        </TabPanelIf>
       )}
 
       <ContinueLink />
@@ -220,6 +245,17 @@ export function SelectionReview({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** The selection's content: in its tab panel when the review has tabs (named lists, T7.11), else as it is. */
+function TabPanelIf({ id, value, tabbed, children }: { id: string; value: string; tabbed: boolean; children: React.ReactNode }) {
+  return tabbed ? (
+    <TabPanel id={id} value={value} selected>
+      {children}
+    </TabPanel>
+  ) : (
+    <>{children}</>
   );
 }
 

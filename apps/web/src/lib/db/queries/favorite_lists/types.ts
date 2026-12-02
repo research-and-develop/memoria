@@ -25,3 +25,6 @@ export type FavoriteListRow = {
 
 export const FAVORITE_LIST_COLUMNS =
   'id, gallery_id, visitor_id, kind, name, submitted_at, last_submitted_at, reopened_at, submit_count, note, share_token, created_at, updated_at';
+
+/** A visitor's named lists at most (plan p07 D7.17, D7.10). Import-free: the client's list picker reads it. */
+export const NAMED_LISTS_MAX = 10;
