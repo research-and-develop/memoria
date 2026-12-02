@@ -30,9 +30,9 @@ the detail for one phase lives only in that phase's plan.
 | 4 | [Studio settings](plan_202611_p04_studio_settings.md) | M1: gallery theme and fonts, radio cards and swatch picker, defaults readers, Watermarks, the media CSP · M2 (after the first usable version): Branding and Galleries screens, logo, presets, client email text, time zone | 2, 2b, 3 | done (M1 2026-11-17, M2 2026-11-26) |
 | 5 | [Galleries and upload](plan_202611_p05_galleries_upload.md) | new gallery, browser image pipeline, gallery manager, sharing · M1–M3 for the first usable version; M4 after it; **M5 before Phase 8** (replace with edited, reprocess, processing switch) | 1, 3, 4 | in-progress (M1–M3 done 2026-11-20, M4 done 2026-11-26) |
 | 6 | [Client gallery](plan_202611_p06_client_gallery.md) | M1: gallery from `worker.ts`, gate, grid, lightbox, mobile, `mv` cookie · M2: protected delivery, compare | 4, 5 | in-progress (M1 done 2026-11-26) |
-| 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | ready |
+| 7 | [Proofing](plan_202611_p07_proofing.md) | favourites, lists, comments, retouch, review and submit | 3, 6 | in-progress (built M1–M3 2026-12-02; the owner's device checks and production pending) |
 | 8 | [Review and delivery](plan_202611_p08_review_delivery.md) | selections screen, filename export, deliver edits | 5 (M5), 7 | placeholder |
-| 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | ready |
+| 9 | [Downloads](plan_202611_p09_downloads.md) | download modes, PIN, email capture, browser ZIP | 6 | in-progress (built M1–M2 2026-12-02; the owner's device checks and production pending) |
 | 10 | [Expiry and lifecycle](plan_202611_p10_expiry.md) | expiry, reminders, after-expiry actions, scheduled publish | 3, 5 | placeholder |
 | 11 | [Dashboard and analytics](plan_202611_p11_dashboard_analytics.md) | visitor tracking, counters, dashboard (failed jobs included, purges too), per-gallery stats | 6, 9 | placeholder |
 
@@ -113,8 +113,9 @@ Feature IDs refer to the grouping used when the scope was cut (2026-11-10).
 
 ```
 memoria (apps/web)          Next.js via OpenNext: admin, API; worker.ts answers /healthz, the
-                            client gallery /g/* (static shell + data) and protected-mode images
-                            (Phase 6 M2) before Next loads
+                            client gallery /g/* (static shell + data), protected-mode images
+                            (Phase 6 M2), the proof writes (Phase 7) and the download URLs
+                            (Phase 9) before Next loads
 memoria-relay (apps/relay)  no UI: runs jobs (email, reminders, expiry, gallery.purge, media.purge),
                             triggered by a service binding from memoria + a Cron Trigger
 R2 memoria-media            thumbnails, display copies, logos; public custom domain
@@ -152,7 +153,7 @@ D1 memoria                  shared by both Workers
 | 5 | `galleries`, `photo_sets`, `photos`; `ix_jobs_ref` |
 | 6 | none (the signed `mv` cookie) |
 | 7 | `visitors`, `favorite_lists`, `favorites`, `photo_comments`, `retouch_requests` |
-| 9 | `download_events` |
+| 9 | `download_events`, `photo_downloads`, two `galleries` columns (the download PIN) |
 | 10 | `galleries.publish_at`, `galleries.expires_at` (`ALTER TABLE ADD COLUMN`) |
 | 11 | `gallery_stats_daily`, `photo_stats` |
 
@@ -162,7 +163,9 @@ Kept from the boilerplate: `site_settings`, `audit_log`, `admin_sessions`, `rate
 
 1. **Client identity for favourites (F3).** Favourites belong to a visitor cookie, so a couple on two
    devices sees two selections. Proposal: a name/email prompt at the first heart (Phase 7), an email
-   sign-in link later.
+   sign-in link later. **Decided (2026-11-27, Phase 7 D7.3, D7.16, D7.23):** what a visitor is asked is a
+   gallery setting (nothing, a name, an email, or either), once per gallery and browser, remembered by a
+   signed cookie; *Continue on another device* carries the selection to a second device.
 2. **Gallery URLs.** The mockups put galleries at the domain root (`photos.example.com/maria-jonas`).
    That needs reserved slugs (`admin`, `api`, `healthz`, `_next`, …). Alternative: `/g/<slug>`.
    **Decided (2026-11-17): `/g/<slug>`** (Phase 5 D5.2).

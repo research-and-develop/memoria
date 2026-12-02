@@ -1,7 +1,7 @@
 ---
 title: "Phase 9: Downloads"
 type: plan
-status: ready
+status: in-progress
 updated: 2026-12-01
 related: [plan_202611_mvp.md, plan_202611_p04_studio_settings.md, plan_202611_p05_galleries_upload.md, plan_202611_p06_client_gallery.md, plan_202611_p07_proofing.md, plan_202611_p08_review_delivery.md, plan_202611_p10_expiry.md, plan_202611_p11_dashboard_analytics.md, ../../architecture.md, ../../recipes.md, ../../../AGENTS.md]
 ---
@@ -616,7 +616,7 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 done in Chrome and Firefox; the iPhone is the owner's)
 - [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 done in Chromium and Firefox: a 2 GB stream with a flat JS heap, parts ≤ 500 MiB, every file's hash; Safari and the real picker are the owner's)
 - [x] T9.5 The Downloads tab and the single-download badge
-- [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)
+- [ ] Verification 1–6: 2 and 4 done (Chrome, Firefox); 1, 3 and 5 by the route and component tests; the iPhone, Safari and the real save picker are the owner's; S9.1's bundle size waits for `build:worker`; S9.2 once deployed
 - [ ] **M1 done**
 - [x] M2: T9.6 favourites ZIP
 

@@ -25,9 +25,9 @@ The project wiki. Conventions: [wiki-conventions.md](wiki-conventions.md).
   - [p04 Studio settings](plans/202611/plan_202611_p04_studio_settings.md) — `done` (M1, M2)
   - [p05 Galleries and upload](plans/202611/plan_202611_p05_galleries_upload.md) — `in-progress` (M1–M4 done; M5 designed, waiting on the owner's answers)
   - [p06 Client gallery](plans/202611/plan_202611_p06_client_gallery.md) — `in-progress` (M1 done; M2 later)
-  - [p07 Proofing](plans/202611/plan_202611_p07_proofing.md) — `ready` (approved 2026-11-27)
+  - [p07 Proofing](plans/202611/plan_202611_p07_proofing.md) — `in-progress` (built M1–M3, 2026-12-02; device checks pending)
   - [p08 Review and delivery](plans/202611/plan_202611_p08_review_delivery.md) — `placeholder`
-  - [p09 Downloads](plans/202611/plan_202611_p09_downloads.md) — `ready` (approved 2026-12-01)
+  - [p09 Downloads](plans/202611/plan_202611_p09_downloads.md) — `in-progress` (built M1–M2, 2026-12-02; device checks pending)
   - [p10 Expiry and lifecycle](plans/202611/plan_202611_p10_expiry.md) — `placeholder`
   - [p11 Dashboard and analytics](plans/202611/plan_202611_p11_dashboard_analytics.md) — `placeholder`
 

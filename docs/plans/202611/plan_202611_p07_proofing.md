@@ -1,7 +1,7 @@
 ---
 title: "Phase 7: Proofing"
 type: plan
-status: ready
+status: in-progress
 updated: 2026-11-27
 related: [plan_202611_mvp.md, plan_202611_p03_relay_email.md, plan_202611_p05_galleries_upload.md, plan_202611_p06_client_gallery.md, plan_202611_p08_review_delivery.md, plan_202611_p09_downloads.md, plan_202611_p11_dashboard_analytics.md, ../../architecture.md, ../../recipes.md, ../../../AGENTS.md]
 ---
@@ -931,7 +931,7 @@ Milestones:
 - [x] T7.11 Named lists (M3; sharing is T7.12)
 - [x] T7.12 Shared lists, continue link (M3)
 - [x] T7.13 Approval mode (M3)
-- [ ] Verification 1–5 (6 once deployed) (2–4 passed locally 2026-12-02, lane C; 1 is lane A's, 5 the devices)
+- [ ] Verification 1–5 (6 once deployed): 2–4 passed locally 2026-12-02 (lane C); 1 = `npm run verify` green on master (lane A, 2026-12-02) and `build:worker` for S7.1 waits for the owner; 5 (Safari, iPhone, Android) is the owner's
 
 ## Open questions
 
