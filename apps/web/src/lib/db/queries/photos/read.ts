@@ -1,6 +1,6 @@
 import { all, allRows, first, statement, type Options } from '@repo/db/client';
 
-import { MAX_BULK_PHOTOS, MAX_PHOTO_PAGE, PHOTO_COLUMNS, toPhotoRow, type KnownPhoto, type PhotoDbRow, type PhotoRow, type PurgeablePhoto } from './types';
+import { MAX_BULK_PHOTOS, MAX_PHOTO_PAGE, PHOTO_COLUMNS, toPhotoRow, type DerivativeExt, type KnownPhoto, type PhotoDbRow, type PhotoRow, type PurgeablePhoto } from './types';
 
 const ids = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
@@ -105,6 +105,24 @@ export function listGalleryPhotosForPurge(input: { galleryId: string; limit: num
   const limit = Math.max(1, Math.min(input.limit, MAX_BULK_PHOTOS));
   return all<PurgeablePhoto>(
     statement('SELECT id, gallery_id, content_type, rev, derivative_ext, original_rev FROM photos WHERE gallery_id = ? LIMIT ?', [input.galleryId, limit]),
+    opts,
+  );
+}
+
+/** At most this many photos are read to match a drop of edits (plan p05 T5.12): far above a real shoot. */
+export const MAX_MATCH_PHOTOS = 10_000;
+
+/**
+ * A gallery's ready photos for matching edits (plan p05 T5.12): what the match and the dialog show
+ * (filename, set, a thumbnail's rev). One pass, through uq_photos_gallery_sha256's first column, at
+ * most `MAX_MATCH_PHOTOS` rows (admin only).
+ */
+export function listMatchablePhotos(
+  galleryId: string,
+  opts?: Options,
+): Promise<{ id: string; filename: string; set_id: string; rev: string; derivative_ext: DerivativeExt }[]> {
+  return all(
+    statement(`SELECT id, filename, set_id, rev, derivative_ext FROM photos WHERE gallery_id = ? AND status = 'ready' LIMIT ?`, [galleryId, MAX_MATCH_PHOTOS]),
     opts,
   );
 }

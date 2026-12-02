@@ -16,17 +16,21 @@ export function foldersOf(files: readonly UploadFile[]): [string, number][] {
   return [...counts].sort(([a], [b]) => a.localeCompare(b));
 }
 
-/** The summary line: what is happening, how much is done, how long is left. */
+/**
+ * The summary line: what is happening, how much is done, how long is left. A run of edits only (plan
+ * p05 T5.12) says "Replacing" and "replaced".
+ */
 export function uploadSummary(snapshot: UploadSnapshot, now: number): string {
   const c = snapshot.counts;
   const finished = c.done + c.duplicate;
   const total = snapshot.files.length - c.refused - c.cancelled;
+  const replacing = snapshot.files.length > 0 && snapshot.files.every((f) => f.replacing);
   if (snapshot.running) {
     const left = remainingSeconds(snapshot, now);
     const bytes = snapshot.bytes.total > 0 ? ` · ${formatBytes(snapshot.bytes.sent)} of ${formatBytes(snapshot.bytes.total)}` : '';
-    return `Uploading ${finished} of ${plural(total, 'photo', 'photos')}${bytes}${left ? ` · ${formatRemaining(left)} left` : ''}`;
+    return `${replacing ? 'Replacing' : 'Uploading'} ${finished} of ${plural(total, 'photo', 'photos')}${bytes}${left ? ` · ${formatRemaining(left)} left` : ''}`;
   }
-  const uploaded = `${plural(c.done, 'photo', 'photos')} uploaded`;
+  const uploaded = `${plural(c.done, 'photo', 'photos')} ${replacing ? 'replaced' : 'uploaded'}`;
   if (c.cancelled > 0) return `Cancelled · ${uploaded}`;
   if (c.done === 0 && c.failed === 0 && c.duplicate > 0) return 'Nothing new to upload';
   return uploaded;

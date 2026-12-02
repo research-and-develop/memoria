@@ -105,6 +105,10 @@ export type ManagerPhoto = {
   downloads: number;
   /** How many retouch kinds visitors asked for (plan p07 D7.19: the grid's retouch mark). */
   retouch: number;
+  /** The current rev: a replace names the rev it was matched against (plan p05 M5, D5.27). */
+  rev: string;
+  /** Replaced with an edited version (plan p05 T5.12: the grid's *Edited* badge, manager only). */
+  edited: boolean;
 };
 
 export async function listManagerPhotos(
@@ -149,6 +153,8 @@ export async function listManagerPhotos(
       notes: notes.get(p.id) ?? ('none' as const),
       downloads: downloads.get(p.id) ?? 0,
       retouch: retouch.get(p.id) ?? 0,
+      rev: p.rev,
+      edited: p.replaced_at !== null,
     })),
   );
   const last = rows.length === 200 ? rows[rows.length - 1] : undefined;

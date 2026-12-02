@@ -31,6 +31,10 @@ export type ManagerPhoto = {
   downloads?: number;
   /** How many retouch kinds visitors asked for (p07 D7.19). */
   retouch?: number;
+  /** The current rev (plan p05 M5): what a replace is matched against. */
+  rev?: string;
+  /** Replaced with an edited version (plan p05 T5.12). */
+  edited?: boolean;
 };
 
 /**
@@ -63,7 +67,8 @@ export function PhotoGrid({
   hiddenOnly?: boolean;
   /** Present when the photos can be reordered (not under a filter). */
   onDrop?: (placement: Placement) => void;
-  onLoaded?: (order: string[], more: boolean) => void;
+  /** The loaded order, whether more pages exist, and the loaded photos (the bulk bar's *Replace…*). */
+  onLoaded?: (order: string[], more: boolean, photos: readonly ManagerPhoto[]) => void;
   onOpenProofing?: (photo: ManagerPhoto) => void;
 }) {
   const [photos, setPhotos] = useState<ManagerPhoto[]>([]);
@@ -117,7 +122,7 @@ export function PhotoGrid({
   const ready = photos.filter((p) => p.status === 'ready');
   const order = useMemo(() => photos.map((p) => p.id), [photos]);
   const movable = useMemo(() => new Set(ready.map((p) => p.id)), [ready]);
-  useEffect(() => onLoaded?.(order, next !== null), [order, next, onLoaded]);
+  useEffect(() => onLoaded?.(order, next !== null, photos), [order, next, onLoaded, photos]);
   const { drag, onPointerDown, onClickCapture } = usePhotoDrag({ enabled: onDrop !== undefined, order, movable, selected, more: next !== null, onDrop: (p) => onDrop?.(p) });
 
   if (error) return <Text tone="danger">{error}</Text>;
@@ -189,6 +194,7 @@ export function PhotoGrid({
                 <span className="absolute bottom-2 left-2 flex gap-1">
                   {photo.id === coverId ? <Badge>Cover</Badge> : null}
                   {photo.hidden ? <Badge>Hidden</Badge> : null}
+                  {photo.edited ? <Badge>Edited</Badge> : null}
                   {photo.status === 'uploading' ? <Badge>Unfinished</Badge> : null}
                 </span>
               </label>

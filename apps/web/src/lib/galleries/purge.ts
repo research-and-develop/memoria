@@ -131,6 +131,14 @@ export function mediaPurgeJobStatement(now: Date) {
 }
 
 /**
+ * The job a swap enqueues in its batch (plan p05 M5): `media.purge` once the retired keys are an hour
+ * old (plus a minute), unless one is already pending (it schedules itself for them after its run).
+ */
+export function mediaPurgeLaterStatement(now: Date) {
+  return jobStatement(mediaPurgeJob, {}, { now, runAfter: new Date(now.getTime() + RETIRED_SWEEP_MS + MIN_RESCHEDULE_MS), when: noPendingMediaPurge() }).statement;
+}
+
+/**
  * Housekeeping's step (daily): enqueue `media.purge` when there is something to purge — a deleted
  * photo, or an upload stale for 24 hours (both through ix_photos_purge), or a revision due for its sweep
  * (ix_photo_revisions_sweep) — and none is pending.

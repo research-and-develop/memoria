@@ -1653,6 +1653,44 @@ Different from the design above:
   (sweep, self-scheduling, a purged photo's revisions, housekeeping), `keys.test.ts`,
   `gallerySettings.test.ts`, `download.test.ts`.
 
+**M5 commit 2 (replace with an edited version, T5.12), lane A, 2026-12-02.**
+
+- **`lib/galleries/editMatch.ts`** (pure, import-free): `editKey` and `matchEdits` as open question 20
+  says (≤ 20 candidates per name). Table test.
+- **`lib/galleries/parseRevisionInput.ts`**: match (1–500 names), revisions (`kind`, 1–10 photos, each
+  `photoId` + `baseRev` + what it declares), complete (1–8 `{ photoId, rev }`), and the two rate rules
+  (match 120 an hour, register 600). `parseUploadInput.ts` now shares `parseDerivatives` and
+  `originalFields` with it.
+- **`lib/galleries/revisions.ts`**: `matchGalleryEdits` (one read of the gallery's ready photos,
+  `listMatchablePhotos` ≤ 10,000, with their thumbnails), `registerRevisions` and `completeRevisions`.
+- **Routes**: `POST …/[id]/revisions/match`, `POST …/[id]/revisions`, `POST …/[id]/revisions/complete`,
+  the house pattern (`requireAdmin`, `isUuid`, parse, limit). Route tests: every status, the swap, a
+  repeat, missing and mismatched objects, STALE, DUPLICATE across two drops, a protected gallery.
+- **The uploader**: a target with `revision: { kind: 'replace', photoId, baseRev }` skips the hash
+  check, registers through `…/revisions`, completes through `…/revisions/complete` and never shares a
+  request with plain uploads. Its files say `replacing`, so the panel reads "Replacing" and "N photos
+  replaced". `lib/images/revisions.ts` holds the request and answer shapes. Test:
+  `uploader.revisions.test.ts`.
+- **Screens**: *Replace with edited…* beside the drop zone, once the gallery has photos. It opens a
+  dialog: drop the edits, and each one shows the photo it replaces (thumbnail, name, set), a *Pick the
+  photo…* select among candidates, or "left out". **Replace N photos** queues them. The manager's
+  photos carry `rev` and `edited`, and the grid shows **Edited**. Test: `upload/replace.test.tsx`.
+
+Different from the design above:
+
+- **No tile menu exists**, so the manual pick for one photo is **Replace…** in the bulk bar, shown when
+  exactly one ready photo is selected. It opens a file picker.
+- **Complete takes `{ photoId, rev }` pairs**, so a repeat after a success answers `done` (the pending
+  row is gone and the photo is at that rev). A swap that loses is `STALE` or `DUPLICATE`, decided by
+  re-reading the photo, and its pending revision is retired.
+- **`declared` is server-shaped**: `{ profileId, ext, thumb, display, displayWidth, displayHeight,
+  color, original? }`. An edit's camera details are capped at 1,024 characters (the column holds
+  2,048). `profileId` is the gallery's profile when the revision was registered. If the profile is
+  switched before the swap, the photo is labelled with the old id, so it still reads as stale.
+- **The swap's batch enqueues `media.purge`** for an hour and a minute later (`mediaPurgeLaterStatement`),
+  unless one is pending.
+- If one photo is chosen by two files in the dialog, the first file wins and the second is left out.
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;

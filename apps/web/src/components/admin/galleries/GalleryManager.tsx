@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import { Segmented } from '@repo/ui/segmented';
 import { TabPanel, Tabs } from '@repo/ui/tabs';
@@ -27,7 +27,9 @@ import { proofingValue, type ProofingValue } from './proofingValue';
 import { ProofingSettingsCard } from './ProofingSettingsCard';
 import { SaveAsPresetCard } from './SaveAsPresetCard';
 import { SetsRail, type ManagerSet } from './SetsRail';
-import { GalleryUploader, type UploadProfile } from './upload/GalleryUploader';
+import { GalleryUploader, processOptionsOf, type UploadProfile } from './upload/GalleryUploader';
+import { ReplacePhotoButton } from './upload/ReplaceEdits';
+import type { ManagerPhoto } from './PhotoGrid';
 
 export type ManagerGallery = {
   id: string;
@@ -95,7 +97,7 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
   const [error, setError] = useState<string | null>(null);
   /** T5.13: the grid's filter, its loaded order (the bulk bar's moves), the status of the last drop. */
   const [filter, setFilter] = useState<Filter>('all');
-  const [loaded, setLoaded] = useState<{ order: string[]; more: boolean }>({ order: [], more: false });
+  const [loaded, setLoaded] = useState<{ order: string[]; more: boolean; photos: readonly ManagerPhoto[] }>({ order: [], more: false, photos: [] });
   const [notice, setNotice] = useState<string | null>(null);
   const [leaveCustom, setLeaveCustom] = useState<GallerySort | null>(null);
   const router = useRouter();
@@ -160,8 +162,11 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
     },
     [initial.id, setId, reload],
   );
-  const onLoaded = useCallback((order: string[], more: boolean) => setLoaded({ order, more }), []);
+  const onLoaded = useCallback((order: string[], more: boolean, photos: readonly ManagerPhoto[]) => setLoaded({ order, more, photos }), []);
   const ordering = filter === 'all';
+  const options = useMemo(() => processOptionsOf(gallery.upload), [gallery.upload]);
+  /** The one selected photo, ready, with its rev: what *Replace…* replaces (plan p05 T5.12). */
+  const single = selected.size === 1 ? loaded.photos.find((p) => selected.has(p.id) && p.status === 'ready' && p.rev) : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -229,6 +234,11 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
                 onError={setError}
                 moves={ordering ? keyboardMoves(loaded.order, selected, loaded.more) : undefined}
                 onPlace={place}
+                replace={
+                  single ? (
+                    <ReplacePhotoButton galleryId={gallery.id} options={options} photo={{ id: single.id, rev: single.rev!, setId, filename: single.filename }} />
+                  ) : undefined
+                }
               />
             ) : null}
           </div>

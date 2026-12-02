@@ -46,12 +46,28 @@ export type UploadPhotoInput = {
 
 export type RegisterInput = { setId: string; photos: UploadPhotoInput[] };
 
-type Parsed<T> = { ok: true; value: T } | { ok: false; field: string; message: string };
-const fail = (field: string, message: string) => ({ ok: false as const, field, message });
-const record = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+export type Parsed<T> = { ok: true; value: T } | { ok: false; field: string; message: string };
+export const fail = (field: string, message: string) => ({ ok: false as const, field, message });
+export const record = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const int = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 const TAKEN_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+
+/** The derivatives a photo's processing produced (an upload, a replace, a reprocess). */
+export type DerivativeInput = { thumb: number; display: number; displayWidth: number; displayHeight: number; derivativeExt: 'webp' | 'jpg'; color: string };
+
+/** The derivative fields of `p` (photo `i`), as every register request declares them. */
+export function parseDerivatives(p: Record<string, unknown>, at: (field: string) => string): Parsed<DerivativeInput> {
+  const bytes = record(p.bytes);
+  if (!bytes || !int(bytes.thumb, 1, MAX_DERIVATIVE_BYTES) || !int(bytes.display, 1, MAX_DERIVATIVE_BYTES)) return fail(at('bytes'), 'Invalid preview sizes.');
+  if (!int(p.displayWidth, 1, 4096) || !int(p.displayHeight, 1, 4096)) return fail(at('displayWidth'), 'Invalid preview dimensions.');
+  if (p.derivativeExt !== 'webp' && p.derivativeExt !== 'jpg') return fail(at('derivativeExt'), 'Previews are WebP or JPEG.');
+  if (typeof p.color !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(p.color)) return fail(at('color'), 'Invalid placeholder colour.');
+  return {
+    ok: true,
+    value: { thumb: bytes.thumb, display: bytes.display as number, displayWidth: p.displayWidth, displayHeight: p.displayHeight as number, derivativeExt: p.derivativeExt, color: p.color },
+  };
+}
 
 function photo(input: unknown, i: number): Parsed<UploadPhotoInput> {
   const p = record(input);
@@ -60,33 +76,45 @@ function photo(input: unknown, i: number): Parsed<UploadPhotoInput> {
   if (typeof p.filename !== 'string') return fail(at('filename'), 'A photo needs its filename.');
   const filename = cleanText(p.filename);
   if (!filename || [...filename].length > 255) return fail(at('filename'), 'A filename is 1–255 characters.');
+  return originalFields(p, at, META_MAX, filename);
+}
+
+/**
+ * The fields of an original and its derivatives (an upload, or a replace's edit). `metaMax`: an upload
+ * stores `meta` as it is (≤ 2048); a replace keeps it in `photo_revisions.declared` (≤ 1024).
+ */
+export function originalFields<F extends string | null>(
+  p: Record<string, unknown>,
+  at: (field: string) => string,
+  metaMax: number,
+  filename: F,
+): Parsed<Omit<UploadPhotoInput, 'filename'> & { filename: F }> {
   if (!isMediaType(p.contentType)) return fail(at('contentType'), 'Only JPEG, PNG and WebP photos can be uploaded.');
   if (typeof p.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(p.sha256)) return fail(at('sha256'), 'Invalid content hash.');
   const bytes = record(p.bytes);
   if (!bytes || !int(bytes.original, 1, MAX_UPLOAD_BYTES)) return fail(at('bytes'), 'The photo is too large (100 MB at most).');
-  if (!int(bytes.thumb, 1, MAX_DERIVATIVE_BYTES) || !int(bytes.display, 1, MAX_DERIVATIVE_BYTES)) return fail(at('bytes'), 'Invalid preview sizes.');
+  const derivatives = parseDerivatives(p, at);
+  if (!derivatives.ok) return derivatives;
   if (!int(p.width, 1, 100_000) || !int(p.height, 1, 100_000) || p.width * p.height > MAX_PIXELS) return fail(at('width'), 'Invalid photo dimensions.');
-  if (!int(p.displayWidth, 1, 4096) || !int(p.displayHeight, 1, 4096)) return fail(at('displayWidth'), 'Invalid preview dimensions.');
-  if (p.derivativeExt !== 'webp' && p.derivativeExt !== 'jpg') return fail(at('derivativeExt'), 'Previews are WebP or JPEG.');
   const takenAt = p.takenAt ?? null;
   if (takenAt !== null && (typeof takenAt !== 'string' || !TAKEN_RE.test(takenAt))) return fail(at('takenAt'), 'Invalid capture time.');
-  if (typeof p.color !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(p.color)) return fail(at('color'), 'Invalid placeholder colour.');
   const meta = p.meta === undefined ? {} : record(p.meta);
-  if (!meta || JSON.stringify(meta).length > META_MAX) return fail(at('meta'), 'Invalid photo details.');
+  if (!meta || JSON.stringify(meta).length > metaMax) return fail(at('meta'), 'Invalid photo details.');
+  const d = derivatives.value;
   return {
     ok: true,
     value: {
       filename,
       contentType: p.contentType,
       sha256: p.sha256,
-      bytes: { original: bytes.original, thumb: bytes.thumb as number, display: bytes.display as number },
+      bytes: { original: bytes.original, thumb: d.thumb, display: d.display },
       width: p.width,
       height: p.height as number,
-      displayWidth: p.displayWidth,
-      displayHeight: p.displayHeight as number,
-      derivativeExt: p.derivativeExt,
+      displayWidth: d.displayWidth,
+      displayHeight: d.displayHeight,
+      derivativeExt: d.derivativeExt,
       takenAt,
-      color: p.color,
+      color: d.color,
       meta,
     },
   };

@@ -5,6 +5,7 @@ import { NO_HASH_CACHE, type HashCache } from './hashCache';
 import type { Probe } from './probe';
 import type { ProcessedPhoto, ProcessOptions, ProcessResult } from './process';
 import type { FileRefusal } from './refusals';
+import { afterRegister, replaceEntry, revisionsCompleteUrl, revisionsUrl, type RegisteredRevision, type RevisionCompleteResult, type RevisionTarget } from './revisions';
 import type { SignedUpload } from './upload';
 
 /**
@@ -23,6 +24,11 @@ import type { SignedUpload } from './upload';
  * first hashed (the hash cache, else a worker) and checked with the server, ≤ 90 at a time; a file
  * the gallery holds as `ready` is a duplicate at once, the rest are processed as above. A failed
  * hash or check just processes the file. Every hash learned is remembered in the cache.
+ *
+ * Replace with an edited version (plan p05 M5, T5.12): a target with a `revision` names the photo the
+ * file replaces. It skips the hash check, registers through `…/revisions` and completes through
+ * `…/revisions/complete` (never in a batch with plain uploads); the photo keeps its id, and the panel
+ * says "Replacing".
  *
  * Framework-free: the browser and the network come in as `deps`, so the order of events is tested
  * with fakes (`uploader.test.ts`). `uploaderFor(galleryId)` (`uploaderStore.ts`) keeps one per
@@ -89,6 +95,8 @@ export type UploadFile = {
   error?: string;
   /** Registered as `resume`: an earlier, unfinished upload of the same file. */
   resumed?: boolean;
+  /** It replaces a photo with an edited version (plan p05 T5.12). */
+  replacing?: boolean;
   /** Bytes sent of `total` (the three objects); 0/0 until processed. */
   sent: number;
   total: number;
@@ -108,6 +116,8 @@ export type UploadTarget = {
   options: ProcessOptions;
   /** The gallery already holds photos: check each file's hash before processing it (T5.13). */
   check?: boolean;
+  /** The file replaces this photo (plan p05 T5.12); `setId` is then the photo's set. */
+  revision?: RevisionTarget;
 };
 export type CheckResult = { ready: string[]; uploading: string[] };
 
@@ -142,6 +152,8 @@ type Item = {
   resumed?: boolean;
   photo?: ProcessedPhoto;
   photoId?: string;
+  /** A revision's new rev (plan p05 M5), sent back with its complete. */
+  rev?: string;
   uploads?: Uploads;
   partSent: Record<Part, number>;
   /** Bytes of the three objects, kept after the blobs are released (0 for a duplicate). */
@@ -158,12 +170,15 @@ const MESSAGES = {
   missing: 'The upload did not arrive. Retry.',
   mismatch: 'The uploaded file did not match. Retry.',
   gone: 'This photo was removed meanwhile.',
+  stale: 'This photo changed meanwhile. Reload the gallery and try again.',
 } as const;
 
 const isAbort = (error: unknown) => (error as { name?: string })?.name === 'AbortError';
 const sizes = (photo: ProcessedPhoto): Record<Part, number> => ({ original: photo.original.size, thumb: photo.thumb.blob.size, display: photo.display.blob.size });
 const blobOf = (photo: ProcessedPhoto, part: Part): Blob => (part === 'original' ? photo.original : photo[part].blob);
 const errorMessage = (error: unknown, fallback: string) => (error instanceof UploadApiError ? error.message : fallback);
+/** Plain uploads and revisions go to different routes: never one request for both. */
+const sameRoute = (a: Item, b: Item) => Boolean(a.target.revision) === Boolean(b.target.revision);
 
 export function createUploader(deps: UploaderDeps): Uploader {
   const now = deps.now ?? (() => Date.now());
@@ -259,7 +274,8 @@ export function createUploader(deps: UploaderDeps): Uploader {
       const waiting = items.filter((i) => i.status === 'waiting');
       const first = waiting[0];
       if (first && (waiting.length >= REGISTER_BATCH || count('queued', 'processing') === 0)) {
-        void register(waiting.filter((i) => i.target.setId === first.target.setId).slice(0, REGISTER_BATCH));
+        const batch = waiting.filter((i) => i.target.setId === first.target.setId && sameRoute(i, first)).slice(0, REGISTER_BATCH);
+        void (first.target.revision ? registerRevisions(batch) : register(batch));
       }
     }
     // 3. PUTs, four at a time.
@@ -270,9 +286,13 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
     // 4. Complete a full batch, or what is left once nothing upstream remains.
     if (!completing) {
-      const uploaded = items.filter((i) => i.status === 'completing' && i.partsLeft === 0);
+      const done = items.filter((i) => i.status === 'completing' && i.partsLeft === 0);
+      const uploaded = done.filter((i) => sameRoute(i, done[0]!));
       const upstream = count('queued', 'processing', 'waiting') > 0 || registering || items.some((i) => i.status === 'uploading');
-      if (uploaded.length >= COMPLETE_BATCH || (uploaded.length > 0 && !upstream)) void complete(uploaded.slice(0, COMPLETE_BATCH));
+      if (uploaded.length >= COMPLETE_BATCH || (uploaded.length > 0 && (!upstream || uploaded.length < done.length))) {
+        const batch = uploaded.slice(0, COMPLETE_BATCH);
+        void (batch[0]!.target.revision ? completeRevisions(batch) : complete(batch));
+      }
     }
   }
 
@@ -405,6 +425,39 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
   }
 
+  /** Register replaces (plan p05 T5.12): per file its photo and base rev, answered per photo. */
+  async function registerRevisions(batch: Item[]) {
+    registering = true;
+    const signal = controller.signal;
+    const galleryId = batch[0]!.target.galleryId;
+    try {
+      const photos = batch.map((item) => replaceEntry(item.target.revision!, item.photo!));
+      const answer = await deps.post<RegisteredRevision[]>(revisionsUrl(galleryId), { kind: 'replace', photos }, signal);
+      for (const item of batch) {
+        if (item.status !== 'waiting') continue;
+        const r = answer.find((a) => a.photoId === item.target.revision!.photoId);
+        const next = afterRegister(r);
+        if (next === 'put') {
+          item.photoId = r!.photoId;
+          item.rev = r!.rev;
+          item.uploads = r!.uploads as Uploads;
+          item.resumed = r!.status === 'resume';
+          startPuts(item);
+        } else if (next === 'duplicate') finish(item, 'duplicate');
+        else finish(item, 'failed', { error: next === 'stale' ? MESSAGES.stale : next === 'gone' ? MESSAGES.gone : MESSAGES.upload });
+      }
+    } catch (error) {
+      for (const item of batch) {
+        if (item.status !== 'waiting') continue;
+        if (isAbort(error)) finish(item, 'cancelled');
+        else finish(item, 'failed', { error: errorMessage(error, MESSAGES.upload) });
+      }
+    } finally {
+      registering = false;
+      settle();
+    }
+  }
+
   function startPuts(item: Item) {
     item.round++;
     item.status = 'uploading';
@@ -482,6 +535,44 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
   }
 
+  /** Complete replaces: swapped, or why not (a missing or wrong object is re-PUT once, like an upload). */
+  async function completeRevisions(batch: Item[]) {
+    completing = true;
+    const signal = controller.signal;
+    for (const item of batch) item.partsLeft = -1;
+    const galleryId = batch[0]!.target.galleryId;
+    try {
+      const result = await deps.post<RevisionCompleteResult>(revisionsCompleteUrl(galleryId), { photos: batch.map((i) => ({ photoId: i.photoId, rev: i.rev })) }, signal);
+      const done = new Set(result.done);
+      const failed = new Map(result.failed.map((f) => [f.id, f.reason]));
+      const readyBySet = new Map<string, string[]>();
+      for (const item of batch) {
+        if (item.status !== 'completing') continue;
+        const reason = failed.get(item.photoId!);
+        if (done.has(item.photoId!)) {
+          finish(item, 'done');
+          readyBySet.set(item.target.setId, [...(readyBySet.get(item.target.setId) ?? []), item.photoId!]);
+        } else if (reason === 'DUPLICATE') finish(item, 'duplicate');
+        else if (reason === 'STALE') finish(item, 'failed', { error: MESSAGES.stale });
+        else if ((reason === 'UPLOAD_MISSING' || reason === 'UPLOAD_MISMATCH') && item.completeRetries < COMPLETE_RETRIES) {
+          item.completeRetries++;
+          startPuts(item);
+        } else if (reason === 'UPLOAD_MISSING' || reason === 'UPLOAD_MISMATCH') finish(item, 'failed', { error: reason === 'UPLOAD_MISSING' ? MESSAGES.missing : MESSAGES.mismatch });
+        else finish(item, 'failed', { error: MESSAGES.gone });
+      }
+      for (const [setId, photoIds] of readyBySet) for (const listener of readyListeners) listener(setId, photoIds);
+    } catch (error) {
+      for (const item of batch) {
+        if (item.status !== 'completing') continue;
+        if (isAbort(error)) finish(item, 'cancelled');
+        else finish(item, 'failed', { error: errorMessage(error, MESSAGES.upload) });
+      }
+    } finally {
+      completing = false;
+      settle();
+    }
+  }
+
   // ---------------------------------------------------------------- the API
 
   function build(): UploadSnapshot {
@@ -503,6 +594,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
         ...(item.refusal ? { refusal: item.refusal } : {}),
         ...(item.error ? { error: item.error } : {}),
         ...(item.resumed ? { resumed: true } : {}),
+        ...(item.target.revision ? { replacing: true } : {}),
         sent: itemSent,
         total: itemTotal,
       };
@@ -515,7 +607,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
       if (files.length === 0) return;
       if (!busy()) startedAt = now();
       for (const { file, set } of files) {
-        items.push({ key: nextKey++, file, folder: set, target, status: 'queued', pre: target.check && deps.hash ? 'hash' : undefined, partSent: { original: 0, thumb: 0, display: 0 }, total: 0, partsLeft: 0, round: 0, completeRetries: 0 });
+        items.push({ key: nextKey++, file, folder: set, target, status: 'queued', pre: target.check && deps.hash && !target.revision ? 'hash' : undefined, partSent: { original: 0, thumb: 0, display: 0 }, total: 0, partsLeft: 0, round: 0, completeRetries: 0 });
       }
       settle();
     },
@@ -525,7 +617,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
       if (!busy()) startedAt = now();
       for (const item of failed) {
         release(item);
-        Object.assign(item, { status: 'queued', pre: undefined, sha256: undefined, error: undefined, refusal: undefined, resumed: undefined, photoId: undefined, completeRetries: 0, partsLeft: 0, total: 0 });
+        Object.assign(item, { status: 'queued', pre: undefined, sha256: undefined, error: undefined, refusal: undefined, resumed: undefined, photoId: undefined, rev: undefined, completeRetries: 0, partsLeft: 0, total: 0 });
         item.round++;
       }
       settle();

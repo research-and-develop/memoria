@@ -27,6 +27,7 @@ export function BulkBar({
   onError,
   moves,
   onPlace,
+  replace,
 }: {
   galleryId: string;
   selected: readonly string[];
@@ -36,6 +37,8 @@ export function BulkBar({
   onError: (message: string | null) => void;
   moves?: Record<'earlier' | 'later' | 'start' | 'end', Placement | null>;
   onPlace?: (placement: Placement) => Promise<void>;
+  /** One selected photo's *Replace…* (plan p05 T5.12), from the manager. */
+  replace?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -119,6 +122,7 @@ export function BulkBar({
       >
         Set as cover
       </Button>
+      {replace}
       <Button variant="danger" size="sm" disabled={busy || tooMany} onClick={() => setConfirmDelete(true)}>
         Delete
       </Button>

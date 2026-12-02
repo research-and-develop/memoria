@@ -15,6 +15,7 @@ import { SplitSuggestion } from '../SplitSuggestion';
 import { DropZone } from './DropZone';
 import { planFolderSets, type SetRef } from './folderSets';
 import { plural } from './format';
+import { ReplaceEditsButton } from './ReplaceEdits';
 import { UploadPanel } from './UploadPanel';
 
 /** What the pipeline needs from `GET /api/admin/galleries/[id]` (D5.4: the snapshot, never the studio's current settings). */
@@ -57,6 +58,13 @@ export function snapshotWatermark(raw: Record<string, unknown> | null): Watermar
   if (!raw) return null;
   const parsed = parseWatermarkInput(raw);
   return parsed.ok ? parsed.value : 'invalid';
+}
+
+/** What the pipeline draws with, from the gallery's snapshot; null when its watermark cannot be read. */
+export function processOptionsOf(profile: UploadProfile): ProcessOptions | null {
+  const mark = snapshotWatermark(profile.watermark);
+  if (mark === 'invalid') return null;
+  return { display: profile.processing.display, thumb: profile.processing.thumb, watermark: mark, watermarkUrl: mark?.kind === 'image' ? profile.imageUrl : null };
 }
 
 /**
@@ -135,10 +143,7 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
   }, [snapshot.running]);
 
   const set = allSets.find((s) => s.id === setId);
-  const options: ProcessOptions | null =
-    mark === 'invalid'
-      ? null
-      : { display: profile.processing.display, thumb: profile.processing.thumb, watermark: mark, watermarkUrl: mark?.kind === 'image' ? profile.imageUrl : null };
+  const options = useMemo(() => processOptionsOf(profile), [profile]);
 
   const onFiles = async (files: DroppedFile[]) => {
     if (!options || !set) return;
@@ -197,6 +202,12 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
       )}
       <DropZone onFiles={(files) => void onFiles(files)} disabled={!options || !set || preparing} />
       {set && <Caption>Loose photos go into “{set.name}”; photos in a folder go into the set named after it.</Caption>}
+      {sets.some((s) => (s.photoCount ?? 0) > 0) ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ReplaceEditsButton galleryId={galleryId} options={options} sets={allSets} />
+          <Caption>Edited the proofs? Replace them with the edits, matched by filename.</Caption>
+        </div>
+      ) : null}
       <UploadPanel snapshot={snapshot} now={now} onCancel={uploader.cancel} onRetry={uploader.retryFailed} onClear={uploader.clear} />
       {splitSet && !snapshot.running && snapshot.counts.done > 0 ? (
         <SplitSuggestion
