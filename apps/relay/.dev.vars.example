@@ -10,6 +10,14 @@ NEXTJS_ENV=development
 # Readable log lines in the terminal instead of JSON.
 LOG_FORMAT=text
 
+# --- The studio's account (DEVELOPMENT ONLY) ---------------------------------
+# The relay emails the sign-in account (a submitted selection, the notes digest,
+# security notices). In production the account is the `admin_account` row in D1;
+# locally, before that row exists, these are the same defaults as the app's
+# apps/web/.dev.vars (keep them equal). Do not set them in production.
+ADMIN_EMAIL=admin@example.local
+ADMIN_PASSWORD_HASH=pbkdf2-sha256$20000$xBlyF6CYfAzM56uMEF6qog==$fMOE3mH2XUr3KwEcMVYnLQgfXjWKGEJDbmXJKmBNF40=
+
 # --- Email (docs/deployment.md → Email) ---------------------------------------
 # Encrypts the passwords and API keys saved in Settings → Emails (plan p03,
 # D3.17). 32 random bytes, base64; the SAME value on the app and the relay.

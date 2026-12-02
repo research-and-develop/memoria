@@ -379,7 +379,11 @@ rewrite the envelope sender), its SPF include, and a DMARC record (`v=DMARC1; p=
 1025:1025 -p 8025:8025 axllent/mailpit`; the inbox is http://localhost:8025). With no provider saved,
 the `.dev.vars` fallback (`MAIL_FROM`, `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_SECURITY=none`,
 in `apps/relay/.dev.vars` copied from its example; the app needs the same lines in `apps/web/.dev.vars`
-to show email as set up) sends there. Start `npm run dev:relay`, then Settings → Emails → Send test
+to show email as set up) sends there. Emails to the studio (a submitted selection, the notes digest,
+security notices) go to the sign-in account: locally that is `ADMIN_EMAIL` in `apps/relay/.dev.vars`
+until the account is saved in Settings → Security. Emails with a link need a website address: set
+Settings → Studio → Website address to `http://localhost:3210` locally, or they wait with
+`SITE_URL_MISSING`. Start `npm run dev:relay`, then Settings → Emails → Send test
 email. Without the app (a relay-only check), queue one by hand from `apps/web`:
 
 ```sh
