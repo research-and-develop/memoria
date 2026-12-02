@@ -68,7 +68,8 @@ describe('the grid’s proofing badge', () => {
   it('with onOpenProofing the badge is a button (outside the checkbox’s label) that opens the photo', async () => {
     const onOpen = vi.fn();
     render(<PhotoGrid galleryId={G} setId="s1" coverId={null} version={0} selected={new Set()} onSelectedChange={vi.fn()} onOpenProofing={onOpen} />);
-    const button = await screen.findByRole('button', { name: /unread notes, open the client proofing of p1\.jpg/ });
+    // The whole name, exactly: one phrase, no gap before the comma (the Verification 3 look).
+    const button = await screen.findByRole('button', { name: '2 visitors’ favourite, unread notes, open the client proofing of p1.jpg' });
     expect(button.closest('label')).toBeNull();
     await userEvent.click(button);
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }));

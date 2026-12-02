@@ -199,8 +199,7 @@ export function PhotoGrid({
                   onClick={() => onOpenProofing(photo)}
                   className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-scrim/80 px-2 py-0.5 font-sans text-micro font-semibold text-scrim-ink hover:bg-scrim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus coarse:before:absolute coarse:before:-inset-3 coarse:before:content-['']"
                 >
-                  <ProofingMarks photo={photo} />
-                  <span className="sr-only">, open the client proofing of {photo.filename}</span>
+                  <ProofingMarks photo={photo} then={`, open the client proofing of ${photo.filename}`} />
                 </button>
               ) : null}
             </li>
@@ -248,7 +247,7 @@ export function proofingWords(photo: Pick<ManagerPhoto, 'hearts' | 'retouch' | '
 }
 
 /** "♥ 2", a retouch mark with its count and a note mark (a dot while one is unread); one phrase for a screen reader. */
-function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
+function ProofingMarks({ photo, then = '' }: { photo: ManagerPhoto; then?: string }) {
   return (
     <>
       {photo.hearts ? <span aria-hidden="true">{`♥ ${photo.hearts}`}</span> : null}
@@ -264,7 +263,8 @@ function ProofingMarks({ photo }: { photo: ManagerPhoto }) {
           {photo.notes === 'unread' ? <span className="absolute -right-1 -top-1 size-1.5 rounded-full bg-accent ring-1 ring-scrim" /> : null}
         </span>
       ) : null}
-      <span className="sr-only">{proofingWords(photo)}</span>
+      {/* One span: separate ones are read with a gap ("unread notes , open …"). */}
+      <span className="sr-only">{`${proofingWords(photo)}${then}`}</span>
     </>
   );
 }

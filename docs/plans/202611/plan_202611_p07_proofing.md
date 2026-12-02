@@ -882,6 +882,40 @@ Milestones:
   - the store (6) and the queue's list cap;
   - the page (14: the label table, ticking a list, New list, ten lists, the review's tabs, Remove, Rename and Delete with the fallback, approval mode's order, no tabs without lists).
 
+**Verification 2, 3 and 4 (lane C, 2026-12-02)**, on master `3281baf` (V2 and V3 began on `b212e44`; nothing in between touched what they cover).
+- **Setup:**
+  - `next dev` on 8898; the relay (`scripts/relay-dev.mjs`) on 8790, sharing the worktree's local D1; Mailpit in Docker;
+  - a local seed only: a published selection gallery, 30 photos, 50 included, *Ask visitors* = name;
+  - Playwright Chromium, one browser at a time; second visitors in separate, cookie-free contexts.
+- **V2 (M1), all passed:**
+  - **The identify dialog** opened on the first heart only. Turnstile's test key: pressing *Continue* before the check finishes says "Wait for the security check, then try again", as designed.
+  - **Hearts:** 20 quick hearts went in **one** flush of 20 ops (≤ 3 required). A reload kept all 23.
+  - **Hiding a hearted photo** in the manager: the client's count dropped to "22 of 50 included" after a reload (29 tiles).
+  - **Review:** *Remove* and *Undo* (22 → 22), two removed (20), then *Submit 20 photos* with the note `<i>Please</i> print the "first" two & thanks <script>alert(1)</script>`.
+  - **The email:** Mailpit got "Anna & Ben — a selection was submitted" (no visitor name in the subject). The note is escaped in the HTML (`&lt;i&gt;`, `&lt;script&gt;`, `&amp;`) and plain in the text part ("Maria submitted 20 photos (of 50 included)"). The job holds ids only.
+  - **The lock:** after a reload the hearts were disabled.
+  - **Delete of a selected photo:** 409, "One of these photos is in a submitted selection. Ask the client to reopen it first."
+  - ***Make a change*** unlocked the hearts. A new heart and *Submit 21 photos* sent a **second** email.
+  - **Password:** the studio added one; the client's next load showed the gate and, after the password, the 21 photos intact. With the page open, the studio **changed** it. The client's next heart got `POST /proof` → 401, the page reloaded to the gate, and after the new password the 21 were intact. The heart refused in between was not applied, as designed.
+  - ***New link***: the old address answers 404. The new one opened without the gate (the access cookie stays valid) and with the selection kept.
+  - **Not run here:** *Delete and purge* (the purge tests cover the proofing rows), and `npm run preview`.
+- **V3 (M2), all passed:**
+  - **The digest:** three notes (08:39:36–52) queued **one** `proofing.notes` job (`run_after` 08:54:36, ids only). The relay sent one email, "Anna & Ben — new notes from your client": "3 new notes from 1 person", the studio link, no note text and no name.
+  - **The thread:** the `<b>` of a note showed as text. The studio's reply in the drawer appeared in Maria's thread. Ana, a second visitor in a fresh context, saw an empty thread.
+  - **Retouch chips:** pressed before identify, then applied. While submitted, all five were disabled with the reason, and lists stayed open.
+  - **The studio:** the badge showed ♥, the retouch mark and the unread dot, and the dot turned to "notes, all read" once the drawer opened. The drawer listed "Asked for: Brighter".
+- **V4 (M3), all passed:**
+  - **Shared list:** "Print wall" (2 photos) shared from the review. Its link in a cookie-free context showed the **password gate first**, then "Shared by Maria · 2 photos", with no hearts and no downloads. After *Stop sharing*, the link answered **404**.
+  - **The continue link,** in a fresh context: the gate first, then the same 21 hearts; `?continue=` was stripped from the address.
+  - **Approval mode** (*How they choose* → *Approve or reject*): in the lightbox `X` rejected and `A` approved. The review showed "Approved 20 · Rejected 1 · Undecided 8", then "Print wall 2".
+- **Fixes:**
+  - the badge's spoken name had a gap ("unread notes , open the client proofing of …"). It is now one sr-only span, and a test pins the exact name.
+  - (`b212e44`, from the T7.10 look, joined the parts with commas.)
+- **Found, not changed (for lane A, the owner's files):**
+  - Locally, every email to the **account** (`proofing.submitted`, the notes digest, security notices) fails `ACCOUNT_MISSING` until an `admin_account` row exists, because the relay's `.dev.vars.example` has no `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH`. Emails with a **link** fail `SITE_URL_MISSING` (retried) without a website address or `SITE_URL`.
+  - For this run I added `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` and `SITE_URL=http://localhost:8898` to the local, gitignored `apps/relay/.dev.vars` and set the failed job back to pending.
+  - Proposal: those lines in `apps/relay/.dev.vars.example` (then `npm run cf-typegen`) and one sentence in deployment.md → *Email → Locally*.
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
@@ -897,7 +931,7 @@ Milestones:
 - [x] T7.11 Named lists (M3; sharing is T7.12)
 - [x] T7.12 Shared lists, continue link (M3)
 - [x] T7.13 Approval mode (M3)
-- [ ] Verification 1–5 (6 once deployed)
+- [ ] Verification 1–5 (6 once deployed) (2–4 passed locally 2026-12-02, lane C; 1 is lane A's, 5 the devices)
 
 ## Open questions
 
