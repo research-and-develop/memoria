@@ -580,7 +580,23 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
   - zipNames, parts, urlQueue and zip (real archives read back);
   - the runner (19: the picker opened synchronously, names, folders, Part 2 from the failed photo, the stream target);
   - the panel on the page (Download all/set, the progress against the view's count, Cancel, Retry with one action id) and its words.
-- **Still open:** S9.3 (a 2 GB stream in Chrome with flat memory; parts in Firefox) and Verification 4 need a browser run with a large local gallery.
+- **S9.3 and Verification 4, run on 2026-12-02 by lane C**, against master `60602f3` under `next dev`, local D1 and R2 only.
+  - **The gallery:** "Big Wedding", sharing, 600 photos in three sets (Ceremony 300, Party 200, Portraits 100). The originals were random 3.0–3.8 MB files, 1.90 GiB in all, with `IMG_0001.jpg` repeated within Ceremony and across Party. A SHA-256 manifest was written at seed time.
+  - **Chromium (Playwright 157, headless), *Download all*, streamed:**
+    - The picker's native dialog cannot be clicked in automation, so `showSaveFilePicker` was replaced by an OPFS file handle: the same `FileSystemWritableFileStream`.
+    - Identify (the Turnstile test key) came first, then *Continue download*. The picker was called in the click with `Big Wedding.zip`.
+    - The ZIP was 2,039,875,130 bytes in 106 s.
+    - **Memory:** the JS heap, sampled every 2 s over CDP (`Performance.getMetrics`), stayed between 16 and 41 MB from start to end, not rising with the file. This is the heap only: the browser process could not be measured, because listing processes is not used here. Blobs live outside the heap and are disk-backed past Chrome's in-memory limit.
+    - **Unzipped and checked in the page:** 600 of 600 entries are STORE. The paths are `Ceremony/…`, `Party/…`, `Portraits/…`, with `Ceremony/IMG_0001 (2).jpg` for the repeat. All sizes and SHA-256s match the originals.
+  - **The panel:**
+    - mid-way it read "35 of 300 photos · 105 MB", with the progress bar at 35 of 300 from the view;
+    - *Cancel* gave "Cancelled.", and the aborted file was left at 0 bytes;
+    - a reload during a ZIP raised Chrome's `beforeunload` prompt, and staying kept the page.
+  - **Firefox 160 (headless, WebDriver BiDi, downloads to a folder), *Download set* on Party:**
+    - `Big Wedding - Party - Part 1.zip` was 522,003,392 bytes (≤ 500 MiB) with 156 entries; `… - Part 2.zip` was 157,931,752 bytes with 44.
+    - The panel said "Downloaded 200 photos in 2 parts." All 200 entries match the manifest in order, name, size and SHA-256.
+    - Firefox's peak memory was not measured, for the same reason as Chromium's process.
+  - **Not covered here:** the real picker's dialog and Safari, which are the owner's. Afterwards the server and browsers were stopped, and the seeded objects and downloads deleted.
 
 **Commit 7 (T9.6, M2), lane B, 2026-12-02.**
 - **The route:** `kind: 'favourites'` (`{ action, kind, size, cursor? }`; no photo ids: the browser never lists them) walks the gallery set by set like `all`. It keeps only the photos in the visitor's OWN favourites list (`downloadPageStatement`'s `favouritesOf`: an `EXISTS` on `pk_favorites`, the list found through `uq_favorite_lists_system`), ready and visible, in the gallery's order.
@@ -598,7 +614,7 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - [x] T9.1 Rules, `downloadRights`, PIN storage, migration, events and counters, purges, cards
 - [x] T9.2 `POST /g/<slug>/download` in `worker.ts`, `mk_`, PIN route, limits (S9.1: the guard and the two D1 calls tested; the bundle size waits for `build:worker`)
 - [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 done in Chrome and Firefox; the iPhone is the owner's)
-- [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 wait for a browser run)
+- [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 done in Chromium and Firefox: a 2 GB stream with a flat JS heap, parts ≤ 500 MiB, every file's hash; Safari and the real picker are the owner's)
 - [x] T9.5 The Downloads tab and the single-download badge
 - [ ] Verification 1–6 (S9.2 once deployed; the iPhone check is the owner's)
 - [ ] **M1 done**
