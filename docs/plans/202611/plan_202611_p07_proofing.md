@@ -737,8 +737,8 @@ Milestones:
   **27,346 bytes** (66,071 → 93,417; 6.2 KB gzipped) against < 20 KB. All of it is our own code: `proof.ts` 9.5 KB,
   `proofOps.ts` 3.5 KB, `favorites/public.ts` 3.5 KB, `state.ts` 1.8 KB, the other public builders and limits.
   No dependency came in. `npm run build:worker` passes; the whole Worker is 8,991.83 KiB (1,890.85 KiB gzipped,
-  of the free plan's 3 MiB). Accepting the overrun is **the owner's call** (lane A recommends accepting it:
-  the bound was a guard against a dependency slipping into the edge path, which did not happen).
+  of the free plan's 3 MiB). **The owner accepted the overrun (2026-12-02)**: the bound was a guard against a dependency slipping
+  into the edge path, which did not happen.
 
 **Commit 4 (T7.5, T7.6), lane B, 2026-11-30.**
 - **Submit and reopen** (`lib/proofing/selection.ts`, `app/api/g/[slug]/selection/{submit,reopen}/route.ts`), both after `requireVisitor` with the `selection` rule (20 an hour). Both answer `{ data: { selection, count } }`, `no-store`.
@@ -936,7 +936,7 @@ Milestones:
 - [x] T7.11 Named lists (M3; sharing is T7.12)
 - [x] T7.12 Shared lists, continue link (M3)
 - [x] T7.13 Approval mode (M3)
-- [ ] Verification 1–5 (6 once deployed): 2–4 passed locally 2026-12-02 (lane C); 1 = `npm run verify` green on master and `build:worker` passes (lane A, 2026-12-02), S7.1's size is over its bound and waits for the owner's call (commit 2 notes); 5 (Safari, iPhone, Android) is the owner's
+- [ ] Verification 1–5 (6 once deployed): 2–4 passed locally 2026-12-02 (lane C); 1 = `npm run verify` green on master and `build:worker` passes (lane A, 2026-12-02), S7.1's size is over its bound, accepted by the owner (commit 2 notes); 5 (Safari, iPhone, Android) is the owner's
 
 ## Open questions
 
