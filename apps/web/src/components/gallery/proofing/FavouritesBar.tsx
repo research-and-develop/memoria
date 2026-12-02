@@ -13,6 +13,11 @@ export function favouritesLabel(count: number, included: number | null): string 
   return `${count} of ${included} included`;
 }
 
+/** Approval mode (D7.18): "12 of 50 approved · 3 rejected", "12 approved · 3 rejected". */
+export function approvalLabel(approved: number, rejected: number, included: number | null): string {
+  return `${included === null ? approved : `${approved} of ${included}`} approved · ${rejected} rejected`;
+}
+
 /** Who is choosing (D7.23: the name, else the email; nothing for an anonymous visitor). */
 function who(me: { name: string | null; email: string | null } | null): string | null {
   return me?.name ?? me?.email ?? null;
@@ -39,12 +44,23 @@ export function FavouritesBar() {
       </div>
     );
   }
-  if (!store.heartsShown) return null;
+  const approval = store.verdictsShown;
+  if (!store.heartsShown && !approval) return null;
   const count = state.favourites.size;
   const included = proofing.included;
   const submitted = store.locked;
   const name = who(state.me);
-  const label = favouritesLabel(count, included);
+  const label = approval ? approvalLabel(count, state.rejected.size, included) : favouritesLabel(count, included);
+  const title = submitted
+    ? `Selection sent — ${label}`
+    : approval
+      ? `Approve or reject — ${label}`
+      : included === null
+        ? `Your favourites — ${label}`
+        : `Choose your favourites — ${label}`;
+  // Approval mode: the review also lists the undecided photos, so it opens before any verdict.
+  const reviewClosed = count === 0 && !submitted && !approval;
+  const progressLabel = approval ? 'Photos approved' : 'Favourites chosen';
 
   const message = state.message ? (
     <div className="flex items-center justify-center gap-3 px-4 py-2" role="status">
@@ -69,9 +85,9 @@ export function FavouritesBar() {
         <div className="mx-auto flex max-w-content items-center gap-6 px-8 py-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <Text size="body-sm" weight="semibold">
-              {submitted ? `Selection sent — ${label}` : included === null ? `Your favourites — ${label}` : `Choose your favourites — ${label}`}
+              {title}
             </Text>
-            {included !== null ? <Progress value={count} max={included} aria-label="Favourites chosen" className="max-w-md" /> : null}
+            {included !== null ? <Progress value={count} max={included} aria-label={progressLabel} className="max-w-md" /> : null}
           </div>
           {name ? (
             <Text size="body-sm" tone="muted" className="truncate">
@@ -81,7 +97,7 @@ export function FavouritesBar() {
               </button>
             </Text>
           ) : null}
-          <Button variant="primary" onClick={openSelection} disabled={count === 0 && !submitted}>
+          <Button variant="primary" onClick={openSelection} disabled={reviewClosed}>
             {submitted ? 'View selection' : 'Review & submit'}
           </Button>
         </div>
@@ -95,11 +111,11 @@ export function FavouritesBar() {
         <div className="flex items-center gap-3 px-4 pt-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Text size="body-sm" weight="semibold">
-              {included === null ? label : `${count} of ${included}`}
+              {approval ? (included === null ? `${count} approved` : `${count} of ${included} approved`) : included === null ? label : `${count} of ${included}`}
             </Text>
-            {included !== null ? <Progress value={count} max={included} aria-label="Favourites chosen" /> : null}
+            {included !== null ? <Progress value={count} max={included} aria-label={progressLabel} /> : null}
           </div>
-          <Button variant="primary" size="sm" onClick={openSelection} disabled={count === 0 && !submitted}>
+          <Button variant="primary" size="sm" onClick={openSelection} disabled={reviewClosed}>
             {submitted ? 'Selection' : 'Review'}
           </Button>
         </div>

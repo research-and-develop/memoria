@@ -236,6 +236,70 @@ describe('ProofingStore', () => {
     expect(await second).toBe(false);
   });
 
+  describe('approval mode (D7.18)', () => {
+    const approval = { proofing: { mode: 'approval' as const } };
+
+    it('approve, then reject before the flush: one verdict op (the last), the sets follow at once', async () => {
+      const h = harness({ ...approval, me: { ...ME, favourites: [] } });
+      expect(h.store.verdictsShown).toBe(true);
+      h.store.setVerdict(p(1), 'approve');
+      expect(h.store.verdictOf(p(1))).toBe('approve');
+      h.store.setVerdict(p(1), 'reject');
+      const snap = h.store.getSnapshot();
+      expect([snap.favourites.has(p(1)), snap.rejected.has(p(1))]).toEqual([false, true]);
+      await h.tick();
+      expect(proofCalls(h.calls)[0]!.body).toEqual({ v: 1, ops: [{ op: 'verdict', photo: p(1), value: 'reject' }] });
+    });
+
+    it('back to what the server holds before the flush sends nothing (an undo costs nothing)', async () => {
+      const h = harness({ ...approval, me: { ...ME, favourites: [p(1)] } });
+      h.store.setVerdict(p(1), 'reject');
+      h.store.setVerdict(p(1), 'approve');
+      expect(h.store.getSnapshot().pending).toBe(0);
+      await h.tick();
+      expect(proofCalls(h.calls)).toEqual([]);
+    });
+
+    it('a refused verdict (locked) rolls back to the confirmed one, with its message', async () => {
+      const refused = Response.json({ data: { applied: 0, refused: [{ i: 0, reason: 'locked' }], counts: { favourites: 1, rejected: 0 } } });
+      const h = harness({ ...approval, me: { ...ME, favourites: [p(1)] }, answers: [refused] });
+      h.store.setVerdict(p(1), 'reject');
+      await h.tick();
+      expect(h.store.verdictOf(p(1))).toBe('approve');
+      expect(h.store.getSnapshot().message).toBe(REFUSAL_MESSAGES.locked);
+    });
+
+    it('confirmed verdicts are kept: a later clear sends `none`', async () => {
+      const h = harness({ ...approval, me: { ...ME, favourites: [], rejected: [p(2)] } });
+      expect(h.store.verdictOf(p(2))).toBe('reject');
+      h.store.setVerdict(p(2), 'none');
+      await h.tick();
+      expect(proofCalls(h.calls)[0]!.body).toEqual({ v: 1, ops: [{ op: 'verdict', photo: p(2), value: 'none' }] });
+      expect(h.store.verdictOf(p(2))).toBe('none');
+    });
+
+    it('not identified: the dialog first, the verdict applied once they answer', async () => {
+      const h = harness({ ...approval, me: null, answers: [Response.json({ data: { me: { ...ME, favourites: [] } } })] });
+      h.store.setVerdict(p(3), 'approve');
+      expect(h.store.getSnapshot().identify).toBe('first');
+      expect(h.store.verdictOf(p(3))).toBe('none');
+      await h.store.identify({ name: 'Maria', turnstileToken: 't' });
+      expect(h.store.verdictOf(p(3))).toBe('approve');
+      expect(h.store.getSnapshot().pending).toBe(1);
+    });
+
+    it('no verdicts in favourites mode, in a preview, or once submitted', () => {
+      for (const over of [{ proofing: { mode: 'favourites' as const } }, { proofing: { mode: 'approval' as const, readOnly: true } }]) {
+        const h = harness(over);
+        h.store.setVerdict(p(1), 'approve');
+        expect(h.store.verdictOf(p(1))).toBe('none');
+      }
+      const submitted = harness({ ...approval, me: { ...ME, favourites: [], selection: { ...ME.selection, submittedAt: '2026-12-01T10:00:00.000Z' } } });
+      submitted.store.setVerdict(p(1), 'approve');
+      expect(submitted.store.verdictOf(p(1))).toBe('none');
+    });
+  });
+
   it('no hearts in approval mode or a preview', () => {
     for (const proofing of [{ mode: 'approval' as const }, { readOnly: true }]) {
       const h = harness({ proofing });

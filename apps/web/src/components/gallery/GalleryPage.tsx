@@ -25,6 +25,7 @@ import { closePhoto, openPhoto, showPhoto, usePhotoHash, useSelectionHash } from
 import { PhotoGrid } from './PhotoGrid';
 import { ProofingProvider } from './proofing/context';
 import { FavouritesBar } from './proofing/FavouritesBar';
+import { ApprovalButtons } from './proofing/ApprovalButtons';
 import { HeartButton } from './proofing/HeartButton';
 import { IdentifyDialog } from './proofing/IdentifyDialog';
 import { NotesPanel } from './proofing/NotesPanel';
@@ -113,7 +114,9 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
     return () => window.removeEventListener('beforeunload', onLeave);
   }, [downloads]);
 
-  // The review shows every selected photo: load the sets' further pages while one is missing.
+  // The review shows every selected photo: load the sets' further pages while one is missing. In approval
+  // mode its *Undecided* tab lists every photo, so all the pages load (D7.18).
+  const approval = store?.verdictsShown ?? false;
   const known = useMemo(() => {
     const map = new Map<string, PhotoRef>();
     for (const page of Object.values(pages)) for (const p of page.photos) map.set(p[0], toPhotoRef(p));
@@ -121,7 +124,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
   }, [pages]);
   useEffect(() => {
     if (!reviewing || !store || loading) return;
-    const missing = [...store.getSnapshot().favourites].some((id) => !known.has(id));
+    const missing = approval || [...store.getSnapshot().favourites].some((id) => !known.has(id));
     if (!missing) return;
     const unloaded = sets.find((s) => !pages[s.id] && failed !== s.id);
     if (unloaded) {
@@ -130,7 +133,9 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
     }
     const more = sets.find((s) => pages[s.id]?.next && failed !== s.id);
     if (more) void load(more.id, pages[more.id]!.next);
-  }, [reviewing, store, loading, known, sets, pages, failed, load]);
+  }, [reviewing, store, approval, loading, known, sets, pages, failed, load]);
+  const everyPhoto = useMemo(() => (approval ? sets.flatMap((s) => (pages[s.id]?.photos ?? []).map(toPhotoRef)) : []), [approval, sets, pages]);
+  const photoTotal = useMemo(() => sets.reduce((sum, s) => sum + s.count, 0), [sets]);
 
   // A set seen for the first time: its first page.
   useEffect(() => {
@@ -207,6 +212,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
                 <div className="flex items-center gap-2">
                   {downloads ? <PhotoDownload photoId={photo.id} label={label} variant="tile" /> : null}
                   {store ? <HeartButton photoId={photo.id} label={label} /> : null}
+                  {store ? <ApprovalButtons photoId={photo.id} label={label} /> : null}
                 </div>
               )
             : undefined
@@ -257,7 +263,7 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
             <DownloadStatus />
             {downloads ? <ZipPanel sets={sets} /> : null}
             {reviewing ? (
-              <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} />
+              <SelectionReview studioName={view.studio.name} media={media} galleryId={gallery.id} photoOf={(id) => known.get(id) ?? null} all={everyPhoto} total={photoTotal} />
             ) : (
               <>
                 <Cover gallery={gallery} media={media} onView={scrollToPhotos} />
@@ -296,8 +302,18 @@ export function GalleryPage({ view }: { view: GalleryPageView }) {
                 onLoadMore={loadMore}
                 onNextPage={nextPage}
                 onClose={closePhoto}
-                favourite={store ? (photo, label) => <HeartButton photoId={photo.id} label={label} size="lightbox" /> : undefined}
-                onFavourite={store ? (photo) => store.toggleHeart(photo.id) : undefined}
+                favourite={
+                  store
+                    ? (photo, label) =>
+                        store.verdictsShown ? (
+                          <ApprovalButtons photoId={photo.id} label={label} size="lightbox" />
+                        ) : (
+                          <HeartButton photoId={photo.id} label={label} size="lightbox" />
+                        )
+                    : undefined
+                }
+                onFavourite={store?.heartsShown ? (photo) => store.toggleHeart(photo.id) : undefined}
+                onVerdict={store?.verdictsShown ? (photo, value) => store.setVerdict(photo.id, value) : undefined}
                 notes={
                   store && (store.notesShown || store.retouchShown)
                     ? (photo) => (

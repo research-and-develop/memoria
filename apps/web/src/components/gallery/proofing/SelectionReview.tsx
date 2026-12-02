@@ -5,15 +5,26 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@repo/ui/button';
 import { FormField, Textarea } from '@repo/ui/input';
 import { Progress } from '@repo/ui/progress';
+import { TabPanel, Tabs } from '@repo/ui/tabs';
 import { Display, Text } from '@repo/ui/typography';
 
 import { ZipButton } from '../downloads/ZipButton';
 import { ChevronLeftIcon } from '../icons';
 import { thumbUrl, type MediaRoot, type PhotoRef } from '../media';
 import { closeSelection } from '../photoHash';
+import { ApprovalButtons } from './ApprovalButtons';
 import { useProofing, useProofingStore } from './context';
 
 export const UNDO_MS = 6000;
+
+/** Approval mode's tabs (D7.18). */
+export type ReviewTab = 'approved' | 'rejected' | 'undecided';
+const REVIEW_TABS_ID = 'review';
+const EMPTY_TAB: Record<ReviewTab, string> = {
+  approved: 'No photo approved yet.',
+  rejected: 'No photo rejected.',
+  undecided: 'Every photo has a verdict.',
+};
 const NOTE_MAX = 1000;
 
 /** The status line under the count (D7.9: over is allowed, in the alert tone; no price). */
@@ -35,23 +46,32 @@ export function selectionStatus(count: number, included: number | null): { text:
  * a status line; an optional note; *Submit N photos* (the queue is flushed first). Submitted: "Sent to
  * <studio>" and *Make a change* (reopen). A selected photo not loaded yet shows its placeholder until
  * the page loads it (`photoOf` returns null meanwhile).
+ *
+ * Approval mode (D7.18): three counts and tabs, *Approved* (the selection that is submitted), *Rejected*
+ * and *Undecided* (`all`: every photo of the gallery, which the page loads while the review is open;
+ * `total`: the sets' counts). Each tile carries the Approve and Reject buttons instead of *Remove*.
  */
 export function SelectionReview({
   studioName,
   media,
   galleryId,
   photoOf,
+  all = [],
+  total = 0,
 }: {
   studioName: string;
   media: MediaRoot;
   galleryId: string;
   photoOf: (id: string) => PhotoRef | null;
+  all?: readonly PhotoRef[];
+  total?: number;
 }) {
   const store = useProofingStore();
   const state = useProofing();
   const [note, setNote] = useState(state?.me?.selection.note ?? '');
   const [removed, setRemoved] = useState<string | null>(null);
   const undoTimer = useRef<number | null>(null);
+  const [tab, setTab] = useState<ReviewTab>('approved');
 
   useEffect(() => {
     document.getElementById('selection-title')?.focus();
@@ -66,6 +86,15 @@ export function SelectionReview({
   const included = store.proofing.included;
   const status = selectionStatus(count, included);
   const submitted = store.locked;
+  const approval = store.verdictsShown || store.proofing.mode === 'approval';
+  const rejectedCount = state.rejected.size;
+  const undecidedCount = Math.max(0, total - count - rejectedCount);
+  const tabIds: Record<ReviewTab, readonly string[]> = {
+    approved: ids,
+    rejected: [...state.rejected],
+    undecided: all.filter((p) => !state.favourites.has(p.id) && !state.rejected.has(p.id)).map((p) => p.id),
+  };
+  const shown = approval ? tabIds[tab] : ids;
 
   const remove = (id: string) => {
     store.toggleHeart(id);
@@ -107,7 +136,7 @@ export function SelectionReview({
           <>
             <div className="flex flex-col gap-2">
               <Text as="p" weight="semibold">
-                {included === null ? `${count} selected` : `${count} of ${included} included`}
+                {approval ? (included === null ? `${count} approved` : `${count} of ${included} approved`) : included === null ? `${count} selected` : `${count} of ${included} included`}
               </Text>
               {included !== null ? <Progress value={count} max={included} aria-label="Photos selected" /> : null}
               <Text as="p" size="body-sm" tone={status.over ? 'alert' : 'ink2'}>
@@ -131,27 +160,52 @@ export function SelectionReview({
         ) : null}
       </div>
 
-      {count === 0 ? (
+      {approval ? (
+        <Tabs
+          id={REVIEW_TABS_ID}
+          aria-label="Verdicts"
+          variant="chip"
+          value={tab}
+          onValueChange={setTab}
+          items={[
+            { value: 'approved', label: 'Approved', count },
+            { value: 'rejected', label: 'Rejected', count: rejectedCount },
+            { value: 'undecided', label: 'Undecided', count: undecidedCount },
+          ]}
+        />
+      ) : null}
+      {approval ? (
+        <TabPanel id={REVIEW_TABS_ID} value={tab} selected>
+          {shown.length === 0 ? (
+            <Text as="p" tone="muted">
+              {EMPTY_TAB[tab]}
+            </Text>
+          ) : (
+            <PhotoTiles ids={shown} photoOf={photoOf} media={media} galleryId={galleryId} label="Photo" action={(id, name) => <ApprovalButtons photoId={id} label={name} />} />
+          )}
+        </TabPanel>
+      ) : count === 0 ? (
         <Text as="p" tone="muted">
           No favourites yet. Tap the heart on a photo to add it.
         </Text>
       ) : (
-        <ul aria-label="Selected photos" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {ids.map((id, i) => {
-            const photo = photoOf(id);
-            const src = photo ? thumbUrl(media, galleryId, photo) : null;
-            return (
-              <li key={id} className="relative aspect-square overflow-hidden rounded-control bg-wash" style={photo ? { backgroundColor: photo.color } : undefined}>
-                {src ? <img src={src} alt={`Selected photo ${i + 1}`} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="sr-only">{`Selected photo ${i + 1}`}</span>}
-                {submitted ? null : (
-                  <Button variant="scrim" size="sm" pill className="absolute bottom-2 right-2" aria-label={`Remove selected photo ${i + 1}`} onClick={() => remove(id)}>
+        <PhotoTiles
+          ids={ids}
+          photoOf={photoOf}
+          media={media}
+          galleryId={galleryId}
+          label="Selected photo"
+          listLabel="Selected photos"
+          action={
+            submitted
+              ? undefined
+              : (id, name) => (
+                  <Button variant="scrim" size="sm" pill aria-label={`Remove ${name.charAt(0).toLowerCase()}${name.slice(1)}`} onClick={() => remove(id)}>
                     Remove
                   </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                )
+          }
+        />
       )}
 
       {removed ? (
@@ -163,5 +217,45 @@ export function SelectionReview({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** The review's square grid: each tile its thumbnail (or placeholder) and an action at the bottom right. */
+function PhotoTiles({
+  ids,
+  photoOf,
+  media,
+  galleryId,
+  label,
+  listLabel,
+  action,
+}: {
+  ids: readonly string[];
+  photoOf: (id: string) => PhotoRef | null;
+  media: MediaRoot;
+  galleryId: string;
+  label: string;
+  listLabel?: string;
+  action?: (id: string, name: string) => React.ReactNode;
+}) {
+  return (
+    <ul aria-label={listLabel ?? `${label}s`} className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+      {ids.map((id, i) => {
+        const photo = photoOf(id);
+        const src = photo ? thumbUrl(media, galleryId, photo) : null;
+        const name = `${label} ${i + 1}`;
+        return (
+          <li key={id} className="relative aspect-square overflow-hidden rounded-control bg-wash" style={photo ? { backgroundColor: photo.color } : undefined}>
+            {src ? <img src={src} alt={name} loading="lazy" decoding="async" className="size-full object-cover" /> : <span className="sr-only">{name}</span>}
+            {photo?.filename ? (
+              <span className="pointer-events-none absolute inset-x-2 top-2 flex">
+                <span className="truncate rounded-full bg-scrim/80 px-2 py-0.5 text-caption text-scrim-ink">{photo.filename}</span>
+              </span>
+            ) : null}
+            {action ? <div className="absolute bottom-2 right-2">{action(id, name)}</div> : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

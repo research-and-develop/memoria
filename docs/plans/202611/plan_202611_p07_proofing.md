@@ -796,6 +796,33 @@ Milestones:
   - the drawer route (each visitor's kinds, a retouch-only visitor, *Other*) and the grid's counts;
   - the studio components (the mark, the pills, the switch in the PATCH and the create body).
 
+**T7.13 approval mode, lane B, 2026-12-02.**
+- **The edge needed nothing new:** the verdict op, its gate (`off` outside approval mode) and its writes were built in commit 2. A verdict is refused once the selection is submitted, so the `rejected` list locks with it.
+- **`ProofingStore`:**
+  - It gains an optimistic `rejected` set beside `favourites` (the approved photos), and `setVerdict(photo, 'approve' | 'reject' | 'none')`.
+  - Its ops coalesce with the queue's `verdict|<photo>` key. Going back to the confirmed verdict sends nothing.
+  - The success, refusal and unreadable-request paths join lane C's shared `rollBack`.
+  - A verdict given before identify waits like a heart.
+  - It also gains `verdictsShown` and `verdictOf`.
+- **`ApprovalButtons`:**
+  - Two `aria-pressed` toggles ("Approve photo N", "Reject photo N") replace the heart on each tile and in the lightbox. Pressing the pressed one clears the verdict.
+  - Approved is the `accent` fill; rejected is the solid scrim with a ring.
+  - In the lightbox, `A`, `X` and `0` approve, reject and clear; `F` stays with hearts.
+- **Filenames:**
+  - `PhotoRef` keeps the tuple's 7th element. When the gallery shows filenames, the grid draws each one on a scrim badge at the tile's bottom left, and the lightbox shows it beside the counter ("3 of 50 · DSC_4703.jpg").
+  - The badge is drawn over the photo, not under it, so the justified layout's boxes stay as computed.
+- **The bar** in approval mode reads "Approve or reject — 12 of 50 approved · 3 rejected". The review opens before any verdict.
+- **The review** in approval mode:
+  - three chip tabs with counts: *Approved* (what is submitted), *Rejected* and *Undecided*;
+  - each tile carries the buttons instead of *Remove*;
+  - *Undecided* lists every photo without a verdict, so the page loads all the sets' pages while the review is open;
+  - its count is the sets' total minus the verdicts.
+- **The studio:** *How they choose* (`Segmented`: Hearts / Approve or reject) sits at the top of `ProofingFields`, agreed with lane C. Choosing *Approve or reject* turns *Show filenames* on (D7.2), and the photographer can turn it off again. `ProofingValue` carries `mode`; the server already took `proofing.mode`.
+- **Tests:**
+  - `store.test.ts`: verdict coalescing, the undo, the refusal roll-back, a verdict before identify, and no verdicts outside approval, in a preview or once submitted;
+  - `approval.test.tsx`: the buttons, filenames, `A`/`X`/`0`, the bar, and the review's tabs and counts;
+  - the studio card's mode and filenames prefill.
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
@@ -810,7 +837,7 @@ Milestones:
 - [x] T7.10 Retouch requests (M2)
 - [ ] T7.11 Named lists (M3)
 - [ ] T7.12 Shared lists, continue link (M3)
-- [ ] T7.13 Approval mode (M3)
+- [x] T7.13 Approval mode (M3)
 - [ ] Verification 1–5 (6 once deployed)
 
 ## Open questions

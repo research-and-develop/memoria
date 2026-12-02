@@ -71,6 +71,12 @@ export function PhotoGrid({
                     <span className="sr-only">{`Photo ${index + 1} of ${of}`}</span>
                   )}
                 </button>
+                {photo.filename ? (
+                  // The photographer's filename (p07 D7.8, D7.18: commercial clients sign off frames by name).
+                  <span className="pointer-events-none absolute inset-x-2 bottom-2 flex">
+                    <span className="truncate rounded-full bg-scrim/80 px-2 py-0.5 text-caption text-scrim-ink">{photo.filename}</span>
+                  </span>
+                ) : null}
                 {overlay ? <div className="absolute right-2 top-2">{overlay(photo, `Photo ${index + 1} of ${of}`)}</div> : null}
               </li>
             );

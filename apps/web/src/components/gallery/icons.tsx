@@ -34,6 +34,13 @@ export const HeartIcon = ({ filled = false, className = 'size-5' }: IconProps & 
   </svg>
 );
 
+/** Approve (plan p07 D7.18): a tick. */
+export const CheckIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+);
+
 /** Download (plan p09 T9.3): an arrow into a tray. */
 export const DownloadIcon = (p: IconProps) => (
   <Icon {...p}>

@@ -35,14 +35,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const G = 'g1';
-const SAVED = { enabled: null, included: '', filenames: false, notes: true, retouch: true };
+const SAVED = { enabled: null, mode: 'favourites' as const, included: '', filenames: false, notes: true, retouch: true };
 
 describe('the proofing values', () => {
   it('stored settings → the form, and the form → the API body (blank = no number)', () => {
-    expect(proofingValue({ enabled: null, included: null, filenames: false, notes: true, retouch: true })).toEqual(SAVED);
-    expect(proofingValue({ enabled: true, included: 50, filenames: true, notes: false, retouch: false })).toEqual({ enabled: true, included: '50', filenames: true, notes: false, retouch: false });
-    expect(proofingBody({ enabled: false, included: '', filenames: true, notes: false, retouch: true })).toEqual({ proofing: { enabled: false, included: null, filenames: true, notes: false, retouch: true } });
-    expect(proofingBody({ enabled: null, included: '012', filenames: false, notes: true, retouch: true }).proofing.included).toBe(12);
+    expect(proofingValue({ enabled: null, mode: 'favourites' as const, included: null, filenames: false, notes: true, retouch: true })).toEqual(SAVED);
+    expect(proofingValue({ enabled: true, mode: 'favourites' as const, included: 50, filenames: true, notes: false, retouch: false })).toEqual({ enabled: true, mode: 'favourites' as const, included: '50', filenames: true, notes: false, retouch: false });
+    expect(proofingBody({ enabled: false, mode: 'favourites' as const, included: '', filenames: true, notes: false, retouch: true })).toEqual({ proofing: { enabled: false, mode: 'favourites' as const, included: null, filenames: true, notes: false, retouch: true } });
+    expect(proofingBody({ enabled: null, mode: 'favourites' as const, included: '012', filenames: false, notes: true, retouch: true }).proofing.included).toBe(12);
+    // How they choose (D7.18) goes both ways.
+    expect(proofingValue({ enabled: true, mode: 'approval', included: null, filenames: true, notes: true, retouch: true }).mode).toBe('approval');
+    expect(proofingBody({ enabled: true, mode: 'approval', included: '', filenames: true, notes: true, retouch: true }).proofing.mode).toBe('approval');
   });
 
   it.each([
@@ -76,7 +79,21 @@ describe('ProofingSettingsCard', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Retouch requests' }));
     await userEvent.click(save);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, included: 50, filenames: false, notes: false, retouch: false } });
+    expect(bodyOf('PATCH')).toEqual({ proofing: { enabled: null, mode: 'favourites' as const, included: 50, filenames: false, notes: false, retouch: false } });
+  });
+
+  it('How they choose (D7.18): Approve or reject turns Show filenames on (D7.2), and both are saved', async () => {
+    const onChanged = vi.fn();
+    render(<ProofingSettingsCard galleryId={G} purpose="selection" saved={SAVED} onChanged={onChanged} />);
+    const choose = screen.getByRole('radiogroup', { name: 'How they choose' });
+    expect(within(choose).getByRole('radio', { name: 'Hearts' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Show filenames' })).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(within(choose).getByRole('radio', { name: 'Approve or reject' }));
+    expect(screen.getByRole('switch', { name: 'Show filenames' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText(/approves or rejects each photo/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(bodyOf('PATCH')).toMatchObject({ proofing: { mode: 'approval', filenames: true } });
   });
 
   it('switching it off on a selection gallery sends false and hides the other fields; Undo changes brings them back', async () => {

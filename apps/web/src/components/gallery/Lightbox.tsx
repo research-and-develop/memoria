@@ -36,6 +36,8 @@ export type LightboxProps = {
   favourite?: (photo: PhotoRef, label: string) => ReactNode;
   /** `F` toggles the favourite (p07 D7.20). */
   onFavourite?: (photo: PhotoRef) => void;
+  /** Approval mode (p07 D7.18): `A` approves, `X` rejects, `0` clears. */
+  onVerdict?: (photo: PhotoRef, value: 'approve' | 'reject' | 'none') => void;
   /** *Download* for the photo shown (p09 T9.3), in the header before *Notes*. */
   download?: (photo: PhotoRef, label: string) => ReactNode;
   /** The photo's panel (p07 T7.9 notes, T7.10 retouch chips), behind a toggle in the header. */
@@ -53,7 +55,27 @@ export type LightboxProps = {
  * phone; it stays open from photo to photo); downloads arrive with Phase 9. Keys typed into a field
  * stay the field's.
  */
-export function Lightbox({ photos, index, total, hasMore, media, galleryId, protect, onShow, onLoadMore, onNextPage, onClose, favourite, onFavourite, notes, notesLabel = 'Notes', download }: LightboxProps) {
+const VERDICT_KEYS: Record<string, 'approve' | 'reject' | 'none'> = { a: 'approve', A: 'approve', x: 'reject', X: 'reject', '0': 'none' };
+
+export function Lightbox({
+  photos,
+  index,
+  total,
+  hasMore,
+  media,
+  galleryId,
+  protect,
+  onShow,
+  onLoadMore,
+  onNextPage,
+  onClose,
+  favourite,
+  onFavourite,
+  onVerdict,
+  notes,
+  notesLabel = 'Notes',
+  download,
+}: LightboxProps) {
   const photo = photos[index];
   const of = Math.max(total, photos.length);
   const hasPrev = index > 0;
@@ -104,15 +126,16 @@ export function Lightbox({ photos, index, total, hasMore, media, galleryId, prot
         if (e.key === 'ArrowLeft') step(-1);
         else if (e.key === 'ArrowRight') step(1);
         else if ((e.key === 'f' || e.key === 'F') && onFavourite && !e.metaKey && !e.ctrlKey && !e.altKey) onFavourite(photo);
+        else if (onVerdict && !e.metaKey && !e.ctrlKey && !e.altKey && VERDICT_KEYS[e.key]) onVerdict(photo, VERDICT_KEYS[e.key]!);
         else return;
         e.preventDefault();
       }}
     >
       <div className="flex h-full flex-col">
         <header className="flex items-center gap-3 px-3 py-2 sm:px-6">
-          {favourite ? <div className="flex size-11 items-center justify-center">{favourite(photo, label)}</div> : <span className="size-10" aria-hidden />}
+          {favourite ? <div className="flex min-h-11 min-w-11 items-center justify-center">{favourite(photo, label)}</div> : <span className="size-10" aria-hidden />}
           <Text as="p" size="body-sm" tone="muted" aria-live="polite" aria-atomic="true" className="flex-1 text-center tabular-nums">
-            {`${index + 1} of ${of}`}
+            {photo.filename ? `${index + 1} of ${of} · ${photo.filename}` : `${index + 1} of ${of}`}
           </Text>
           {download ? download(photo, label) : null}
           {notes ? (

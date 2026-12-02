@@ -86,14 +86,16 @@ export function NewGalleryForm({
   const [thumb, setThumb] = useState<Size>(defaults.thumb);
   // Client proofing (plan p07 T7.8): `enabled` stays null (by purpose) until the switch is flipped.
   const [proofingEnabled, setProofingEnabled] = useState<boolean | null>(null);
+  const [proofingMode, setProofingMode] = useState<'favourites' | 'approval'>('favourites');
   const [included, setIncluded] = useState('');
   const [filenames, setFilenames] = useState(false);
   const [notes, setNotes] = useState(true);
   const [retouch, setRetouch] = useState(true);
   const [identify, setIdentify] = useState<VisitorIdentify>(defaults.identify);
-  const proofing: ProofingValue = { enabled: proofingEnabled, included, filenames, notes, retouch };
+  const proofing: ProofingValue = { enabled: proofingEnabled, mode: proofingMode, included, filenames, notes, retouch };
   const setProofing = (next: ProofingValue) => {
     setProofingEnabled(next.enabled);
+    setProofingMode(next.mode);
     setIncluded(next.included);
     setFilenames(next.filenames);
     setNotes(next.notes);

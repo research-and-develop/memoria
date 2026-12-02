@@ -8,6 +8,8 @@ import type { Proofing } from '@/lib/galleries/gallerySettings';
 export type ProofingValue = {
   /** null = by purpose (on for selection galleries), until the photographer flips the switch. */
   enabled: boolean | null;
+  /** How they choose (M3, D7.18): hearts, or approve and reject. */
+  mode: 'favourites' | 'approval';
   /** The box as typed: digits only, blank = no number. */
   included: string;
   filenames: boolean;
@@ -17,11 +19,13 @@ export type ProofingValue = {
   retouch: boolean;
 };
 
-export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'included' | 'filenames' | 'notes' | 'retouch'>): ProofingValue {
-  return { enabled: proofing.enabled, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, notes: proofing.notes, retouch: proofing.retouch };
+export function proofingValue(proofing: Pick<Proofing, 'enabled' | 'mode' | 'included' | 'filenames' | 'notes' | 'retouch'>): ProofingValue {
+  return { enabled: proofing.enabled, mode: proofing.mode, included: proofing.included === null ? '' : String(proofing.included), filenames: proofing.filenames, notes: proofing.notes, retouch: proofing.retouch };
 }
 
 /** What the API takes: blank = no number; the server checks the bounds (1–5000). */
-export function proofingBody(value: ProofingValue): { proofing: { enabled: boolean | null; included: number | null; filenames: boolean; notes: boolean; retouch: boolean } } {
-  return { proofing: { enabled: value.enabled, included: value.included === '' ? null : Number(value.included), filenames: value.filenames, notes: value.notes, retouch: value.retouch } };
+export function proofingBody(value: ProofingValue): {
+  proofing: { enabled: boolean | null; mode: 'favourites' | 'approval'; included: number | null; filenames: boolean; notes: boolean; retouch: boolean };
+} {
+  return { proofing: { enabled: value.enabled, mode: value.mode, included: value.included === '' ? null : Number(value.included), filenames: value.filenames, notes: value.notes, retouch: value.retouch } };
 }
