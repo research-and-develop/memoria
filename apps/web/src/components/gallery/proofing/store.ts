@@ -561,6 +561,14 @@ export class ProofingStore implements IdentityPort {
     return false;
   }
 
+  /** *Continue on another device* (D7.16): a 7-day link that sets this visitor on another browser. */
+  async continueLink(): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+    const { status, body } = await this.call<{ url: string }>(`/api/g/${this.input.slug}/continue`, 'POST', {});
+    if (status === 200 && body.data?.url) return { ok: true, url: body.data.url };
+    if (status === 401 && body.errorCode === 'NOT_IDENTIFIED') this.set({ me: null, identify: 'first' });
+    return { ok: false, message: body.details?.message ?? (status === 429 ? 'Too many links for now. Try again later.' : FALLBACK) };
+  }
+
   async reopen(): Promise<boolean> {
     this.set({ busy: 'reopen', message: null });
     const { status, body } = await this.call<SelectionAnswer>(`/api/g/${this.input.slug}/selection/reopen`, 'POST', {});

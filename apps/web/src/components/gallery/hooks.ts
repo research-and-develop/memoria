@@ -53,6 +53,18 @@ export function takePreviewToken(): string | null {
   return preview.token;
 }
 
+/**
+ * A *Continue on another device* link's `?continue=` (plan p07 D7.16): `worker.ts` has already set the
+ * cookie from it, so the gallery page removes it from the address bar at once (the hash kept): a copied
+ * link never carries it. The gate leaves it, so the page after the password still sees it.
+ */
+export function stripContinueParam(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('continue')) return;
+  url.searchParams.delete('continue');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 /** Tests only: forget the token taken from a previous page. */
 export function resetPreviewToken(): void {
   preview = null;

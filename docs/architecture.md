@@ -114,7 +114,15 @@ POST /g/<slug>/proof               worker.ts: same-origin → an mp_ at all (no 
                                    → mg_ → the ops (≤ 50, ≤ 8 KB) → [the rate limit] → [≤ 11 statements]
                                    → { data: { applied, refused: [{ i, reason }], counts } }
 GET /g/<slug> with mp_             + 4 state reads in the FIRST batch → view.proofing, view.me
+POST /api/g/[slug]/continue        Next: requireVisitor → /g/<slug>?continue=<visitor id>.<exp>.<MAC> (7 days)
+GET /g/<slug>?continue=<token>     the token's visitor joins the FIRST batch's ids; once the gallery opens
+                                   (never past the gate) and the token verifies → Set-Cookie mp_ for them
 ```
+
+- **Continue on another device** (D7.16): the token is signed with the proof key over
+  `continue|v1|<gallery id>|<visitor id>|<exp>`, and carries the visitor id (the page must know whom to
+  set). It wins over another `mp_` the browser holds, and the client strips the parameter. It is not
+  revocable within its 7 days, which the link's dialog says.
 
 - **A fourth key**: `mp_<12 hex of the gallery id>` = `v1.<visitor id>.<MAC>`, MAC = HMAC(proof key,
   `proof|v1|<full gallery id>|<visitor id>`), the proof key a fourth HKDF info (`memoria:gallery-proof:v1`).

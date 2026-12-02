@@ -26,12 +26,16 @@ import type { GalleryRoute } from '../routes';
 import {
   VISITOR_COOKIE,
   VISITOR_TTL_SECONDS,
+  PROOF_TTL_SECONDS,
   accessCookieName,
+  continueCandidate,
   downloadCookieName,
   mintVisitorCookie,
   proofCookieName,
   setCookieHeader,
+  signProofCookie,
   verifyAccessCookie,
+  verifyContinueToken,
   verifyDownloadCookie,
   verifyPreviewToken,
   verifyProofCookie,
@@ -184,11 +188,26 @@ async function visitorState(
   gallery: PublicGalleryRow,
   state: StateRows | null,
   deps: EdgeGalleryDeps,
-): Promise<{ me: VisitorState | null; pinOk: boolean }> {
+): Promise<{ me: VisitorState | null; pinOk: boolean; proofCookie: string | null }> {
   const keys = deps.config.keys;
-  if (!state || !keys || gallery.status !== 'published') return { me: null, pinOk: false };
-  const visitorId = await verifyProofCookie(keys.proof, readCookie(request.headers, proofCookieName(gallery.id)), { galleryId: gallery.id });
-  if (!visitorId) return { me: null, pinOk: false };
+  const none = { me: null, pinOk: false, proofCookie: null };
+  if (!state || !keys || gallery.status !== 'published') return none;
+  // *Continue on another device* (D7.16): a live token for this gallery, whose visitor still exists, wins
+  // over the cookie this browser holds, and sets that visitor's `mp_` here.
+  const token = new URL(request.url).searchParams.get('continue');
+  const continued = token ? await verifyContinueToken(keys.proof, token, { galleryId: gallery.id, now: deps.now() }) : null;
+  const visitorId =
+    continued && state.visitors.some((v) => v.id === continued)
+      ? continued
+      : await verifyProofCookie(keys.proof, readCookie(request.headers, proofCookieName(gallery.id)), { galleryId: gallery.id });
+  if (!visitorId) return none;
+  const proofCookie =
+    visitorId === continued
+      ? setCookieHeader(proofCookieName(gallery.id), await signProofCookie(keys.proof, { galleryId: gallery.id, visitorId }), {
+          maxAge: PROOF_TTL_SECONDS,
+          secure: isSecureRequest(request.headers, request.url),
+        })
+      : null;
   const pinOk =
     gallery.has_download_pin &&
     (await verifyDownloadCookie(keys.download, readCookie(request.headers, downloadCookieName(gallery.id)), {
@@ -197,7 +216,7 @@ async function visitorState(
       pinVersion: gallery.download_pin_version,
       now: deps.now(),
     }));
-  return { me: toVisitorState(visitorId, state), pinOk };
+  return { me: toVisitorState(visitorId, state), pinOk, proofCookie };
 }
 
 function jsonError(status: number, error: string, errorCode: string, deps: EdgeGalleryDeps, head: boolean): Response {
@@ -223,7 +242,10 @@ async function readGallery(
   deps: EdgeGalleryDeps,
 ): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio; state: StateRows | null }> {
   // The proofing state rides on the page only, and only when the browser holds an `mp_` cookie at all.
-  const candidates = route.kind === 'page' && deps.config.keys ? proofCookieCandidates(request.headers.get('cookie')) : [];
+  // A continue link's visitor (D7.16) joins them, unverified like the cookies' ids.
+  const continued = route.kind === 'page' ? continueCandidate(new URL(request.url).searchParams.get('continue')) : null;
+  const candidates =
+    route.kind === 'page' && deps.config.keys ? [...new Set([...proofCookieCandidates(request.headers.get('cookie')), ...(continued ? [continued] : [])])] : [];
   const stateStatements =
     candidates.length > 0
       ? [
@@ -284,12 +306,14 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     if (shell === null) return await failure(route, 'unavailable', deps, head);
     let view: GalleryView;
     let hit: boolean | null = null;
+    let proofCookie: string | null = null;
     if (access === 'gate') {
       view = galleryGateView({ gallery, studio, turnstileSiteKey: deps.config.turnstileSiteKey });
     } else {
       const first = await firstView(gallery, deps);
       hit = first.hit;
-      const { me, pinOk } = await visitorState(request, gallery, state, deps);
+      const { me, pinOk, proofCookie: continuedCookie } = await visitorState(request, gallery, state, deps);
+      proofCookie = continuedCookie;
       view = galleryPageView({
         gallery,
         studio,
@@ -311,6 +335,7 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     const headers = galleryHeaders({ mediaBaseUrl: deps.config.mediaBaseUrl, kind: 'page' });
     if (hit !== null) headers.set('X-Gallery-Cache', hit ? 'hit' : 'miss');
     if (cookie) headers.append('Set-Cookie', cookie);
+    if (proofCookie) headers.append('Set-Cookie', proofCookie);
     return new Response(head ? null : html, { status: 200, headers });
   } catch (error) {
     // A D1 error (or anything unexpected): never the slug, the id or the query string in the log.

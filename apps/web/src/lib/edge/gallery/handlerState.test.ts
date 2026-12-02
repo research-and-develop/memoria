@@ -7,7 +7,7 @@ import type { Db, Statement } from '@repo/platform/ports';
 import { bumpContentStatement, getGallery, setDownloadPinStatement, unpublishStatement } from '../../db/queries/galleries';
 import { makeGallery, makeReadyPhotos, makeVisitor } from '../../testing/galleryHarness';
 import { galleryRoute } from '../routes';
-import { deriveGalleryKeys, downloadCookieName, proofCookieName, signDownloadCookie, signPreviewToken, signProofCookie, type GalleryKeys } from './access';
+import { CONTINUE_TTL_SECONDS, deriveGalleryKeys, downloadCookieName, proofCookieName, signContinueToken, signDownloadCookie, signPreviewToken, signProofCookie, verifyProofCookie, type GalleryKeys } from './access';
 import { NO_MEDIA, type EdgeGalleryDeps, type JsonCache } from './deps';
 import { handleGalleryRequest } from './handler';
 import { VIEW_SCRIPT_ID } from './inject';
@@ -186,5 +186,57 @@ describe('downloads on the page (plan p09 D9.10)', () => {
   it('a selection gallery by default downloads nothing', async () => {
     const w = await world();
     expect((await viewOf(await page(setup(), `/g/${w.slug}`, w.cookie))).downloads).toBeNull();
+  });
+});
+
+describe('Continue on another device (plan p07 D7.16)', () => {
+  const continueUrl = async (w: { slug: string; galleryId: string; visitorId: string }, now = NOW) =>
+    `/g/${w.slug}?continue=${encodeURIComponent(await signContinueToken(keys.proof, { galleryId: w.galleryId, visitorId: w.visitorId, now }))}`;
+  const mpOf = (res: Response, galleryId: string) => {
+    const header = res.headers.get('set-cookie') ?? '';
+    const match = new RegExp(`${proofCookieName(galleryId)}=([^;]+)`).exec(header);
+    return { value: match?.[1] ?? null, header };
+  };
+
+  it("a fresh browser opening the link: that visitor's state on the page, and their mp_ set for a year", async () => {
+    const w = await world();
+    const res = await page(setup(), await continueUrl(w));
+    const view = await viewOf(res);
+    expect(view.me).toMatchObject({ name: 'Maria', favourites: expect.arrayContaining([w.photos[0], w.photos[1]]) });
+    const mp = mpOf(res, w.galleryId);
+    expect(await verifyProofCookie(keys.proof, mp.value, { galleryId: w.galleryId })).toBe(w.visitorId);
+    expect(mp.header).toMatch(/Max-Age=31536000; HttpOnly; SameSite=Lax; Secure/);
+    expect(res.headers.get('cache-control')).toContain('no-store');
+  });
+
+  it('it wins over another visitor this browser holds', async () => {
+    const w = await world();
+    const other = await makeVisitor(testDb.db, w.galleryId, { name: 'Eve' });
+    const eve = `${proofCookieName(w.galleryId)}=${await signProofCookie(keys.proof, { galleryId: w.galleryId, visitorId: other.id })}`;
+    const res = await page(setup(), await continueUrl(w), eve);
+    expect((await viewOf(res)).me?.name).toBe('Maria');
+    expect(await verifyProofCookie(keys.proof, mpOf(res, w.galleryId).value, { galleryId: w.galleryId })).toBe(w.visitorId);
+  });
+
+  it("an expired link, another gallery's, or a visitor no longer there: nothing set, no state", async () => {
+    const w = await world();
+    const other = await world();
+    const stale = await continueUrl(w, new Date(NOW.getTime() - (CONTINUE_TTL_SECONDS + 1) * 1000));
+    const foreign = `/g/${w.slug}?continue=${encodeURIComponent(await signContinueToken(keys.proof, { galleryId: other.galleryId, visitorId: other.visitorId, now: NOW }))}`;
+    const ghost = `/g/${w.slug}?continue=${encodeURIComponent(await signContinueToken(keys.proof, { galleryId: w.galleryId, visitorId: '0b5a29ce-2e47-4085-9e66-d2ec04debf99', now: NOW }))}`;
+    for (const url of [stale, foreign, ghost, `/g/${w.slug}?continue=junk`]) {
+      const res = await page(setup(), url);
+      expect((await viewOf(res)).me).toBeNull();
+      expect(mpOf(res, w.galleryId).value).toBeNull();
+    }
+  });
+
+  it('it never opens a password gallery: the gate, no mp_', async () => {
+    const w = await world();
+    await run(statement("UPDATE galleries SET access = 'password', password_sealed = 'sealed' WHERE id = ?", [w.galleryId]), opts());
+    const res = await page(setup(), await continueUrl(w));
+    const html = await res.text();
+    expect(html).toContain('"kind":"gate"');
+    expect(mpOf(res, w.galleryId).value).toBeNull();
   });
 });

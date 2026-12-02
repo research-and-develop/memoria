@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
   ACCESS_TTL_SECONDS,
+  CONTINUE_TTL_SECONDS,
   DOWNLOAD_TTL_SECONDS,
+  continueCandidate,
   downloadCookieName,
   PREVIEW_TTL_SECONDS,
   accessCookieName,
@@ -12,9 +14,11 @@ import {
   setCookieHeader,
   signAccessCookie,
   signPreviewToken,
+  signContinueToken,
   signDownloadCookie,
   signProofCookie,
   verifyAccessCookie,
+  verifyContinueToken,
   verifyDownloadCookie,
   verifyPreviewToken,
   verifyProofCookie,
@@ -234,5 +238,35 @@ describe('the download cookie (plan p09 D9.6)', () => {
 
   it('is named mk_ + the first 12 hex digits of the gallery id', () => {
     expect(downloadCookieName(A)).toBe('mk_9a11e7000000');
+  });
+});
+
+describe('the continue token (plan p07 D7.16)', () => {
+  const V = '0b5a29ce-2e47-4085-9e66-d2ec04debf13';
+
+  it('carries the visitor id, verifies for its gallery for 7 days', async () => {
+    const token = await signContinueToken(keys.proof, { galleryId: A, visitorId: V, now: NOW });
+    expect(token.startsWith(`${V}.`)).toBe(true);
+    expect(continueCandidate(token)).toBe(V);
+    expect(await verifyContinueToken(keys.proof, token, { galleryId: A, now: NOW })).toBe(V);
+    expect(await verifyContinueToken(keys.proof, token, { galleryId: A, now: later(CONTINUE_TTL_SECONDS - 1) })).toBe(V);
+    expect(await verifyContinueToken(keys.proof, token, { galleryId: A, now: later(CONTINUE_TTL_SECONDS) })).toBeNull();
+  });
+
+  it("refuses another gallery's, another visitor's (the id swapped), a tampered MAC, another key", async () => {
+    const token = await signContinueToken(keys.proof, { galleryId: A, visitorId: V, now: NOW });
+    expect(await verifyContinueToken(keys.proof, token, { galleryId: B, now: NOW })).toBeNull();
+    const [, expiry, mac] = token.split('.') as [string, string, string];
+    expect(await verifyContinueToken(keys.proof, `0b5a29ce-2e47-4085-9e66-d2ec04debf14.${expiry}.${mac}`, { galleryId: A, now: NOW })).toBeNull();
+    const flipped = `${mac.slice(0, 10)}${mac[10] === 'A' ? 'B' : 'A'}${mac.slice(11)}`;
+    expect(await verifyContinueToken(keys.proof, `${V}.${expiry}.${flipped}`, { galleryId: A, now: NOW })).toBeNull();
+    for (const k of [keys.access, keys.preview, keys.visitor, keys.download]) expect(await verifyContinueToken(k, token, { galleryId: A, now: NOW })).toBeNull();
+    // A proofing cookie's MAC is no continue token, and back.
+    const cookie = await signProofCookie(keys.proof, { galleryId: A, visitorId: V });
+    expect(await verifyContinueToken(keys.proof, `${V}.9999999999.${cookie.split('.')[2]}`, { galleryId: A, now: NOW })).toBeNull();
+  });
+
+  it.each([null, '', 'x', `${V.toUpperCase()}.1.x`, `${V}`, `${V}.1`, `${V}.9999999999.x.extra`, 'a'.repeat(200)])('refuses the malformed %j', async (value) => {
+    expect(await verifyContinueToken(keys.proof, value, { galleryId: A, now: NOW })).toBeNull();
   });
 });

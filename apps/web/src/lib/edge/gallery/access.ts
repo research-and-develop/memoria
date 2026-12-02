@@ -11,6 +11,10 @@
  *   key, `proof|v1|<full gallery id>|<visitor id>`) (plan p07 D7.4): minted only by the Turnstile-checked
  *   identify route; it authenticates the visitor's proofing writes (D7.5). Named by the gallery id, so it
  *   survives *New link*; a password change ends the access cookie, not this one;
+ * - **continue token** (`?continue=`, plan p07 D7.16) = `<visitor id>.<expiry>.<MAC>`, MAC = HMAC(proof
+ *   key, `continue|v1|<full gallery id>|<visitor id>|<expiry>`), 7 days: the page sets that visitor's
+ *   `mp_` on another device. The visitor id rides in the token (the page must know whom to set), the
+ *   MAC binds it; it is not revocable within its 7 days;
  * - **download cookie** `mk_<first 12 hex of the gallery id>` = `v1.<visitor id>.<pin version>.<expiry>.<MAC>`,
  *   MAC = HMAC(download key, `download|v1|<full gallery id>|<visitor id>|<pin version>|<expiry>`) (plan
  *   p09 D9.6): set by the PIN route for 30 days; a PIN change (`download_pin_version + 1`) ends every
@@ -41,6 +45,8 @@ export const VISITOR_TTL_SECONDS = 365 * 24 * 3600;
 export const VISITOR_COOKIE = 'mv';
 /** 1 year: the proofing cookie's lifetime (p07 D7.4). */
 export const PROOF_TTL_SECONDS = 365 * 24 * 3600;
+/** 7 days: a *Continue on another device* link's lifetime (p07 D7.16). */
+export const CONTINUE_TTL_SECONDS = 7 * 24 * 3600;
 /** 30 days: the download cookie's lifetime (p09 D9.6). */
 export const DOWNLOAD_TTL_SECONDS = 30 * 24 * 3600;
 
@@ -192,6 +198,32 @@ export async function verifyProofCookie(key: CryptoKey, value: string | null, in
   const [v, visitorId, signature, ...rest] = value.split('.');
   if (v !== 'v1' || rest.length > 0 || !visitorId || !signature || !VISITOR_ID_RE.test(visitorId)) return null;
   return (await macValid(key, proofMessage(input.galleryId, visitorId), signature)) ? visitorId : null;
+}
+
+// ── continue token ───────────────────────────────────────────────────────────
+
+const continueMessage = (galleryId: string, visitorId: string, expiry: number) => `continue|v1|${galleryId}|${visitorId}|${expiry}`;
+
+export async function signContinueToken(key: CryptoKey, input: { galleryId: string; visitorId: string; now: Date }): Promise<string> {
+  const expiry = seconds(input.now) + CONTINUE_TTL_SECONDS;
+  return `${input.visitorId}.${expiry}.${await mac(key, continueMessage(input.galleryId, input.visitorId, expiry))}`;
+}
+
+/** The visitor id a token names, unverified (the page's state read takes it before the gallery is known). */
+export function continueCandidate(value: string | null): string | null {
+  if (!value || value.length > 150) return null;
+  const [visitorId] = value.split('.');
+  return visitorId && VISITOR_ID_RE.test(visitorId) ? visitorId : null;
+}
+
+/** The visitor id of a live token for THIS gallery, or null. */
+export async function verifyContinueToken(key: CryptoKey, value: string | null, input: { galleryId: string; now: Date }): Promise<string | null> {
+  if (!value || value.length > 150) return null;
+  const [visitorId, expiryText, signature, ...rest] = value.split('.');
+  if (rest.length > 0 || !visitorId || !signature || !VISITOR_ID_RE.test(visitorId)) return null;
+  const expiry = liveExpiry(expiryText, seconds(input.now));
+  if (expiry === null) return null;
+  return (await macValid(key, continueMessage(input.galleryId, visitorId, expiry), signature)) ? visitorId : null;
 }
 
 // ── download cookie ──────────────────────────────────────────────────────────

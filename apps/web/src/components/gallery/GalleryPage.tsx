@@ -18,7 +18,7 @@ import { DownloadStore } from './downloads/store';
 import { ZipButton } from './downloads/ZipButton';
 import { ZipPanel } from './downloads/ZipPanel';
 import { GalleryHeader } from './GalleryHeader';
-import { usePreviewToken } from './hooks';
+import { stripContinueParam, usePreviewToken } from './hooks';
 import { Lightbox } from './Lightbox';
 import { mediaRoot, toPhotoRef, type PhotoRef } from './media';
 import { closePhoto, openPhoto, showPhoto, usePhotoHash, useSelectionHash } from './photoHash';
@@ -56,6 +56,7 @@ function scrollToPhotos() {
 export function GalleryPage({ view }: { view: GalleryPageView }) {
   const { gallery, sets } = view;
   const preview = usePreviewToken();
+  useEffect(() => stripContinueParam(), []);
   // Public media domain, or the protected image route with the preview token (D6.23).
   const media = useMemo(() => mediaRoot({ media: view.media, slug: gallery.slug, delivery: gallery.delivery }, preview), [view.media, gallery.slug, gallery.delivery, preview]);
   const [setId, setSetId] = useState<string | null>(view.page?.setId ?? sets[0]?.id ?? null);

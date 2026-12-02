@@ -823,6 +823,23 @@ Milestones:
   - `approval.test.tsx`: the buttons, filenames, `A`/`X`/`0`, the bar, and the review's tabs and counts;
   - the studio card's mode and filenames prefill.
 
+**T7.12a continue on another device, lane B, 2026-12-02.**
+- **The route:** `POST /api/g/[slug]/continue` goes through `requireVisitor` (any open feature, and a new `continue` rule of 10 an hour). It answers `{ url, expiresAt }`: `/g/<slug>?continue=<token>`, valid for 7 days. Nothing is written but the rate hit.
+- **Deviation from D7.16:** the token is `<visitor id>.<exp>.<MAC>`, not `<exp>.<MAC>`. The page must know whose `mp_` to set, and the MAC over `continue|v1|<gallery id>|<visitor id>|<exp>` (the proof key) binds it. Agreed with lane A.
+- **`worker.ts`, the page:**
+  - The token's visitor id joins the FIRST batch's candidate ids, so the state reads cost no extra round trip.
+  - Once the gallery opens (a password gallery shows the gate first, and the token waits for the page after it), a live token for this gallery whose visitor still exists sets that visitor's `mp_` (1 year) and their state rides on the page.
+  - It wins over another `mp_` the browser holds.
+  - An expired token, another gallery's, an unknown visitor's or a malformed one changes nothing.
+- **The browser:** the gallery page strips `?continue=` at once (`stripContinueParam`, the hash and other parameters kept). The gate leaves it.
+- **`ContinueLink`**, at the end of the review once the visitor is known: *Get a link*, then the link with *Copy*, and the warning "Anyone with this link can change your selection. It works for 7 days."
+- **Tests:**
+  - the token (7 days, the gallery and visitor bound, other keys and a proof cookie's MAC refused, malformed values);
+  - the route (the link verifies, 401/403, the rate rule);
+  - the page (a fresh browser gets the state and `mp_`, the token wins over another cookie, refusals, the gate);
+  - the client (the parameter stripped, the link and *Copy*).
+- **Left for T7.12b:** shared lists, after lane C's T7.11 named lists.
+
 ## Checklist
 
 - [x] T7.1 Migration 0008, the five query modules, edge builders, `rate_limits/public.ts`
@@ -836,7 +853,7 @@ Milestones:
 - [x] T7.9 Notes: threads, reply, unread, digest (M2)
 - [x] T7.10 Retouch requests (M2)
 - [ ] T7.11 Named lists (M3)
-- [ ] T7.12 Shared lists, continue link (M3)
+- [ ] T7.12 Shared lists, continue link (M3) (continue link done; shared lists wait for T7.11)
 - [x] T7.13 Approval mode (M3)
 - [ ] Verification 1–5 (6 once deployed)
 
