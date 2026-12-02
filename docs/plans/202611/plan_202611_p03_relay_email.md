@@ -885,7 +885,7 @@ password change). After it, migrations `0001`–`0005` are forward-only.
 - [x] T3.10 Settings → Emails and its routes
 - [x] T3.11 Security notices
 - [ ] T3.12 Docs and status (the cross-phase notes are in, 2026-11-26: p04, p08, p10, p11; p07's go into its detailed plan, p05 was built on them; status `done` waits for Verification 4)
-- [ ] Verification 1–5
+- [ ] Verification 1–5: 1 passes (2026-12-02: `npm run verify`, `build:worker`, `build:relay` 165.84 KiB / 45.35 KiB gzipped); 2, 3 and 5 passed locally (2026-11-16); 2b and 4 need the provider account and the production deploy
 
 ## Built
 

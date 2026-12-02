@@ -479,7 +479,12 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - **S9.1:**
   - The `edge-graph` guard walks `download.ts`, `blobUrls`, `mediaConfig`, `rights.ts` and the upserts, and finds no violation.
   - Each request makes two D1 calls (the test counts them) rather than D9.5's one. The MAC binds the full gallery id (p07's forced order), so the gallery must be read before anything is counted.
-  - **Open:** the bundle size (≤ 30 KB) needs `npm run build:worker`, which waits for the owner's approval.
+  - **The bundle size, 2026-12-02 (lane A): over the bound.** measured by bundling `worker.ts` alone with esbuild (OpenNext external, unminified, like wrangler's output) at the commit and at its parent: the edge code grew
+    **39,180 bytes** (94,294 → 133,474; 10 KB gzipped) against ≤ 30 KB. `aws4fetch` (the presigning) is 9.2 KB;
+    the rest is our own: `download.ts` 8.7 KB, `blobUrls` 4.4 KB, `downloadRequest.ts` 4.3 KB, the media config
+    and the builders. Without `aws4fetch` it would be 30 KB. `npm run build:worker` passes; the whole Worker is
+    8,991.83 KiB (1,890.85 KiB gzipped). Accepting the overrun is **the owner's call** (lane A recommends
+    accepting it: presigning needs the signer, and the edge path stays about 140 KB of a 9 MB Worker).
 - **The answer:** `{ data: { files: [{ photoId, setId, name, bytes, url }], next } }`.
   - **`setId` is added** (lane C's set folders in *Download all*).
   - **`name`** is built by the server (`downloadFileName`): the filename for full size, `<stem>-web.<ext>` for web size. Path, control and bidi characters are removed.
@@ -616,8 +621,8 @@ wait on p07's D7.5; 3 and 4 do (*Waits on Phase 7*).
 - [x] T9.3 Single downloads, identify reuse, PIN dialog, share sheet, the view's rules (Verification 2 done in Chrome and Firefox; the iPhone is the owner's)
 - [x] T9.4 Browser ZIPs: stream to disk, parts, names, progress, cancel, retry (S9.3 and Verification 4 done in Chromium and Firefox: a 2 GB stream with a flat JS heap, parts ≤ 500 MiB, every file's hash; Safari and the real picker are the owner's)
 - [x] T9.5 The Downloads tab and the single-download badge
-- [ ] Verification 1–6: 2 and 4 done (Chrome, Firefox); 1, 3 and 5 by the route and component tests; the iPhone, Safari and the real save picker are the owner's; S9.1's bundle size waits for `build:worker`; S9.2 once deployed
-- [ ] **M1 done**
+- [ ] Verification 1–6: 2 and 4 done (Chrome, Firefox); 1, 3 and 5 by the route and component tests; the iPhone, Safari and the real save picker are the owner's; `build:worker` passes and S9.1's size is over its bound, waiting for the owner's call (commit 3 notes); S9.2 once deployed
+- [x] **M1 done** (its tasks; the device checks stay under Verification)
 - [x] M2: T9.6 favourites ZIP
 
 ## Note from Phase 6 M2 (lane A, 2026-11-26)
