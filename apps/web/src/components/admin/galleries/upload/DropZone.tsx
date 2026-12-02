@@ -13,7 +13,7 @@ import { readDrop, type DroppedFile } from '@/lib/images/folders';
  * read inside the `drop` handler (a DataTransfer empties when it returns: `readDrop`). Every file is
  * passed on; the uploader decides what is supported, so nothing is filtered silently here.
  */
-export function DropZone({ onFiles, disabled = false }: { onFiles: (files: DroppedFile[]) => void; disabled?: boolean }) {
+export function DropZone({ onFiles, disabled = false, folders = 'Each folder becomes a set.' }: { onFiles: (files: DroppedFile[]) => void; disabled?: boolean; folders?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
 
@@ -42,7 +42,7 @@ export function DropZone({ onFiles, disabled = false }: { onFiles: (files: Dropp
       <Text as="p" weight="semibold">
         Drop photos or folders here
       </Text>
-      <Caption>JPEG, PNG or WebP. Each folder becomes a set. Location data is removed from every photo before it leaves this computer.</Caption>
+      <Caption>JPEG, PNG or WebP. {folders} Location data is removed from every photo before it leaves this computer.</Caption>
       <Button variant="secondary" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
         Choose photos
       </Button>

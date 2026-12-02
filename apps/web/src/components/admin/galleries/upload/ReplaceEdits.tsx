@@ -172,6 +172,7 @@ export function ReplaceEditsButton({
             <DropZone
               onFiles={(files) => void onFiles(files)}
               disabled={busy}
+              folders="Edits in folders are matched by filename too."
             />
             {error ? (
               <Text size="body-sm" tone="danger" role="alert">

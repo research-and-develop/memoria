@@ -1125,7 +1125,10 @@ must be deployed with the purge kinds and the `gallery.ready` template before th
   - [x] T5.11 Auto-split by capture-time gaps (Open question 14)
   - [x] T5.13 Filters, drag order, ranges, QR download ✓ (2026-11-26, lane B; see Built M4-3 to M4-5) · autosave, IndexedDB resume ✓ (2026-11-26, lane C; checked in Chrome and Firefox, see Built)
   - [x] T5.14 PNG/WebP editors (2026-11-26, lane C; decode checked in Chrome and Firefox; Safari is the owner's)
-- [ ] M5: T5.12 replace with edited · T5.13b reprocess · T5.15 processing switch
+- [x] **M5 done** (2026-12-02, lane A; Safari is the owner's): browser look in Chrome and Firefox, see Built M5 commit 4
+  - [x] T5.12 Replace with edited (M5 commit 2)
+  - [x] T5.13b Reprocess from the originals and the Processing card (M5 commit 3)
+  - [x] T5.15 Processing switch (`switchProcessingStatements`, M5 commit 1; Phase 8 calls it)
 
 ## Built
 
@@ -1711,7 +1714,8 @@ Different from the design above:
   the feeding. Tests: `reprocessFeeder.test.ts`.
 - **The Processing card** (Settings): the profile in words, "N photos were made with an older profile"
   with **Reprocess N photos**, the run's progress with **Stop**, and *Change the profile* (sizes and
-  the watermark, **Save profile**). Leaving the page during a run asks first, through the uploader.
+  the watermark, **Save profile**). Leaving the page during a run asks first (corrected in M5 commit 4:
+  the uploader's guard unmounted with the Photos tab, so it did not cover the Settings tab).
   Test: `processing.test.tsx`. New gallery's watermark hint now says "You can change it later and
   reprocess".
 
@@ -1722,6 +1726,45 @@ Different from the design above:
   decoding, and `process.ts` and the pool stay as they are.
 - **A reload in the middle** leaves the remaining photos stale. The card counts them again, and
   Reprocess picks them up (a pending revision is reused with the same rev).
+
+**M5 commit 4 (the browser look and the docs), lane A, 2026-12-02.**
+
+The browser look, on a throwaway `next dev` (port 3217) against the local D1 and R2, a seeded admin
+session, fixtures served from a temporary `public/__e2e/`:
+
+- **Chrome (Playwright's Chromium), replace**: 6 proofs; *Replace with edited…* with
+  `IMG_0002/4/6-edit.jpg` matched all three ("Replaces IMG_0002.jpg · Photos"). After *Replace 3
+  photos*: the same ids and places, the new pixels with the *Edited* badge, a new `rev` and
+  `original_rev` each (the new original in its own folder), three `retired` rows with the old revs,
+  `content_version` bumped once, one `media.purge` due an hour later. With the retired rows aged two
+  hours and the relay run (`relay-dev.mjs`), the purge deleted the old derivatives and originals from
+  both buckets (media 18 → 12 objects, originals 9 → 6), the rows went, and nothing was rescheduled.
+- **Chrome, reprocess**: *Change the profile* (1600 → 1200 px) → "6 photos were made with an older
+  profile" → *Reprocess 6 photos* → "Every photo was made with this profile". **Reload in the middle**
+  (twice): the live photos untouched, six `pending` rows left; the card counted 6 again, and the next
+  *Reprocess* finished with exactly the pending rows' revs (reused, D5.27). Reprocess keeps
+  `original_rev`. Favourites on replaced photos were not seeded: the swap keeps the photo id (route
+  tests), and Phase 7's rows hang on that id.
+- **Firefox 161** (headless, WebDriver BiDi): a new profile through `PATCH …/processing`, then
+  *Reprocess* from the card: the originals fetched back, processed in the Web Workers, swapped; all
+  six thumbnails load.
+- **Safari** is the owner's.
+
+Fixed on the way:
+
+- **The leave guard** (`upload/useLeaveGuard.ts`): the "leave this page?" prompt lived in
+  `GalleryUploader`, which the Photos tab unmounts when Settings is open, so a reprocess run (or an
+  upload left running when switching tabs) could be lost to a reload without asking. The manager now
+  mounts the guard, on while the uploader or the reprocess feeder runs. Checked in Chrome: a reload
+  mid-run raised `beforeunload`. Test: `leaveGuard.test.tsx`.
+- **The finished summary** of a panel holding uploads and edits said "9 photos uploaded"; it now names
+  each kind: "6 photos uploaded · 3 replaced" (`uploadSummary`).
+- **The replace dialog's drop zone** said "Each folder becomes a set"; it says "Edits in folders are
+  matched by filename too" (`DropZone`'s `folders` text).
+
+Docs: architecture.md → *Revisions: replace and reprocess* (and the originals bucket's row and the
+presigned-GET exception), "Note from Phase 5 M5" in the Phase 7 and 9 plans, "From Phase 5" in
+Phase 8's. `npm run verify` green.
 
 ## Review log
 

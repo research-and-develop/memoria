@@ -49,6 +49,17 @@ The photographer reviews a submitted selection, exports filenames to Lightroom/C
 - A delivery notice to the client is a template like `gallery.ready`: `params` hold ids only, never a
   link that acts or a secret (a failed job keeps its params for 30 days).
 
+## From Phase 5 (M5, 2026-12-02)
+
+- **Deliver** (T8.4) is three steps on M5's parts: `switchProcessingStatements({ galleryId, profile:
+  sharing, purpose: 'sharing', now })` (`lib/galleries/switchProcessing.ts`: builders for the caller's
+  batch, a new profile id, the audit row only on a change); then *Replace with edited* (the edits are
+  made with the new profile at once); then *Reprocess* for the rest (the Processing card counts them
+  through `revisions/stale`). Each swap bumps `content_version`, so the proofs disappear photo by photo.
+- A replaced photo shows **Edited** in the manager (`photos.replaced_at`) and keeps its filename, so
+  the selection export stays in Lightroom's names.
+- The relay needs no new job kind: `media.purge` sweeps the old objects an hour after each swap.
+
 ## To be written
 
 Design (modules, routes, migration SQL, query modules, components) · edge cases and limits (CPU,

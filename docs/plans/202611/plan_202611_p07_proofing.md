@@ -963,6 +963,14 @@ gate). The AGENTS.md amendment of question 2 (D7.5) is approved; it lands with c
 | 14 | **Shared list links**: revocable token or a signed link? | A random token stored on the list, revocable, still behind the gallery's password (D7.17). | "Stop sharing" must work at once; a list link must never open a password gallery. |
 | 15 | **`uq_photos_id_gallery`**: add a unique index to `photos` for composite FKs? | Yes (+1 row written per uploaded photo). | No proofing row can ever point at another gallery's photo, enforced by the schema, not by every query. |
 
+## Note from Phase 5 M5 (lane A, 2026-12-02)
+
+*Replace with edited version* and *reprocess* (p05 M5) keep the photo's id, so a submitted selection,
+its notes and its retouch requests stay on the photo; only the pixels change (`content_version` is
+bumped, so the client sees the edit). They are **not** guarded by D7.11's lock: `PHOTO_LOCK_CONDITION`
+stays on hide and delete only. `photo_revisions` rows are deleted with their photo (in
+`PHOTO_DEPENDENT_DELETES`, before the photo row).
+
 ## For other plans (when this plan is approved)
 
 - **Index** (`plan_202611_mvp.md`, lane A):

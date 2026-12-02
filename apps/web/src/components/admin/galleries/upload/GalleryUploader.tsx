@@ -124,17 +124,6 @@ export function GalleryUploader({ galleryId, setId, sets, profile, unfinished = 
     if (!snapshot.running) flushReady.current();
   }, [snapshot.running]);
 
-  // Ask before leaving while photos are on their way.
-  useEffect(() => {
-    if (!snapshot.running) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [snapshot.running]);
-
   // A clock for the time left, only while running.
   useEffect(() => {
     if (!snapshot.running) return;

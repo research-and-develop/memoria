@@ -276,7 +276,7 @@ vitest aliases it to ──► @repo/platform/testing              a test D1, an
 | Bucket | Binding | Holds | Reached by |
 | --- | --- | --- | --- |
 | `memoria-media` | `MEDIA` | display copies, thumbnails, branding (the watermark, later logos) | the public media domain (`publicUrl`), presigned PUTs |
-| `memoria-originals` | `ORIGINALS` | the uploaded originals (location data stripped in the browser) | presigned PUTs; short-lived presigned GETs for downloads (Phase 9); **never a public domain** |
+| `memoria-originals` | `ORIGINALS` | the uploaded originals (location data stripped in the browser); a protected gallery's derivatives (Phase 6) | presigned PUTs; short-lived presigned GETs for downloads (Phase 9) and for reprocess (Phase 5 M5, the one exception); **never a public domain** |
 
 `getPlatform().blobs(bucket)` returns one `BlobStore` per bucket (`media` by default); `blobUrls`
 takes `{ bucket }` on `uploadUrl` and `readUrl` (S3: the bucket in the path; dev: the token's `b`, from
@@ -300,7 +300,9 @@ mode follows the config:
   are checked at minting; a presigned PUT cannot enforce the size, so registering an upload re-checks
   it with `head()` (Phase 5).
 - **Gallery images are served by neither mode.** Presigned GETs are unique per call (no CDN cache)
-  and are for downloads. Public galleries use the public media domain (`publicUrl`, an R2 custom
+  and are for downloads, plus one exception: `POST /api/admin/galleries/[id]/revisions/sources`
+  (admin, rate-limited) mints ≤ 10 GETs of the gallery's ready originals for 600 s, so the browser can
+  reprocess them (Phase 5 M5, D5.30). Public galleries use the public media domain (`publicUrl`, an R2 custom
   domain); protected ones go through `worker.ts`, which answers before Next loads and so sets its own
   security headers. Phase 1's check in `npm run preview` showed why that matters: in a Next route, the
   site-wide `Content-Security-Policy` and `Referrer-Policy` from `next.config.mjs` replace the route's
@@ -349,6 +351,37 @@ those 7 days and cancels the purge in its batch; the purge acts only after them,
 statement repeats that condition, so the two never both succeed (plan p05, D5.17). The purge deletes ≤ 90
 photos a run (objects first, then rows), chains itself until none are left, then removes the sets and
 the gallery. Daily housekeeping re-enqueues it for any gallery past its window with no purge alive.
+
+### Revisions: replace and reprocess (Phase 5 M5)
+
+A photo keeps its id, set, order, filename and everything Phase 7 hangs on it, while its pixels change:
+
+- **Replace with an edited version** (the gallery's *Replace with edited…*, or one tile's *Replace…*):
+  `revisions/match` pairs the dropped files with photos by name (`editMatch.ts`: `IMG_1234-edit.jpg` →
+  `IMG_1234`); the edit goes through the whole pipeline and gets a new original, thumbnail and display
+  copy.
+- **Reprocess** (Settings → *Processing*): `revisions/stale` lists the photos made with another profile
+  (`json_extract(processing, '$.id')`, the 8-character profile id); `revisions/sources` presigns their
+  originals 10 at a time; `reprocessFeeder.ts` fetches each one only while the uploader has room and
+  adds it as a `reprocess` revision (derivatives only). *Change the profile* (`PATCH …/processing`,
+  `switchProcessingStatements`) gives the gallery a new profile id; Phase 8's delivery calls the same
+  builders with the sharing profile.
+
+Both run through the uploader with a `revision` target and two routes:
+
+1. **`revisions`** (≤ 10): one `pending` row in `photo_revisions` per photo (`uq_photo_revisions_pending`:
+   at most one; a retry with the same files reuses its `rev`), from a ready photo at the `baseRev` the
+   browser saw, with the new keys under a new `rev` (and a new `original_rev` folder for a replace,
+   D5.28: an original is never overwritten in place). Presigned PUTs as for an upload.
+2. **`revisions/complete`** (≤ 8): `head()` the new objects; then ONE batch per photo chain swaps the row
+   `WHERE rev = baseRev` (and, for a replace, no other photo of the gallery holds the new hash),
+   inserts a `retired` row with the **old** keys `WHERE changes() > 0`, deletes the pending row, bumps
+   `content_version` and enqueues `media.purge` an hour later. A swap that lost (another tab, a delete)
+   answers `stale` or `duplicate` and leaves the live keys untouched.
+
+`media.purge` sweeps retired rows after 1 hour (the old objects, from both buckets) and pending rows
+abandoned for 24 hours (their new objects), then schedules itself for the next one due. Downloads read
+an original's key through `originalKey(…, original_rev)`; a NULL `original_rev` is the pre-M5 key.
 
 ### The Docker path (documented, not built)
 

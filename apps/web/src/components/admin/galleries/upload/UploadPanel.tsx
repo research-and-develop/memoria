@@ -31,7 +31,16 @@ export function uploadSummary(snapshot: UploadSnapshot, now: number): string {
     const bytes = snapshot.bytes.total > 0 ? ` · ${formatBytes(snapshot.bytes.sent)} of ${formatBytes(snapshot.bytes.total)}` : '';
     return `${doing} ${finished} of ${plural(total, 'photo', 'photos')}${bytes}${left ? ` · ${formatRemaining(left)} left` : ''}`;
   }
-  const uploaded = `${plural(c.done, 'photo', 'photos')} ${did}`;
+  // A panel that holds uploads and edits (one not cleared before the other) names each kind.
+  const kinds = (
+    [
+      [undefined, 'uploaded'],
+      ['replace', 'replaced'],
+      ['reprocess', 'reprocessed'],
+    ] as const
+  ).map(([kind, word]) => [snapshot.files.filter((f) => f.status === 'done' && f.revision === kind).length, word] as const);
+  const mixed = kinds.filter(([n]) => n > 0);
+  const uploaded = mixed.length > 1 ? mixed.map(([n, word], i) => (i === 0 ? `${plural(n, 'photo', 'photos')} ${word}` : `${n} ${word}`)).join(' · ') : `${plural(c.done, 'photo', 'photos')} ${did}`;
   if (c.cancelled > 0) return `Cancelled · ${uploaded}`;
   if (c.done === 0 && c.failed === 0 && c.duplicate > 0) return 'Nothing new to upload';
   return uploaded;

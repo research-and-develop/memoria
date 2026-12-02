@@ -633,6 +633,14 @@ download presigns from the bucket the gallery's `delivery` names: `media` for pu
 simply its public URL), `originals` for protected ones. `downloadRights` and the route take `delivery`
 as an input; a test covers both.
 
+## Note from Phase 5 M5 (lane A, 2026-12-02)
+
+A replaced original lives under a new folder: `galleries/<g>/<p>/<original_rev>/original.<ext>`
+(`photos.original_rev`, NULL for every original uploaded before M5, which keeps the old key). The
+download route reads `p.original_rev` with the photo and builds the key with `originalKey(…,
+original_rev)`; `edge/gallery/download.test.ts` covers a replaced photo. Its derivatives keep the
+`…/<rev>/` path, with a new `rev` per replace or reprocess.
+
 ## Open questions
 
 **Answered by the owner on 2026-12-01: 1–10 as recommended.** Phase 7's D7.23 (one `settings.identify`

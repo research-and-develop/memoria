@@ -102,6 +102,6 @@ describe('uploadSummary for replaces', () => {
     const done: UploadSnapshot = { ...running, files: [file('done', true)], counts: { ...COUNTS, done: 1 }, running: false };
     expect(uploadSummary(done, 0)).toBe('1 photo replaced');
     const mixed: UploadSnapshot = { ...done, files: [file('done', true), file('done', false)], counts: { ...COUNTS, done: 2 } };
-    expect(uploadSummary(mixed, 0)).toBe('2 photos uploaded');
+    expect(uploadSummary(mixed, 0)).toBe('1 photo uploaded · 1 replaced');
   });
 });

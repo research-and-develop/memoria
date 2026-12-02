@@ -30,6 +30,7 @@ import { SaveAsPresetCard } from './SaveAsPresetCard';
 import { SetsRail, type ManagerSet } from './SetsRail';
 import { GalleryUploader, processOptionsOf, type UploadProfile } from './upload/GalleryUploader';
 import { ReplacePhotoButton } from './upload/ReplaceEdits';
+import { useLeaveGuard } from './upload/useLeaveGuard';
 import type { ManagerPhoto } from './PhotoGrid';
 
 export type ManagerGallery = {
@@ -90,6 +91,7 @@ type GalleryResponse = UploadProfile & {
  */
 export function GalleryManager({ initial, title }: { initial: ManagerGallery; title: string }) {
   const tabsId = useId();
+  useLeaveGuard(initial.id);
   const [tab, setTab] = useState<Tab>('photos');
   const [gallery, setGallery] = useState(initial);
   const [setId, setSetId] = useState(initial.sets[0]?.id ?? '');
