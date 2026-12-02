@@ -97,3 +97,25 @@ export function deleteNamedListStatements(input: { id: string; visitorId: string
     statement(`DELETE FROM favorite_lists WHERE id IN (${own})`, [input.id, input.visitorId, input.galleryId]),
   ];
 }
+
+/**
+ * *Share list* (plan p07 D7.17): sets the 128-bit token on one of THIS visitor's named lists, or keeps
+ * the one it has (sharing twice gives the same link). `RETURNING` the token; no row = not theirs.
+ */
+export function shareListStatement(input: { id: string; visitorId: string; galleryId: string; token: string; now: string }): Statement {
+  return statement(
+    `UPDATE favorite_lists SET share_token = coalesce(share_token, ?), updated_at = ?
+     WHERE id = ? AND visitor_id = ? AND gallery_id = ? AND kind = 'named'
+     RETURNING share_token`,
+    [input.token, input.now, input.id, input.visitorId, input.galleryId],
+  );
+}
+
+/** *Stop sharing*: the token is gone, so every link to the list answers 404 at once. */
+export function stopSharingListStatement(input: { id: string; visitorId: string; galleryId: string; now: string }): Statement {
+  return statement(
+    `UPDATE favorite_lists SET share_token = NULL, updated_at = ?
+     WHERE id = ? AND visitor_id = ? AND gallery_id = ? AND kind = 'named'`,
+    [input.now, input.id, input.visitorId, input.galleryId],
+  );
+}

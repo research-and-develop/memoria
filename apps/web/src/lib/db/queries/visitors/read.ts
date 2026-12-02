@@ -1,12 +1,8 @@
 import { all, first, statement, type Options } from '@repo/db/client';
 
-import { VISITOR_COLUMNS, VISITOR_LIST_LIMIT, type VisitorListRow } from './types';
+import { GUEST_NO, VISITOR_COLUMNS, VISITOR_LIST_LIMIT, type VisitorListRow } from './types';
 
-/** *Guest N* (D7.23): the position among this gallery's visitors with neither name nor email. Needs the visitor aliased `v`. */
-export const GUEST_NO = `CASE WHEN v.name IS NULL AND v.email IS NULL THEN
-  (SELECT count(*) FROM visitors w WHERE w.gallery_id = v.gallery_id AND w.name IS NULL AND w.email IS NULL
-    AND (w.created_at < v.created_at OR (w.created_at = v.created_at AND w.id <= v.id)))
-  END AS guest_no`;
+export { GUEST_NO } from './types';
 
 const COLUMNS = VISITOR_COLUMNS.split(', ')
   .map((c) => `v.${c}`)

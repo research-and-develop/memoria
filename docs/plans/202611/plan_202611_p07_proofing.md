@@ -839,6 +839,31 @@ Milestones:
   - the page (a fresh browser gets the state and `mp_`, the token wins over another cookie, refusals, the gate);
   - the client (the parameter stripped, the link and *Copy*).
 - **Left for T7.12b:** shared lists, after lane C's T7.11 named lists.
+- **Browser look** (approval mode and the continue link together, Chromium, `next dev`, one seeded approval gallery, 2026-12-02):
+  - **Approval mode:** the tiles' buttons and filenames; identify before the first verdict; `A`/`X`/`0`; the bar's counts; the review's three tabs. Undecided listed exactly the photos without a verdict.
+  - **The continue link,** opened in a second, cookie-free context, showed the same verdicts and "Choosing as Bea". Its address bar dropped the token, and its `mp_` was set. A verdict given there showed in the first browser after a reload.
+  - **360 px:** the two buttons (44 px hit areas) and the filename fit each tile.
+  - No bug was found.
+
+**T7.12b shared lists, lane B, 2026-12-02.**
+- **The routes:** `POST`/`DELETE /api/g/[slug]/lists/[listId]/share` go through `requireVisitor` (the `lists` rule) and work on the visitor's own named lists only (another visitor's, or a system list → 404).
+  - *Share list* sets a random 128-bit token (base64url, 22 characters), or keeps the one the list has (`coalesce`), so sharing twice gives the same link.
+  - It answers `{ id, shared: true, url }`. *Stop sharing* nulls the token, so every link answers 404 at once, and sharing after gives a new link.
+- **`worker.ts`, the page:**
+  - A well-formed `?list=` (22 base64url characters; anything else is never read) adds two reads to the FIRST batch, both by the slug and the token: `sharedListStatement` (the list, and whose it is with *Guest N*) and `sharedListPhotosStatement` (ready, visible photos in the gallery's order, ≤ 2,000, through `favorites`' key).
+  - **Access first:** a password gallery shows its gate, and the token waits.
+  - **A token naming no list** of this gallery → the 404 page.
+  - **Otherwise** a view with `sharedList` (`{ name, sharedBy, photos }`), filenames only when the gallery shows them, never cached.
+  - `GUEST_NO` moved to the import-free `visitors/types.ts` (`read.ts` re-exports it) for this edge read.
+- **The browser:**
+  - **`SharedListPage`:** the gallery's header, the list's name, "Shared by Maria · 12 photos", the grid and the lightbox; no heart, verdict, download or review.
+  - **`ShareListButton`** in lane C's `ListReview`: *Share list* (the link copied and shown); once shared, *Copy link* (asks again: the page only knows `ListState.shared`) and *Stop sharing*.
+  - **The store:** the lists' pure parts (`ListState` with `shared`, the member helpers) moved to `proofing/lists.ts` for the 700-line guard, agreed with lane C. The store keeps `setListSharing` and is now 682 lines.
+- **Tests:**
+  - the routes (the token's shape, the same link twice, stop and a new link, another visitor's and system lists, no `mp_`);
+  - the page (read-only, the order, a hidden photo left out, revoked, foreign and malformed tokens, the gate);
+  - the client (share, copy, stop; a shared list after a reload; the read-only page);
+  - lane C's two list-state expectations now carry `shared`.
 
 **T7.11, named lists (lane C, 2026-12-02).** The edge `list` op (insert and delete, `off` for a list not the visitor's, the 2,000 cap, ≤ 3 lists a flush) was already built; this adds the routes and the client. Sharing is T7.12.
 - **Routes**, through `requireVisitor(req, slug, 'lists')` (30 an hour), logging ids only, never the name:
@@ -870,7 +895,7 @@ Milestones:
 - [x] T7.9 Notes: threads, reply, unread, digest (M2)
 - [x] T7.10 Retouch requests (M2)
 - [x] T7.11 Named lists (M3; sharing is T7.12)
-- [ ] T7.12 Shared lists, continue link (M3) (continue link done; shared lists next, on T7.11)
+- [x] T7.12 Shared lists, continue link (M3)
 - [x] T7.13 Approval mode (M3)
 - [ ] Verification 1–5 (6 once deployed)
 

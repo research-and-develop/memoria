@@ -5,6 +5,7 @@ import { Display, Text } from '@repo/ui/typography';
 
 import { GalleryPage } from './GalleryPage';
 import { Gate } from './Gate';
+import { SharedListPage } from './SharedListPage';
 import { useGalleryView } from './viewStore';
 
 /**
@@ -28,6 +29,6 @@ export function GalleryApp() {
   }
   // The studio's locale and time zone (plan p04 T4.11): the gallery has no AppProvider.
   return (
-    <DateZoneProvider zone={view.studio}>{view.kind === 'gate' ? <Gate view={view} /> : <GalleryPage view={view} />}</DateZoneProvider>
+    <DateZoneProvider zone={view.studio}>{view.kind === 'gate' ? <Gate view={view} /> : view.sharedList ? <SharedListPage view={view} list={view.sharedList} /> : <GalleryPage view={view} />}</DateZoneProvider>
   );
 }

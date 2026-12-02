@@ -10,11 +10,13 @@ import { LIST_NAME_MAX } from '@/lib/proofing/parseListInput';
 
 import { thumbUrl, type MediaRoot, type PhotoRef } from '../media';
 import { useProofingStore } from './context';
+import { ShareListButton } from './ShareListButton';
 import type { ListState } from './store';
 
 /**
  * One named list in the review (plan p07 T7.11, D7.17): its photos with *Remove*, *Rename* and *Delete
- * list* (asked first: the photos stay in the gallery). Lists are never submitted and never lock.
+ * list* (asked first: the photos stay in the gallery), and *Share list* / *Stop sharing* (T7.12b). Lists
+ * are never submitted and never lock.
  */
 export function ListReview({ list, media, galleryId, photoOf }: { list: ListState; media: MediaRoot; galleryId: string; photoOf: (id: string) => PhotoRef | null }) {
   const store = useProofingStore();
@@ -103,6 +105,7 @@ export function ListReview({ list, media, galleryId, photoOf }: { list: ListStat
             {error}
           </Text>
         ) : null}
+        {renaming || confirming ? null : <ShareListButton list={list} />}
       </div>
       {list.photos.length === 0 ? (
         <Caption>No photos in this list yet. Open a photo and use Add to list.</Caption>

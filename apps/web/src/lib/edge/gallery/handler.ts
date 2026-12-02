@@ -1,7 +1,13 @@
 import { logger } from '@repo/logger';
 import { isUuid } from '@repo/core/validation';
 
-import { stateListsStatement } from '../../db/queries/favorite_lists/public';
+import {
+  sharedListPhotosStatement,
+  sharedListStatement,
+  stateListsStatement,
+  type SharedListPhotoRow,
+  type SharedListRow,
+} from '../../db/queries/favorite_lists/public';
 import { stateMembersStatement } from '../../db/queries/favorites/public';
 import { galleryBySlugStatement, toPublicGalleryRow, type PublicGalleryDbRow, type PublicGalleryRow } from '../../db/queries/galleries/public';
 import { publicSetsStatement, type PublicSetRow } from '../../db/queries/photo_sets/public';
@@ -45,7 +51,7 @@ import type { EdgeGalleryDeps } from './deps';
 import { galleryHeaders } from './headers';
 import { injectGallery } from './inject';
 import { galleryErrorPage, galleryPageHtml } from './pages';
-import { galleryGateView, galleryPageView, showsFilenames, viewPage, viewSets, viewStudio, type GalleryView, type ViewPage, type ViewSet, type ViewStudio } from './view';
+import { galleryGateView, galleryPageView, showsFilenames, viewPage, viewSets, viewSharedList, viewStudio, type GalleryView, type ViewPage, type ViewSet, type ViewStudio } from './view';
 
 /**
  * `/g/<slug>` and `/g/<slug>/data` (plan p06 D6.1, D6.5, D6.8, D6.12): one handler for `worker.ts` and
@@ -234,13 +240,21 @@ function failure(route: GalleryRoute, kind: 'not-found' | 'unavailable', deps: E
   return galleryErrorPage(deps.assets, kind === 'not-found' ? 'notFound' : 'unavailable', { mediaBaseUrl: deps.config.mediaBaseUrl, head });
 }
 
+/** `?list=<token>` (D7.17): the list, or null when the token names none (a revoked link), and its photos. */
+type SharedRows = { list: SharedListRow | null; photos: SharedListPhotoRow[] };
+
+/** A share token's shape (16 bytes base64url, `ck_favorite_lists_share`), else null: anything else is never read. */
+function sharedListToken(value: string | null): string | null {
+  return value && /^[A-Za-z0-9_-]{22}$/.test(value) ? value : null;
+}
+
 type StateRows = { visitors: StateVisitorRow[]; lists: StateListRow[]; members: StateMemberRow[]; retouch: StateRetouchRow[] };
 
 async function readGallery(
   route: GalleryRoute,
   request: Request,
   deps: EdgeGalleryDeps,
-): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio; state: StateRows | null }> {
+): Promise<{ gallery: PublicGalleryRow | null; studio: ViewStudio; state: StateRows | null; shared: SharedRows | null }> {
   // The proofing state rides on the page only, and only when the browser holds an `mp_` cookie at all.
   // A continue link's visitor (D7.16) joins them, unverified like the cookies' ids.
   const continued = route.kind === 'page' ? continueCandidate(new URL(request.url).searchParams.get('continue')) : null;
@@ -255,11 +269,15 @@ async function readGallery(
           stateRetouchStatement(route.slug, candidates),
         ]
       : [];
+  // A shared list (D7.17): read with the gallery, by the slug and the token; the access is decided after.
+  const listToken = route.kind === 'page' ? sharedListToken(new URL(request.url).searchParams.get('list')) : null;
+  const sharedStatements = listToken ? [sharedListStatement(route.slug, listToken), sharedListPhotosStatement(route.slug, listToken)] : [];
   try {
     const [galleryResult, settingsResult, ...stateResults] = await deps.db.batch<Record<string, unknown>>([
       galleryBySlugStatement(route.slug),
       gallerySettingsStatement(),
       ...stateStatements,
+      ...sharedStatements,
     ]);
     const galleryRow = galleryResult?.rows[0] as PublicGalleryDbRow | undefined;
     const settings = new Map(((settingsResult?.rows ?? []) as SiteSettingDbRow[]).map((row) => toSiteSettingRow(row)).map((row) => [row.key, row.value] as const));
@@ -268,8 +286,12 @@ async function readGallery(
       stateStatements.length > 0
         ? { visitors: rowsOf<StateVisitorRow>(0), lists: rowsOf<StateListRow>(1), members: rowsOf<StateMemberRow>(2), retouch: rowsOf<StateRetouchRow>(3) }
         : null;
+    const shared: SharedRows | null = listToken
+      ? { list: (rowsOf<SharedListRow>(stateStatements.length)[0] ?? null) as SharedListRow | null, photos: rowsOf<SharedListPhotoRow>(stateStatements.length + 1) }
+      : null;
     return {
       state,
+      shared,
       gallery: galleryRow ? toPublicGalleryRow(galleryRow) : null,
       // Read fresh on every request, never from the photo cache: a new name or logo shows at once.
       studio: viewStudio(settings.get('studio') ?? null, deps.config.appName, { branding: settings.get('branding') ?? null, mediaBaseUrl: deps.config.mediaBaseUrl }),
@@ -282,7 +304,7 @@ async function readGallery(
 export async function handleGalleryRequest(request: Request, route: GalleryRoute, deps: EdgeGalleryDeps): Promise<Response> {
   const head = request.method === 'HEAD';
   try {
-    const { gallery, studio, state } = await readGallery(route, request, deps);
+    const { gallery, studio, state, shared } = await readGallery(route, request, deps);
     if (!gallery) return await failure(route, 'not-found', deps, head);
     const access = await decideAccess(request, gallery, deps);
     if (access === 'not-found') return await failure(route, 'not-found', deps, head);
@@ -309,6 +331,18 @@ export async function handleGalleryRequest(request: Request, route: GalleryRoute
     let proofCookie: string | null = null;
     if (access === 'gate') {
       view = galleryGateView({ gallery, studio, turnstileSiteKey: deps.config.turnstileSiteKey });
+    } else if (shared) {
+      // A shared list (D7.17), past the gallery's access: read-only, its own photos only; a revoked link → 404.
+      if (!shared.list) return await failure(route, 'not-found', deps, head);
+      const settings = parseGallerySettings(gallery.settings).value;
+      view = galleryPageView({
+        gallery,
+        studio,
+        mediaBaseUrl: deps.config.mediaBaseUrl,
+        sets: [],
+        page: null,
+        sharedList: viewSharedList({ list: shared.list, photos: shared.photos, settings, purpose: gallery.purpose }),
+      });
     } else {
       const first = await firstView(gallery, deps);
       hit = first.hit;

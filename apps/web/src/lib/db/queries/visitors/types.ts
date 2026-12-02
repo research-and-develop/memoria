@@ -31,3 +31,12 @@ export type VisitorInsert = {
   email: string | null;
   now: string;
 };
+
+/**
+ * *Guest N* (D7.23): the position among this gallery's visitors with neither name nor email. Needs the
+ * visitor aliased `v`. Here, import-free, because the edge's shared-list read (p07 D7.17) uses it too.
+ */
+export const GUEST_NO = `CASE WHEN v.name IS NULL AND v.email IS NULL THEN
+  (SELECT count(*) FROM visitors w WHERE w.gallery_id = v.gallery_id AND w.name IS NULL AND w.email IS NULL
+    AND (w.created_at < v.created_at OR (w.created_at = v.created_at AND w.id <= v.id)))
+  END AS guest_no`;

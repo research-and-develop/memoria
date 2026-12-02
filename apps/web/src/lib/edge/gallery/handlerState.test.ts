@@ -50,7 +50,8 @@ function setup() {
   const deps: EdgeGalleryDeps = {
     db,
     media: NO_MEDIA,
-    assets: async (path) => (path === GALLERY_PAGES.shell ? new Response(SHELL) : new Response('missing', { status: 404 })),
+    assets: async (path) =>
+      path === GALLERY_PAGES.shell ? new Response(SHELL) : path === GALLERY_PAGES.notFound ? new Response('<html>Not found</html>') : new Response('missing', { status: 404 }),
     cache,
     config: { mediaBaseUrl: 'https://media.example.test', keys, turnstileSiteKey: '', appName: 'Memoria', isDevelopment: false },
     now: () => NOW,
@@ -238,5 +239,68 @@ describe('Continue on another device (plan p07 D7.16)', () => {
     const html = await res.text();
     expect(html).toContain('"kind":"gate"');
     expect(mpOf(res, w.galleryId).value).toBeNull();
+  });
+});
+
+describe('a shared list (plan p07 D7.17)', () => {
+  const TOKEN = 'AbCdEfGhIjKlMnOpQrStUv';
+  async function sharedWorld(over: { token?: string | null; hidden?: boolean } = {}) {
+    const w = await world();
+    const listId = crypto.randomUUID();
+    const now = NOW.toISOString();
+    await run(
+      statement("INSERT INTO favorite_lists (id, gallery_id, visitor_id, kind, name, share_token, created_at, updated_at) VALUES (?, ?, ?, 'named', 'Print wall', ?, ?, ?)", [
+        listId,
+        w.galleryId,
+        w.visitorId,
+        over.token === undefined ? TOKEN : over.token,
+        now,
+        now,
+      ]),
+      opts(),
+    );
+    for (const photo of [w.photos[2]!, w.photos[0]!]) {
+      await run(statement('INSERT INTO favorites (list_id, photo_id, gallery_id, created_at) VALUES (?, ?, ?, ?)', [listId, photo, w.galleryId, now]), opts());
+    }
+    if (over.hidden) await run(statement('UPDATE photos SET hidden = 1 WHERE id = ?', [w.photos[2]!]), opts());
+    return { ...w, listId };
+  }
+
+  it('the link opens the list, read-only: its name, whose it is, its photos in the gallery order; no visitor state', async () => {
+    const w = await sharedWorld();
+    const s = setup();
+    const res = await page(s, `/g/${w.slug}?list=${TOKEN}`);
+    expect(res.status).toBe(200);
+    const view = await viewOf(res);
+    expect(view.sharedList).toEqual({ name: 'Print wall', sharedBy: 'Maria', photos: [expect.arrayContaining([w.photos[0]]), expect.arrayContaining([w.photos[2]])] });
+    expect(view.sharedList?.photos.map((p) => p[0])).toEqual([w.photos[0], w.photos[2]]);
+    expect(view.me).toBeNull();
+    // Read with the gallery in the FIRST batch: one D1 call before the page.
+    expect(s.batches[0]).toEqual(expect.arrayContaining([expect.objectContaining({ sql: expect.stringContaining('share_token = ?') })]));
+    expect(s.entries.size).toBe(0);
+  });
+
+  it('a hidden photo is left out', async () => {
+    const w = await sharedWorld({ hidden: true });
+    expect((await viewOf(await page(setup(), `/g/${w.slug}?list=${TOKEN}`))).sharedList?.photos.map((p) => p[0])).toEqual([w.photos[0]]);
+  });
+
+  it("a revoked link (Stop sharing), another gallery's token or a malformed one → the 404 page", async () => {
+    const w = await sharedWorld({ token: null });
+    const other = await world();
+    for (const path of [`/g/${w.slug}?list=${TOKEN}`, `/g/${other.slug}?list=${TOKEN}`]) {
+      const res = await page(setup(), path);
+      expect(res.status).toBe(404);
+    }
+    // A token that is not a token is never read: the gallery itself.
+    expect((await viewOf(await page(setup(), `/g/${w.slug}?list=nope`))).sharedList).toBeUndefined();
+  });
+
+  it('never past the gallery\'s password: the gate first', async () => {
+    const w = await sharedWorld();
+    await run(statement("UPDATE galleries SET access = 'password', password_sealed = 'sealed' WHERE id = ?", [w.galleryId]), opts());
+    const html = await (await page(setup(), `/g/${w.slug}?list=${TOKEN}`)).text();
+    expect(html).toContain('"kind":"gate"');
+    expect(html).not.toContain('Print wall');
   });
 });

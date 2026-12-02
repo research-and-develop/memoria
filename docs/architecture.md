@@ -117,7 +117,15 @@ GET /g/<slug> with mp_             + 4 state reads in the FIRST batch → view.p
 POST /api/g/[slug]/continue        Next: requireVisitor → /g/<slug>?continue=<visitor id>.<exp>.<MAC> (7 days)
 GET /g/<slug>?continue=<token>     the token's visitor joins the FIRST batch's ids; once the gallery opens
                                    (never past the gate) and the token verifies → Set-Cookie mp_ for them
+POST|DELETE /api/g/[slug]/lists/[listId]/share   Next: requireVisitor → the list's 128-bit token set (kept
+                                   if it has one) or cleared → { url } / every link 404s
+GET /g/<slug>?list=<token>         + the list and its photos in the FIRST batch (by slug and token); past the
+                                   gallery's access → a read-only view (view.sharedList); no list → 404
 ```
+
+- **Shared lists** (D7.17): the token (16 random bytes, base64url, 22 characters, `uq_favorite_lists_share`)
+  is a row, so *Stop sharing* ends every link at once. The page is read-only (no heart, verdict, download
+  or review), says "Shared by <label>" (name, else email, else *Guest N*) and is never cached.
 
 - **Continue on another device** (D7.16): the token is signed with the proof key over
   `continue|v1|<gallery id>|<visitor id>|<exp>`, and carries the visitor id (the page must know whom to

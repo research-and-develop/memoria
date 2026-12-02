@@ -397,7 +397,7 @@ describe('named lists (T7.11, D7.17)', () => {
 
   it('the page’s lists; a photo in or out is optimistic and rides the proof batch', async () => {
     const h = harness({ me: WITH_LISTS });
-    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l1', name: 'Album', photos: [p(1)] }]);
+    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l1', name: 'Album', shared: false, photos: [p(1)] }]);
     h.store.toggleInList('l1', p(2));
     h.store.toggleInList('l1', p(1));
     expect(listOf(h, 'l1')!.photos).toEqual([p(2)]);
@@ -427,7 +427,7 @@ describe('named lists (T7.11, D7.17)', () => {
     });
     expect(await h.store.createList('Grandma')).toEqual({ ok: true, id: 'l2' });
     expect(h.calls[0]).toMatchObject({ url: '/api/g/s-1/lists', init: { method: 'POST' }, body: { name: 'Grandma' } });
-    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l2', name: 'Grandma', photos: [] }]);
+    expect(h.store.getSnapshot().lists).toEqual([{ id: 'l2', name: 'Grandma', shared: false, photos: [] }]);
     expect(await h.store.createList('One more')).toEqual({ ok: false, field: 'name', message: 'You can have up to 10 lists.' });
   });
 

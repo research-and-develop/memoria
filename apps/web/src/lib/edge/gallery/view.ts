@@ -11,6 +11,8 @@ import { downloadMode, parseGallerySettings, proofingOn, type GalleryGrid, type 
 import { REV_RE } from '../../galleries/keys';
 import { encodeCursor } from '../../galleries/sortKey';
 import { logoFor, logoUrl, parseBrandingLogo } from '../../settings/parseLogo';
+import type { SharedListPhotoRow, SharedListRow } from '../../db/queries/favorite_lists/public';
+import { visitorLabel } from '../../proofing/label';
 import type { VisitorState } from '../../proofing/state';
 import { parseStudioInput } from '../../settings/parseStudioInput';
 
@@ -90,6 +92,13 @@ export type ViewDownloads = {
   turnstileSiteKey: string;
 };
 
+/**
+ * A shared list's read-only page (plan p07 D7.17, `?list=<token>`): its name, whose it is (the label
+ * rules: name, else email, else *Guest N*) and its photos in the gallery's order (filenames only when the
+ * gallery shows them). Never cached.
+ */
+export type ViewSharedList = { name: string; sharedBy: string; photos: ViewPhoto[] };
+
 export type GalleryPageView = {
   v: typeof VIEW_VERSION;
   kind: 'gallery';
@@ -102,6 +111,8 @@ export type GalleryPageView = {
   downloads: ViewDownloads | null;
   /** This visitor's state (D7.8), or null (no valid `mp_` for this gallery). Never in the cache. */
   me: VisitorState | null;
+  /** `?list=<token>` (D7.17): the page is that list, read-only; null on the gallery itself. */
+  sharedList?: ViewSharedList | null;
 };
 
 /** A password gallery without a valid access cookie: the title and look only (no photo, no cover). */
@@ -206,6 +217,21 @@ export function viewDownloads(input: {
   return { sizes: rights.sizes, pin: rights.needPin, identify: settings.identify, turnstileSiteKey: input.turnstileSiteKey ?? '' };
 }
 
+export function viewSharedList(input: {
+  list: SharedListRow;
+  photos: readonly SharedListPhotoRow[];
+  settings: GallerySettings;
+  purpose: PublicGalleryRow['purpose'];
+}): ViewSharedList {
+  const named = showsFilenames(input.settings, input.purpose);
+  const rows = input.photos.map((p) => ({ ...p, filename: named ? p.filename : null }));
+  return {
+    name: input.list.name,
+    sharedBy: visitorLabel({ name: input.list.visitor_name, email: input.list.visitor_email, guestNo: input.list.guest_no }),
+    photos: viewPage('', rows).photos,
+  };
+}
+
 export function viewSets(rows: readonly PublicSetRow[]): ViewSet[] {
   return rows.map((s) => ({ id: s.id, name: s.name, count: s.photo_count }));
 }
@@ -220,6 +246,7 @@ export function galleryPageView(input: {
   turnstileSiteKey?: string;
   me?: VisitorState | null;
   downloadPinOk?: boolean;
+  sharedList?: ViewSharedList | null;
 }): GalleryPageView {
   const { gallery: g } = input;
   const { settings, look } = viewSettings(g);
@@ -247,6 +274,7 @@ export function galleryPageView(input: {
     proofing: viewProofing({ settings, purpose: g.purpose, status: g.status, hasKeys: input.hasKeys ?? false, turnstileSiteKey: input.turnstileSiteKey }),
     downloads: viewDownloads({ settings, gallery: g, hasKeys: input.hasKeys ?? false, turnstileSiteKey: input.turnstileSiteKey, pinOk: input.downloadPinOk }),
     me: input.me ?? null,
+    ...(input.sharedList ? { sharedList: input.sharedList } : {}),
   };
 }
 

@@ -7,6 +7,7 @@ import type { VisitorState } from '@/lib/proofing/state';
 import type { IdentifyInput, IdentifyResult, IdentityPort } from '../visitor/identity';
 import type { ThreadNote } from './NotesThread';
 
+import { listStates, memberKey, memberKeys, withMember, type ListResult, type ListState, type ShareResult } from './lists';
 import { FLUSH_DELAY_MS, FLUSH_MAX_OPS, RETRY_DELAYS_MS, enqueue, opKey, requeue, takeBatch, type Queue } from './queue';
 
 /**
@@ -48,25 +49,7 @@ export type ProofingSnapshot = {
   lists: readonly ListState[];
 };
 
-/** A named list in the snapshot. */
-export type ListState = { id: string; name: string; photos: readonly string[] };
-
-export type ListResult = { ok: true; id: string } | { ok: false; field: string | null; message: string };
-
-const memberKey = (listId: string, photoId: string) => `${listId}|${photoId}`;
-
-/** The photos with `photoId` in (appended) or out. */
-const withMember = (photos: readonly string[], photoId: string, on: boolean): string[] => (on ? (photos.includes(photoId) ? [...photos] : [...photos, photoId]) : photos.filter((p) => p !== photoId));
-
-function listStates(me: VisitorState | null): ListState[] {
-  return (me?.lists ?? []).map((l) => ({ id: l.id, name: l.name, photos: [...l.photos] }));
-}
-
-function memberKeys(me: VisitorState | null): Set<string> {
-  const keys = new Set<string>();
-  for (const l of me?.lists ?? []) for (const photo of l.photos) keys.add(memberKey(l.id, photo));
-  return keys;
-}
+export type { ListResult, ListState, ShareResult } from './lists';
 
 /** One retouch request in `ProofingSnapshot.retouch`. */
 export const retouchKey = (photoId: string, kind: string) => `${photoId}|${kind}`;
@@ -249,7 +232,7 @@ export class ProofingStore implements IdentityPort {
     const { status, body } = await this.call<{ id: string; name: string }>(`/api/g/${this.input.slug}/lists`, 'POST', { name });
     if (status === 201 && body.data) {
       const created = body.data;
-      this.set({ lists: [...this.snapshot.lists, { id: created.id, name: created.name, photos: [] }] });
+      this.set({ lists: [...this.snapshot.lists, { id: created.id, name: created.name, shared: false, photos: [] }] });
       return { ok: true, id: created.id };
     }
     return this.listFailed(status, body);
@@ -275,6 +258,18 @@ export class ProofingStore implements IdentityPort {
       return { ok: true, id: listId };
     }
     return this.listFailed(status, body);
+  }
+
+  /** *Share list* (`on`) or *Stop sharing* (D7.17): the link, or null once stopped. */
+  async setListSharing(listId: string, on: boolean): Promise<ShareResult> {
+    const url = `/api/g/${this.input.slug}/lists/${listId}/share`;
+    const { status, body } = await this.call<{ shared: boolean; url?: string }>(url, on ? 'POST' : 'DELETE', {});
+    if (status === 200 && body.data) {
+      this.set({ lists: this.snapshot.lists.map((l) => (l.id === listId ? { ...l, shared: on } : l)) });
+      return { ok: true, url: body.data.url ?? null };
+    }
+    const failed = this.listFailed(status, body);
+    return { ok: false, message: failed.ok ? FALLBACK : failed.message };
   }
 
   private listFailed(status: number, body: Envelope<unknown>): ListResult {
