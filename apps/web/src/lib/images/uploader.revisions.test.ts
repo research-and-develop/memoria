@@ -65,7 +65,7 @@ function harness(opts: { status?: Record<string, RevisionStatus>; completeFails?
         for (const { photoId } of photos) {
           const forced = completeFails[photoId]?.shift();
           if (forced) result.failed.push({ id: photoId, reason: forced });
-          else if (['original', 'thumb', 'display'].every((part) => stored.has(`${photoId}/${part}`))) result.done.push(photoId);
+          else if (['thumb', 'display'].every((part) => stored.has(`${photoId}/${part}`))) result.done.push(photoId);
           else result.failed.push({ id: photoId, reason: 'UPLOAD_MISSING' });
         }
         return result as T;
@@ -110,8 +110,19 @@ describe('createUploader: replace with an edited version', () => {
     expect((bodies[0] as { photos: Record<string, unknown>[] }).photos[0]).not.toHaveProperty('filename');
     const snap = uploader.getSnapshot();
     expect(statuses(snap)).toEqual({ done: 1 });
-    expect(snap.files[0]).toMatchObject({ replacing: true });
+    expect(snap.files[0]).toMatchObject({ revision: 'replace' });
     expect(ready).toEqual([['s-2', ['p1']]]);
+  });
+
+  it('a reprocess (T5.13b): derivatives only — no original in the request, two PUTs', async () => {
+    const { deps, log, bodies } = harness();
+    const uploader = createUploader(deps);
+    uploader.add(edit('IMG_7.jpg'), { ...replaceTarget('p7'), revision: { kind: 'reprocess', photoId: 'p7', baseRev: 'abcd2345' } });
+    await uploader.whenIdle();
+    expect(log).toEqual(['process IMG_7.jpg', 'revisions reprocess [p7@abcd2345]', 'put p7/thumb', 'put p7/display', 'revisions/complete [p7@newrev22]']);
+    const entry = (bodies[0] as { photos: Record<string, unknown>[] }).photos[0]!;
+    expect(entry).toEqual({ photoId: 'p7', baseRev: 'abcd2345', bytes: { thumb: 10, display: 20 }, displayWidth: 2048, displayHeight: 1365, derivativeExt: 'jpg', color: '#808080' });
+    expect(uploader.getSnapshot().files[0]).toMatchObject({ status: 'done', revision: 'reprocess', total: 30 });
   });
 
   it('register answers: unchanged and duplicate end as duplicates; stale and gone fail with a sentence', async () => {

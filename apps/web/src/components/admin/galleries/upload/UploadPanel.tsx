@@ -18,19 +18,20 @@ export function foldersOf(files: readonly UploadFile[]): [string, number][] {
 
 /**
  * The summary line: what is happening, how much is done, how long is left. A run of edits only (plan
- * p05 T5.12) says "Replacing" and "replaced".
+ * p05 T5.12) says "Replacing" and "replaced"; a reprocess only (T5.13b), "Reprocessing" and "reprocessed".
  */
 export function uploadSummary(snapshot: UploadSnapshot, now: number): string {
   const c = snapshot.counts;
   const finished = c.done + c.duplicate;
   const total = snapshot.files.length - c.refused - c.cancelled;
-  const replacing = snapshot.files.length > 0 && snapshot.files.every((f) => f.replacing);
+  const only = (kind: 'replace' | 'reprocess') => snapshot.files.length > 0 && snapshot.files.every((f) => f.revision === kind);
+  const [doing, did] = only('replace') ? ['Replacing', 'replaced'] : only('reprocess') ? ['Reprocessing', 'reprocessed'] : ['Uploading', 'uploaded'];
   if (snapshot.running) {
     const left = remainingSeconds(snapshot, now);
     const bytes = snapshot.bytes.total > 0 ? ` · ${formatBytes(snapshot.bytes.sent)} of ${formatBytes(snapshot.bytes.total)}` : '';
-    return `${replacing ? 'Replacing' : 'Uploading'} ${finished} of ${plural(total, 'photo', 'photos')}${bytes}${left ? ` · ${formatRemaining(left)} left` : ''}`;
+    return `${doing} ${finished} of ${plural(total, 'photo', 'photos')}${bytes}${left ? ` · ${formatRemaining(left)} left` : ''}`;
   }
-  const uploaded = `${plural(c.done, 'photo', 'photos')} ${replacing ? 'replaced' : 'uploaded'}`;
+  const uploaded = `${plural(c.done, 'photo', 'photos')} ${did}`;
   if (c.cancelled > 0) return `Cancelled · ${uploaded}`;
   if (c.done === 0 && c.failed === 0 && c.duplicate > 0) return 'Nothing new to upload';
   return uploaded;

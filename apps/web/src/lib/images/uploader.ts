@@ -5,7 +5,7 @@ import { NO_HASH_CACHE, type HashCache } from './hashCache';
 import type { Probe } from './probe';
 import type { ProcessedPhoto, ProcessOptions, ProcessResult } from './process';
 import type { FileRefusal } from './refusals';
-import { afterRegister, replaceEntry, revisionsCompleteUrl, revisionsUrl, type RegisteredRevision, type RevisionCompleteResult, type RevisionTarget } from './revisions';
+import { afterRegister, revisionEntry, revisionsCompleteUrl, revisionsUrl, type RegisteredRevision, type RevisionCompleteResult, type RevisionTarget } from './revisions';
 import type { SignedUpload } from './upload';
 
 /**
@@ -25,10 +25,11 @@ import type { SignedUpload } from './upload';
  * the gallery holds as `ready` is a duplicate at once, the rest are processed as above. A failed
  * hash or check just processes the file. Every hash learned is remembered in the cache.
  *
- * Replace with an edited version (plan p05 M5, T5.12): a target with a `revision` names the photo the
- * file replaces. It skips the hash check, registers through `…/revisions` and completes through
- * `…/revisions/complete` (never in a batch with plain uploads); the photo keeps its id, and the panel
- * says "Replacing".
+ * Replace and reprocess (plan p05 M5, T5.12, T5.13b): a target with a `revision` names the photo the
+ * file becomes a new revision of (an edit, or its own original fetched back by `reprocessFeeder.ts`). It
+ * skips the hash check, registers through `…/revisions` and completes through `…/revisions/complete`
+ * (one kind per request, never with plain uploads); a reprocess PUTs only the two derivatives. The photo
+ * keeps its id, and the panel says "Replacing" or "Reprocessing".
  *
  * Framework-free: the browser and the network come in as `deps`, so the order of events is tested
  * with fakes (`uploader.test.ts`). `uploaderFor(galleryId)` (`uploaderStore.ts`) keeps one per
@@ -95,8 +96,8 @@ export type UploadFile = {
   error?: string;
   /** Registered as `resume`: an earlier, unfinished upload of the same file. */
   resumed?: boolean;
-  /** It replaces a photo with an edited version (plan p05 T5.12). */
-  replacing?: boolean;
+  /** A new revision of a photo (plan p05 M5): an edit that replaces it, or a reprocess. */
+  revision?: RevisionTarget['kind'];
   /** Bytes sent of `total` (the three objects); 0/0 until processed. */
   sent: number;
   total: number;
@@ -177,8 +178,10 @@ const isAbort = (error: unknown) => (error as { name?: string })?.name === 'Abor
 const sizes = (photo: ProcessedPhoto): Record<Part, number> => ({ original: photo.original.size, thumb: photo.thumb.blob.size, display: photo.display.blob.size });
 const blobOf = (photo: ProcessedPhoto, part: Part): Blob => (part === 'original' ? photo.original : photo[part].blob);
 const errorMessage = (error: unknown, fallback: string) => (error instanceof UploadApiError ? error.message : fallback);
-/** Plain uploads and revisions go to different routes: never one request for both. */
-const sameRoute = (a: Item, b: Item) => Boolean(a.target.revision) === Boolean(b.target.revision);
+/** Plain uploads, replaces and reprocesses: never two of them in one request. */
+const sameRoute = (a: Item, b: Item) => a.target.revision?.kind === b.target.revision?.kind;
+/** A reprocess keeps the original: only its derivatives are PUT. */
+const partsOf = (item: Item): readonly Part[] => (item.target.revision?.kind === 'reprocess' ? ['thumb', 'display'] : PARTS);
 
 export function createUploader(deps: UploaderDeps): Uploader {
   const now = deps.now ?? (() => Date.now());
@@ -365,7 +368,8 @@ export function createUploader(deps: UploaderDeps): Uploader {
       if (twin && twin !== item) return finish(item, 'duplicate');
       hashes.set(result.photo.sha256, item);
       item.photo = result.photo;
-      item.total = Object.values(sizes(result.photo)).reduce((a, b) => a + b, 0);
+      const size = sizes(result.photo);
+      item.total = partsOf(item).reduce((n, part) => n + size[part], 0);
       item.partSent = { original: 0, thumb: 0, display: 0 };
       item.status = 'waiting';
     } catch (error) {
@@ -425,14 +429,14 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
   }
 
-  /** Register replaces (plan p05 T5.12): per file its photo and base rev, answered per photo. */
+  /** Register replaces or reprocesses (plan p05 M5): per file its photo and base rev, answered per photo. */
   async function registerRevisions(batch: Item[]) {
     registering = true;
     const signal = controller.signal;
     const galleryId = batch[0]!.target.galleryId;
     try {
-      const photos = batch.map((item) => replaceEntry(item.target.revision!, item.photo!));
-      const answer = await deps.post<RegisteredRevision[]>(revisionsUrl(galleryId), { kind: 'replace', photos }, signal);
+      const photos = batch.map((item) => revisionEntry(item.target.revision!, item.photo!));
+      const answer = await deps.post<RegisteredRevision[]>(revisionsUrl(galleryId), { kind: batch[0]!.target.revision!.kind, photos }, signal);
       for (const item of batch) {
         if (item.status !== 'waiting') continue;
         const r = answer.find((a) => a.photoId === item.target.revision!.photoId);
@@ -461,9 +465,10 @@ export function createUploader(deps: UploaderDeps): Uploader {
   function startPuts(item: Item) {
     item.round++;
     item.status = 'uploading';
-    item.partsLeft = PARTS.length;
+    const parts = partsOf(item);
+    item.partsLeft = parts.length;
     item.partSent = { original: 0, thumb: 0, display: 0 };
-    for (const part of PARTS) putQueue.push({ item, part, round: item.round });
+    for (const part of parts) putQueue.push({ item, part, round: item.round });
   }
 
   async function putPart(item: Item, part: Part, round: number) {
@@ -535,7 +540,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
     }
   }
 
-  /** Complete replaces: swapped, or why not (a missing or wrong object is re-PUT once, like an upload). */
+  /** Complete replaces or reprocesses: swapped, or why not (a missing or wrong object is re-PUT once, like an upload). */
   async function completeRevisions(batch: Item[]) {
     completing = true;
     const signal = controller.signal;
@@ -594,7 +599,7 @@ export function createUploader(deps: UploaderDeps): Uploader {
         ...(item.refusal ? { refusal: item.refusal } : {}),
         ...(item.error ? { error: item.error } : {}),
         ...(item.resumed ? { resumed: true } : {}),
-        ...(item.target.revision ? { replacing: true } : {}),
+        ...(item.target.revision ? { revision: item.target.revision.kind } : {}),
         sent: itemSent,
         total: itemTotal,
       };

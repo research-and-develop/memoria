@@ -127,6 +127,23 @@ export function listMatchablePhotos(
   );
 }
 
+/**
+ * The ready photos made with another profile than `profileId` (plan p05 M5, D5.30: *Reprocess*), in
+ * `sort_key` order: one string comparison per row in one pass over the gallery's photos, at most
+ * `MAX_MATCH_PHOTOS`. A gallery without a profile id (made before M5) has none stale.
+ */
+export async function listStalePhotoIds(input: { galleryId: string; profileId: string | null }, opts?: Options): Promise<string[]> {
+  if (input.profileId === null) return [];
+  const rows = await all<{ id: string }>(
+    statement(
+      `SELECT id FROM photos WHERE gallery_id = ? AND status = 'ready' AND json_extract(processing, '$.id') IS NOT ? ORDER BY set_id, sort_key LIMIT ?`,
+      [input.galleryId, input.profileId, MAX_MATCH_PHOTOS],
+    ),
+    opts,
+  );
+  return rows.map((r) => r.id);
+}
+
 /** The cap of `countUnfinishedUploads`: the banner says "1000+" past it. */
 export const MAX_UNFINISHED_COUNT = 1000;
 

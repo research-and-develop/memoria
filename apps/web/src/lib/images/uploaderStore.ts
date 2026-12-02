@@ -3,6 +3,7 @@ import { notifyApiResponse } from '@repo/ui/hooks/apiEvents';
 import { browserHashCache } from './hashCache';
 import { createImagePool, type ImagePool } from './imagePool';
 import { probeFile } from './probe';
+import { createReprocessFeeder, type ReprocessFeeder } from './reprocessFeeder';
 import { putToSignedUrl } from './upload';
 import { createUploader, UploadApiError, type Uploader } from './uploader';
 
@@ -64,4 +65,25 @@ export function uploaderFor(galleryId: string): Uploader {
     map.set(galleryId, uploader);
   }
   return uploader;
+}
+
+const FEEDERS = '__memoriaReprocessFeeders';
+
+/** GET a presigned original as a Blob (the originals bucket's CORS allows GET from the app's origin). */
+async function fetchBlob(url: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(url, { signal, credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`The original could not be loaded (${response.status}).`);
+  return response.blob();
+}
+
+/** One reprocess feeder per gallery (plan p05 T5.13b), feeding that gallery's uploader; on `globalThis`. */
+export function reprocessFeederFor(galleryId: string): ReprocessFeeder {
+  const holder = globalThis as unknown as Record<string, Map<string, ReprocessFeeder> | undefined>;
+  const map = (holder[FEEDERS] ??= new Map());
+  let feeder = map.get(galleryId);
+  if (!feeder) {
+    feeder = createReprocessFeeder(galleryId, { post: postJson, fetchBlob, uploader: uploaderFor(galleryId) });
+    map.set(galleryId, feeder);
+  }
+  return feeder;
 }

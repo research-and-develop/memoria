@@ -1691,6 +1691,38 @@ Different from the design above:
   unless one is pending.
 - If one photo is chosen by two files in the dialog, the first file wins and the second is left out.
 
+**M5 commit 3 (reprocess from the originals, T5.13b, and the Processing card), lane A, 2026-12-02.**
+
+- **Routes**: `GET …/[id]/revisions/stale` (`{ profileId, photoIds }`: `listStalePhotoIds`, one pass,
+  ≤ 10,000), `POST …/[id]/revisions/sources` (≤ 10 presigned GETs of this gallery's ready originals,
+  600 s, with each photo's rev, set and filename; 120 an hour) and `PATCH …/[id]/processing`
+  (`{ display?, thumb?, watermark?: 'studio' | 'none' }` → `switchProcessingStatements`; the studio
+  watermark when there is none → 400 `WATERMARK_NONE`; 30 an hour). Route tests:
+  `revisions/sources/route.test.ts`.
+- **AGENTS.md → Media rules**: the one exception to "presigned GETs are for downloads only", in the
+  wording the owner approved on 2026-12-02.
+- **The uploader**: `RevisionTarget.kind` is `replace` or `reprocess`. A reprocess sends only the
+  derivatives and PUTs two objects. One kind per request. The panel says "Reprocessing" and
+  "reprocessed".
+- **`lib/images/reprocessFeeder.ts`** (`reprocessFeederFor(galleryId)` in `uploaderStore.ts`, on
+  `globalThis`): sources 10 at a time, only while the uploader holds fewer than a register batch queued
+  or being processed. Each original is fetched as a `Blob` and added as a `reprocess` revision. A load
+  that fails asks for a fresh URL once; a photo no longer ready is skipped and counted. Cancel stops
+  the feeding. Tests: `reprocessFeeder.test.ts`.
+- **The Processing card** (Settings): the profile in words, "N photos were made with an older profile"
+  with **Reprocess N photos**, the run's progress with **Stop**, and *Change the profile* (sizes and
+  the watermark, **Save profile**). Leaving the page during a run asks first, through the uploader.
+  Test: `processing.test.tsx`. New gallery's watermark hint now says "You can change it later and
+  reprocess".
+
+Different from the design above:
+
+- **A reprocess runs the whole pipeline** on the fetched original, hash and metadata clean included:
+  no worker flag. Re-cleaning an already clean original changes nothing and costs little next to
+  decoding, and `process.ts` and the pool stay as they are.
+- **A reload in the middle** leaves the remaining photos stale. The card counts them again, and
+  Reprocess picks them up (a pending revision is reused with the same rev).
+
 ## Review log
 
 - **Round 1** (2026-11-16, code and docs check): restore/purge windows made disjoint; claim-first purge;

@@ -287,7 +287,10 @@ first when the change can redirect links, then the write and its audit row in on
 - Presigned GETs are for downloads only: `worker.ts`'s download route (`POST /g/<slug>/download`, p09
   D9.5) mints them, ≤ 40 a request for 15 minutes, only after `downloadRights` allows the size (unique per
   call, so never cached). Gallery images come from the public media domain, or for a protected gallery
-  from `worker.ts`'s image route (Phase 6 M2).
+  from `worker.ts`'s image route (Phase 6 M2). One exception: reprocess (plan p05 D5.30). The admin route
+  `POST /api/admin/galleries/[id]/revisions/sources` (`requireAdmin`, rate-limited) mints at most 10 GETs
+  at a time, for 600 s, of this gallery's ready originals, so the browser can rebuild their thumbnails and
+  display copies. Never another route like it.
 
 ## Client code
 

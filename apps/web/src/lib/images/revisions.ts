@@ -2,12 +2,15 @@ import type { ProcessedPhoto } from './process';
 import type { SignedUpload } from './upload';
 
 /**
- * The browser side of a replace (plan p05 M5, T5.12): what the uploader sends to
+ * The browser side of a replace or reprocess (plan p05 M5, T5.12, T5.13b): what the uploader sends to
  * `POST …/revisions` and `…/revisions/complete`, and what they answer. Pure; the queue is `uploader.ts`.
  */
 
-/** A file that replaces one photo: the photo, and the rev it was matched against (the swap requires it). */
-export type RevisionTarget = { kind: 'replace'; photoId: string; baseRev: string };
+/**
+ * A file that becomes a new revision of one photo: an edit that replaces it, or its own original fetched
+ * back to reprocess it; and the rev it was made from (the swap requires it).
+ */
+export type RevisionTarget = { kind: 'replace' | 'reprocess'; photoId: string; baseRev: string };
 
 export type RevisionStatus = 'new' | 'resume' | 'unchanged' | 'duplicate' | 'stale' | 'gone';
 export type RegisteredRevision = {
@@ -39,6 +42,21 @@ export function replaceEntry(target: RevisionTarget, photo: ProcessedPhoto) {
     meta: photo.meta,
   };
 }
+
+/** One photo of a reprocess request: only the new derivatives (the original stays). */
+export function reprocessEntry(target: RevisionTarget, photo: ProcessedPhoto) {
+  return {
+    photoId: target.photoId,
+    baseRev: target.baseRev,
+    bytes: { thumb: photo.thumb.blob.size, display: photo.display.blob.size },
+    displayWidth: photo.display.width,
+    displayHeight: photo.display.height,
+    derivativeExt: photo.ext,
+    color: photo.color,
+  };
+}
+
+export const revisionEntry = (target: RevisionTarget, photo: ProcessedPhoto) => (target.kind === 'replace' ? replaceEntry(target, photo) : reprocessEntry(target, photo));
 
 /** What happens to a file after its register answer. */
 export function afterRegister(answer: RegisteredRevision | undefined): 'put' | 'duplicate' | 'stale' | 'gone' | 'failed' {

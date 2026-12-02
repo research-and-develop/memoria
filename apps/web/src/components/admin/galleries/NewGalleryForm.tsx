@@ -422,7 +422,7 @@ export function NewGalleryForm({
             onCheckedChange={setWatermarkOn}
             disabled={!hasWatermark}
             label="Watermark the previews"
-            description={hasWatermark ? `${watermark.label} — baked into the previews when you upload. Changing it later means a new gallery.` : 'Set up a watermark in Settings → Watermarks first.'}
+            description={hasWatermark ? `${watermark.label} — baked into the previews when you upload. You can change it later and reprocess.` : 'Set up a watermark in Settings → Watermarks first.'}
           />
         </SettingsCard>
 

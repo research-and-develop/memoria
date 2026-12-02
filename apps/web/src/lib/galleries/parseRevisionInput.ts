@@ -90,7 +90,56 @@ export function parseRevisionCompleteInput(body: unknown): Parsed<{ photos: { ph
   return { ok: true, value: { photos: out } };
 }
 
+/** Originals per sources request (D5.30): 10 presigned GETs. */
+export const SOURCES_BATCH = 10;
+
+export function parseSourcesInput(body: unknown): Parsed<{ photoIds: string[] }> {
+  const ids = record(body)?.photoIds;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > SOURCES_BATCH || !ids.every((id) => typeof id === 'string' && isUuid(id))) {
+    return fail('photoIds', `Ask for 1–${SOURCES_BATCH} photos at a time.`);
+  }
+  return { ok: true, value: { photoIds: [...new Set(ids as string[])] } };
+}
+
+/** Phase 4's bounds of a generated size (= gallerySettings' SIZE_BOUNDS). */
+const LONG_EDGE = [400, 4096] as const;
+const QUALITY = [40, 95] as const;
+const intIn = (v: unknown, [min, max]: readonly [number, number]): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+export type ProcessingInput = {
+  display?: { longEdge: number; quality: number };
+  thumb?: { longEdge: number; quality: number };
+  /** The studio's current watermark, or none; absent = keep the gallery's. */
+  watermark?: 'studio' | 'none';
+};
+
+/** The Processing card's change (open question 19): any of the sizes and the watermark, at least one. */
+export function parseProcessingInput(body: unknown): Parsed<ProcessingInput> {
+  const input = record(body) ?? {};
+  const out: ProcessingInput = {};
+  for (const key of ['display', 'thumb'] as const) {
+    if (input[key] === undefined) continue;
+    const size = record(input[key]);
+    if (!size || !intIn(size.longEdge, LONG_EDGE) || !intIn(size.quality, QUALITY)) {
+      return fail(`${key}`, `The size is ${LONG_EDGE[0]}–${LONG_EDGE[1]} px and the quality ${QUALITY[0]}–${QUALITY[1]}.`);
+    }
+    out[key] = { longEdge: size.longEdge, quality: size.quality };
+  }
+  if (input.watermark !== undefined) {
+    if (input.watermark !== 'studio' && input.watermark !== 'none') return fail('watermark', 'The studio watermark, or none.');
+    out.watermark = input.watermark;
+  }
+  if (Object.keys(out).length === 0) return fail('processing', 'Change a size or the watermark.');
+  return { ok: true, value: out };
+}
+
 /** The routes' limits (here, not in the route files: a Next route exports only its handlers). Per hour. */
 export const MATCH_RATE_RULE = { bucket: 'revision_match', limit: 120, windowSeconds: 3600 } as const;
 /** As register (D5.8): 6,000 photos an hour, far above a real replace or reprocess, a ceiling for a stolen session. */
 export const REVISION_RATE_RULE = { bucket: 'revision_register', limit: 600, windowSeconds: 3600 } as const;
+/** 120 requests of 10: 1,200 originals an hour (D5.30). */
+export const SOURCES_RATE_RULE = { bucket: 'revision_sources', limit: 120, windowSeconds: 3600 } as const;
+/** The stale list (one pass over the gallery's photos). */
+export const STALE_RATE_RULE = { bucket: 'revision_stale', limit: 120, windowSeconds: 3600 } as const;
+/** Profile changes. */
+export const PROCESSING_RATE_RULE = { bucket: 'gallery_processing', limit: 30, windowSeconds: 3600 } as const;

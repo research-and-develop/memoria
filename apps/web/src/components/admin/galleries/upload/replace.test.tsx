@@ -95,7 +95,7 @@ describe('ReplacePhotoButton', () => {
 
 describe('uploadSummary for replaces', () => {
   const COUNTS = { queued: 0, processing: 0, waiting: 0, uploading: 0, completing: 0, done: 0, duplicate: 0, refused: 0, failed: 0, cancelled: 0 };
-  const file = (status: 'done' | 'uploading', replacing: boolean) => ({ key: 1, name: 'x.jpg', folder: null, status, sent: 0, total: 0, ...(replacing ? { replacing } : {}) });
+  const file = (status: 'done' | 'uploading', replacing: boolean) => ({ key: 1, name: 'x.jpg', folder: null, status, sent: 0, total: 0, ...(replacing ? { revision: 'replace' as const } : {}) });
   it('says Replacing and replaced for a run of edits only', () => {
     const running: UploadSnapshot = { files: [file('uploading', true)], counts: { ...COUNTS, uploading: 1 }, running: true, bytes: { sent: 0, total: 0 }, startedAt: 0 };
     expect(uploadSummary(running, 0)).toMatch(/^Replacing 0 of 1 photo/);

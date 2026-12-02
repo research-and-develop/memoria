@@ -22,6 +22,7 @@ import { DownloadsSettingsCard } from './DownloadsSettingsCard';
 import { DownloadsTab } from './DownloadsTab';
 import { IdentifySettingsCard } from './IdentifySettingsCard';
 import { PhotoProofingDrawer, type DrawerPhoto } from './PhotoProofingDrawer';
+import { ProcessingCard } from './ProcessingCard';
 import { ProofingCard } from './ProofingCard';
 import { proofingValue, type ProofingValue } from './proofingValue';
 import { ProofingSettingsCard } from './ProofingSettingsCard';
@@ -271,6 +272,13 @@ export function GalleryManager({ initial, title }: { initial: ManagerGallery; ti
             galleryId={gallery.id}
             delivery={gallery.delivery}
             locked={gallery.unfinishedUploads > 0 || gallery.sets.some((s) => s.photoCount > 0)}
+            onChanged={() => void reload()}
+          />
+          <ProcessingCard
+            key={JSON.stringify(gallery.upload.processing) + String(gallery.upload.watermark !== null)}
+            galleryId={gallery.id}
+            profile={gallery.upload}
+            version={version}
             onChanged={() => void reload()}
           />
           <ProofingSettingsCard key={JSON.stringify(gallery.proofing)} galleryId={gallery.id} purpose={gallery.purpose} saved={gallery.proofing} onChanged={() => void reload()} />

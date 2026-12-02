@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { AppError } from '@repo/core/error';
 import { batch, type Options, type Statement } from '@repo/db/client';
 import { logger } from '@repo/logger';
 import { blobUrls, type SignedUpload } from '@repo/platform/blobUrls';
@@ -18,14 +19,16 @@ import {
   type RevisionKeys,
   type RevisionKind,
 } from '@/lib/db/queries/photo_revisions';
-import { findPhotosByHash, getPhotos, listMatchablePhotos, swapPhotoRevisionStatement, type PhotoRow, type PhotoSwap } from '@/lib/db/queries/photos';
+import { findPhotosByHash, getPhotos, listMatchablePhotos, listStalePhotoIds, swapPhotoRevisionStatement, type PhotoRow, type PhotoSwap } from '@/lib/db/queries/photos';
+import { readWatermark } from '@/lib/settings/watermark';
 
 import { matchEdits } from './editMatch';
 import { adminThumbs } from './adminImages';
 import { requireGallery, type GalleryDetail } from './galleries';
 import { derivativeBucket, displayKey, newRev, originalKey, photoKeys, thumbKey, type OriginalType } from './keys';
 import { MAX_DERIVATIVE_BYTES } from './parseUploadInput';
-import type { ReplaceInput, ReprocessInput, RevisionInput } from './parseRevisionInput';
+import type { ProcessingInput, ReplaceInput, ReprocessInput, RevisionInput } from './parseRevisionInput';
+import { switchProcessingStatements } from './switchProcessing';
 import { deleteDerivatives, mediaPurgeLaterStatement } from './purge';
 import { UPLOAD_URL_SECONDS } from './uploads';
 
@@ -59,6 +62,69 @@ export async function matchGalleryEdits(galleryId: string, names: readonly strin
       return { name: m.name };
     }),
   );
+}
+
+// ---------------------------------------------------------------- reprocess (T5.13b)
+
+/** The photos made with another profile than the gallery's (D5.30), and that profile's id. */
+export async function staleRevisions(galleryId: string, opts?: Options): Promise<{ profileId: string | null; photoIds: string[] }> {
+  const gallery = await requireGallery(galleryId, opts);
+  const profileId = gallery.settingsParsed.processing.id ?? null;
+  return { profileId, photoIds: await listStalePhotoIds({ galleryId, profileId }, opts) };
+}
+
+export type RevisionSource = { photoId: string; baseRev: string; setId: string; filename: string; contentType: OriginalType; url: string };
+
+/** A source URL lives 10 minutes (D5.30): the feeder asks for 10 only when the queue has room. */
+export const SOURCE_URL_SECONDS = 600;
+
+/**
+ * Presigned GETs of up to 10 originals (D5.30, AGENTS.md → Media rules: the one exception to "downloads
+ * only"): this gallery's READY photos only, each with the rev it is at now; others are left out.
+ */
+export async function revisionSources(galleryId: string, photoIds: readonly string[], opts?: Options): Promise<RevisionSource[]> {
+  await requireGallery(galleryId, opts);
+  const rows = (await getPhotos({ galleryId, ids: photoIds }, opts)).filter((r) => r.status === 'ready');
+  const urls = blobUrls(getPlatform().config());
+  const sources = await Promise.all(
+    rows.map(async (r) => ({
+      photoId: r.id,
+      baseRev: r.rev,
+      setId: r.set_id,
+      filename: r.filename,
+      contentType: r.content_type,
+      url: await urls.readUrl(photoKeys(r).original, { bucket: 'originals', expiresInSeconds: SOURCE_URL_SECONDS }),
+    })),
+  );
+  const order = (id: string) => photoIds.indexOf(id);
+  return sources.sort((a, b) => order(a.photoId) - order(b.photoId));
+}
+
+/**
+ * The Processing card (open question 19): the gallery's profile with the changed sizes and watermark,
+ * switched in one batch (`switchProcessingStatements`: a new profile id, so every photo is stale until
+ * reprocessed). `watermark: 'studio'` takes the studio's watermark as it is now (a snapshot, D5.4).
+ */
+export async function changeProcessing(galleryId: string, input: ProcessingInput, opts?: Options): Promise<{ profileId: string }> {
+  const gallery = await requireGallery(galleryId, opts);
+  const current = gallery.settingsParsed.processing;
+  let watermark = current.watermark;
+  if (input.watermark === 'none') watermark = null;
+  if (input.watermark === 'studio') {
+    const studio = await readWatermark(opts);
+    if (studio.kind === 'none') {
+      throw new AppError('No watermark', 'WATERMARK_NONE', { status: 400, field: 'watermark', message: 'Set up a watermark in Settings → Watermarks first.' });
+    }
+    watermark = studio as unknown as Record<string, unknown>;
+  }
+  const { profileId, statements } = switchProcessingStatements({
+    galleryId,
+    profile: { display: input.display ?? current.display, thumb: input.thumb ?? current.thumb, watermark, ext: 'webp' },
+    now: new Date(),
+  });
+  const [switched] = await batch(statements, opts);
+  if ((switched?.changes ?? 0) === 0) throw new AppError('Gallery gone', 'NOT_FOUND', { status: 404, message: 'This gallery does not exist.' });
+  return { profileId };
 }
 
 // ---------------------------------------------------------------- register
